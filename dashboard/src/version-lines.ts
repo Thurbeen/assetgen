@@ -2,21 +2,23 @@ import { PRODUCT } from "./step-facts.ts";
 import type { AssetStepsReport, Comparison, StepFacts, StepPair, VersionHeading } from "./asset-versions.ts";
 import type { Sheet } from "./sheet.ts";
 
-const NOT_RECORDED = "not recorded";
+export const NOT_RECORDED = "not recorded";
 const REVISION_LENGTH = 7;
 const MIB_PER_GB = 1024;
 const SECONDS_PER_MINUTE = 60;
 export const LONGEST_VALUE = 80;
 
-const orMissing = (what: string, value: string | null) => value ?? `${what} ${NOT_RECORDED}`;
-const joined = (...parts: string[]) => parts.join(" · ");
+export const orMissing = (what: string, value: string | null) => value ?? `${what} ${NOT_RECORDED}`;
+export const joined = (...parts: string[]) => parts.join(" · ");
 
 function modelLine({ model: { name, repository, revision } }: StepFacts): string {
   const known = name ?? repository?.split("/").at(-1) ?? null;
   return joined(orMissing("model", known), orMissing("revision", revision?.slice(0, REVISION_LENGTH) ?? null));
 }
 
-function gpuText({ cpu, gpu, gpu_count, gpu_memory_mib }: StepFacts["where"]): string {
+type GpuFacts = Pick<StepFacts["where"], "cpu" | "gpu" | "gpu_count" | "gpu_memory_mib">;
+
+export function gpuText({ cpu, gpu, gpu_count, gpu_memory_mib }: GpuFacts): string {
   if (cpu) return "CPU";
   if (gpu === null && gpu_memory_mib === null) return `GPU ${NOT_RECORDED}`;
   const memory = gpu_memory_mib === null ? null : `${Math.round(gpu_memory_mib / MIB_PER_GB)} GB`;
@@ -29,13 +31,13 @@ function placeLine({ where }: StepFacts): string {
   return joined(orMissing("place", where.place && places[where.place]), gpuText(where));
 }
 
-function secondsText(seconds: number): string {
+export function secondsText(seconds: number): string {
   if (seconds < SECONDS_PER_MINUTE) return `${Number(seconds.toFixed(1))} s`;
   const whole = Math.round(seconds);
   return `${Math.floor(whole / SECONDS_PER_MINUTE)} min ${String(whole % SECONDS_PER_MINUTE).padStart(2, "0")} s`;
 }
 
-function costText(cost: number): string {
+export function costText(cost: number): string {
   if (cost === 0) return "nothing billed";
   return `$${cost.toFixed(cost < 0.01 ? 4 : 2)}`;
 }
@@ -114,7 +116,7 @@ export type ComparisonWithSheet = Comparison & { sheet: Sheet | null; no_sheet?:
 
 export const comparisonLines = ({ asset, a, b, steps, sheet, no_sheet }: ComparisonWithSheet): string =>
   [
-    [asset, `  ${a.title}`, `  ${b.title}`].join("\n"),
+    [asset, ...[a, b].map(({ title, preview }) => `  ${title}${preview ? `  preview ${preview}` : ""}`)].join("\n"),
     ...steps.map((pair) => [pair.label, ...pairLines(pair, [a.version, b.version])].join("\n  ")),
     [totalsLine(a), totalsLine(b), sheet ? `sheet  ${sheet.sheet}` : `no sheet: ${no_sheet}`].join("\n"),
   ].join("\n\n");

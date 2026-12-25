@@ -3,7 +3,7 @@ import { MAX_PIXELS } from "../references/images.ts";
 import { GLYPH_HEIGHT, inkOf, textWidth } from "./font.ts";
 import { type Colour, filled, type Pixels, RGB } from "./pixels.ts";
 
-export type SheetCell = { label: string; file: string };
+export type SheetCell = { label: string; file?: string; instead?: string };
 export type SheetGroup<Cell extends SheetCell> = { title: string; cells: (Cell | undefined)[] };
 export type SheetLayout<Cell extends SheetCell> = { columns: number; groups: SheetGroup<Cell>[] };
 export type Drawn<Cell> = { png: Uint8Array; width: number; height: number; unreadable: Set<Cell> };
@@ -77,10 +77,13 @@ export async function drawSheet<Cell extends SheetCell>(layout: SheetLayout<Cell
         const left = GAP + (index % layout.columns) * (CELL + GAP);
         const cellTop = top + Math.floor(index / layout.columns) * ROW_HEIGHT;
         write(canvas, cell.label, left, cellTop, CELL, LABEL_SCALE);
+        const say = (words: string) =>
+          write(canvas, words, left + GAP, cellTop + LABEL_HEIGHT + CELL / 2, CELL - 2 * GAP, LABEL_SCALE);
+        if (cell.file === undefined) return say(cell.instead ?? "no picture");
         const picture = await scaled(cell.file);
         if (picture) return paste(canvas, picture, left, cellTop + LABEL_HEIGHT);
         unreadable.add(cell);
-        write(canvas, "cannot be read", left + GAP, cellTop + LABEL_HEIGHT + CELL / 2, CELL - 2 * GAP, LABEL_SCALE);
+        say("cannot be read");
       }),
     );
     top += rowsOf(cells.length, layout.columns) * ROW_HEIGHT + GAP;

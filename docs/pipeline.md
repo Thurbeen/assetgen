@@ -141,7 +141,24 @@ An asset is the steps that were really run for it, read from its manifest alone:
 - A version carries the redo comment that led to it. Its time and cost count its own steps only, with the number of steps that recorded none.
 - A round written before versions gets its number by the same rule each time it is read, step by step: a step made after a redo could then land in the first round.
 
-`thurcast asset steps ASSET [--version N]` prints the versions and the steps of one, each with its model and revision, place and GPU, time and cost; a missing fact reads `not recorded`. `thurcast asset compare ASSET [N] [M]` puts two versions step under step, by default the two newest, and draws one sheet of the pictures of the steps that ran again. `GET /p/<project>/api/asset-steps?asset=ID&version=N` and `GET /p/<project>/api/asset-compare?asset=ID&a=N&b=M` serve the same answers to a page, without the sheet and without absolute paths.
+`thurcast asset steps ASSET [--version N]` prints the versions and the steps of one, each with its model and revision, place and GPU, time and cost; a missing fact reads `not recorded`. `thurcast asset compare ASSET [N] [M]` puts two versions step under step, by default the two newest, and draws one sheet of the pictures of the steps that ran again; `--sheet` draws the preview of each version instead. `GET /p/<project>/api/asset-steps?asset=ID&version=N` and `GET /p/<project>/api/asset-compare?asset=ID&a=N&b=M` serve the same answers to a page, without the sheet and without absolute paths.
+
+### The line of versions
+
+`thurcast asset versions ASSET` and `GET /p/<project>/api/asset-versions?asset=ID` give every version of an asset at once, oldest first. `core/src/version-line.ts` makes the line from one manifest, and nothing is written.
+
+| Field | What it holds |
+| --- | --- |
+| `state` | `queued`, `running`, `failed`, `stopped`, `redo asked`, `checked` or `approved`. A step whose check did not pass makes the version `failed`, and a QA pass reads `checked`. |
+| `results` | A list with a `kind` for each: today `picture` and `model`, and `furthest` marks the one that stands for the version. Each has its `tries`, such as two seeds, with the path of the file and of its preview; at most 8 are listed, and `try_count` counts all. Models that one program made in one batch by several steps are tries of one result, except a model that another step used. |
+| `kept` | The steps taken from an earlier version, which lists their results. |
+| `why` | The comment of a regenerate, else the redo comment this version answers, with where it was said. `null` when neither is recorded. |
+| `changed` | What differs from the version it started from: settings, inputs, model, place, program, steps. An input that the version made again itself under the same name is not listed; under another name, such as that of another seed, it is. An empty `list` says that nothing recorded differs; `recorded: false` says that a record holds no settings. At most 8 changes are listed, and `more` counts the rest. |
+| `fault` | Why it failed or was stopped. It is shown on that version only. |
+| `made_with` | The program or model, its short revision, the place and the GPU, with the time and the cost of the version's own steps. A fact that is not recorded is `null`. |
+| `current` | For now the newest version that has a result, from `currentVersion`. |
+
+A batch that is queued shows as a version as soon as it would start one, dated when it was queued but never before a recorded run. A step that needs the result of another queued step shows once that one has run. The line trusts the hashes in the manifest and opens no picture or model, so an approval of a file that changed on disk still reads `approved` here, and a queued batch whose pinned file changed still reads `queued`; `asset steps` and `store verify` hash the files. Each preview has the `address` of its 160 px picture and the `tag` the server answers with, so a page asks again only for a preview whose tag changed. The route compresses its answer for a client that accepts gzip, as a browser does.
 
 ### Batch titles
 

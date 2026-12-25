@@ -8,6 +8,7 @@ import { writeFileAtomic } from "../../core/src/runner/files.ts";
 import { loadManifest } from "../../core/src/runner/plan.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { type AssetSteps, mediaOf, type PreviewRound, type StepFile } from "../../core/src/steps.ts";
+import { type LineEntry, NOT_A_VIEW, type VersionState } from "../../core/src/version-line.ts";
 import type { Config } from "./config.ts";
 import { viewOfFile } from "./monitor.ts";
 import { absolute } from "./pictures.ts";
@@ -15,13 +16,14 @@ import { reportOf } from "./steps.ts";
 
 const TALLEST = 8000;
 const SHEETS_KEPT = 50;
-const NOT_A_VIEW = /^turntable_\d+\.|\.matte\.png$/;
 
 type Source = { asset: string; round: string; file: string };
 type DesignCell = Source & { design: number };
 type ViewCell = Source & { stage: string; view: string };
-type Cell = (DesignCell | ViewCell) & { label: string };
-type LegendCell = (DesignCell | ViewCell) & { unreadable?: true };
+type VersionCell = { asset: string; version: number; state: VersionState; file?: string; instead?: string };
+type AnyCell = DesignCell | ViewCell | VersionCell;
+type Cell = AnyCell & { label: string };
+type LegendCell = AnyCell & { unreadable?: true };
 
 export type Sheet = { sheet: string; width: number; height: number; cells: LegendCell[]; left_out: string[] };
 
@@ -191,6 +193,29 @@ export function versionSheet(config: Config, id: string, pairs: PicturePair[]): 
   return made("versions", 2, [{ title: id, cells }], READ_PATHS);
 }
 
+export function lineSheet(
+  config: Config,
+  asset: string,
+  versions: Pick<LineEntry, "version" | "state" | "preview" | "results">[],
+): Promise<Sheet> {
+  if (!versions.some(({ preview }) => preview !== null)) throw new Refusal(`no version of ${asset} has a preview yet`);
+  const cells = versions.map(({ version, state, preview, results }) => ({
+    asset,
+    version,
+    state,
+    ...(preview === null
+      ? { instead: results.length ? "no preview" : "no result" }
+      : { file: absolute(config, preview) }),
+    label: `Version ${version}  ${state}`,
+  }));
+  return made(
+    "line",
+    Math.min(MOST_COLUMNS, cells.length),
+    [{ title: asset, cells }],
+    `read their paths with ${command("asset versions", asset)}`,
+  );
+}
+
 export function assetSheet(config: Config, id: string): Promise<Sheet> {
   const report = reportOf(config);
   const asset = assetNamed(report.assets, id);
@@ -209,10 +234,18 @@ export function assetSheet(config: Config, id: string): Promise<Sheet> {
   return made("asset", Math.min(MOST_COLUMNS, cells.length), [{ title: id, cells }], READ_PATHS);
 }
 
-const cellLine = (cell: LegendCell) => {
-  const what = "design" in cell ? `design ${cell.design}` : `${cell.stage} ${cell.view}`;
-  return [cell.asset, cell.round, what, ...(cell.unreadable ? ["cannot be read"] : []), cell.file].join("  ");
-};
+function wordsOf(cell: AnyCell): string[] {
+  if ("version" in cell) return [`Version ${cell.version}`, cell.state];
+  return [cell.round, "design" in cell ? `design ${cell.design}` : `${cell.stage} ${cell.view}`];
+}
+
+const cellLine = (cell: LegendCell) =>
+  [
+    cell.asset,
+    ...wordsOf(cell),
+    ...(cell.unreadable ? ["cannot be read"] : []),
+    cell.file ?? ("instead" in cell ? cell.instead : undefined) ?? "no picture",
+  ].join("  ");
 
 export const sheetLines = ({ sheet, width, height, cells, left_out }: Sheet): string =>
   [

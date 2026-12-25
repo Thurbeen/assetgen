@@ -10,6 +10,8 @@ import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
 import { batchTitles, dayOf, stepLabel } from "../../core/src/runner/titles.ts";
 import { mediaOf, type StepFile } from "../../core/src/steps.ts";
+import { changedSettings, type SettingChange, settingsOf } from "../../core/src/version-changes.ts";
+import { previewOfVersion } from "../../core/src/version-line.ts";
 import {
   type AssetVersion,
   lastOfEachStage,
@@ -73,7 +75,6 @@ export type AssetStepsReport = {
 };
 
 type Change<Value> = { old: Value; new: Value };
-type SettingChange = { key: string; old?: unknown; new?: unknown };
 
 export type StepPair = {
   step: string;
@@ -91,7 +92,8 @@ export type StepPair = {
   };
 };
 
-export type Comparison = { asset: string; a: VersionHeading; b: VersionHeading; steps: StepPair[] };
+type ComparedVersion = VersionHeading & { preview: string | null };
+export type Comparison = { asset: string; a: ComparedVersion; b: ComparedVersion; steps: StepPair[] };
 
 const ADDED_MODEL_TOOL = "added-model";
 
@@ -147,7 +149,6 @@ const batchLabels = (entries: QueueEntry[]) =>
 
 function factsOf({ store, asset, titles, labelOf }: Reading, step: VersionStep): StepFacts {
   const { stage, round, record, version, kept, comment } = step;
-  const { redo_comments: _answered, ...settings } = record.params;
   const run = record.run ?? {};
   const outside = outsideOf(record);
   return {
@@ -167,7 +168,7 @@ function factsOf({ store, asset, titles, labelOf }: Reading, step: VersionStep):
     })),
     tool: record.tool,
     model: modelOf(record),
-    settings,
+    settings: settingsOf(record),
     seed: record.provenance.seed,
     where: whereOf(run),
     metrics: record.metrics,
@@ -181,7 +182,7 @@ function factsOf({ store, asset, titles, labelOf }: Reading, step: VersionStep):
   };
 }
 
-const hasManifest = (store: string, asset: string) =>
+export const hasManifest = (store: string, asset: string) =>
   existsSync(store) && readdirSync(store).includes(asset) && existsSync(join(store, asset, "manifest.json"));
 
 function readVersions(scope: Scope, asset: string): { reading: Reading; versions: AssetVersion[] } {
@@ -237,21 +238,6 @@ function stagesOfBoth(a: string[], b: string[]): string[] {
   return all;
 }
 
-function changedSettings(a: StepFacts, b: StepFacts): SettingChange[] {
-  const keys = [...new Set([...Object.keys(a.settings), ...Object.keys(b.settings)])].sort();
-  const isSame = (key: string) =>
-    Object.hasOwn(a.settings, key) &&
-    Object.hasOwn(b.settings, key) &&
-    canonicalJson(a.settings[key]) === canonicalJson(b.settings[key]);
-  return keys
-    .filter((key) => !isSame(key))
-    .map((key) => ({
-      key,
-      ...(Object.hasOwn(a.settings, key) ? { old: a.settings[key] } : {}),
-      ...(Object.hasOwn(b.settings, key) ? { new: b.settings[key] } : {}),
-    }));
-}
-
 const changeOf = <Value>(old: Value, now: Value): Change<Value> | null =>
   canonicalJson(old) === canonicalJson(now) ? null : { old, new: now };
 
@@ -263,7 +249,7 @@ function pairOf(reading: Reading, left: VersionStep | undefined, right: VersionS
   const { step, label } = b ?? a ?? {};
   if (step === undefined || label === undefined) return [];
   if (!a || !b) return [{ step, label, a, b, same_record: false, same_settings: null, changed: NOTHING_CHANGED }];
-  const settings = changedSettings(a, b);
+  const settings = changedSettings(a.settings, b.settings);
   return [
     {
       step,
@@ -299,8 +285,8 @@ export function compareVersions(
   const [left, right] = [lastOfEachStage(a.steps), lastOfEachStage(b.steps)];
   return {
     asset,
-    a: headingOf(a),
-    b: headingOf(b),
+    a: { ...headingOf(a), preview: previewOfVersion(asset, a) },
+    b: { ...headingOf(b), preview: previewOfVersion(asset, b) },
     steps: stagesOfBoth([...left.keys()], [...right.keys()]).flatMap((stage) =>
       pairOf(reading, left.get(stage), right.get(stage)),
     ),

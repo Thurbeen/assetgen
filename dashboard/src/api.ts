@@ -8,6 +8,7 @@ import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
 import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
+import { assetLine } from "./asset-line.ts";
 import { assetSteps, compareVersions, versionNumber } from "./asset-versions.ts";
 import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
 import {
@@ -216,6 +217,7 @@ export const ROUTES = {
   "GET /api/asset": timeline,
   "GET /api/asset-steps": (scope: Scope, { asset, version }: Input) =>
     assetSteps(scope, String(asset ?? ""), versionNumber(version)),
+  "GET /api/asset-versions": (scope: Scope, { asset }: Input) => assetLine(scope, String(asset ?? "")),
   "GET /api/asset-compare": (scope: Scope, { asset, a, b }: Input) =>
     compareVersions(scope, String(asset ?? ""), { a: versionNumber(a), b: versionNumber(b) }),
   "GET /api/regenerate/plan": regeneratePlan,

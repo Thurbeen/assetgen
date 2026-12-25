@@ -24,6 +24,7 @@ import { savePipelineFor } from "./pipeline.ts";
 import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { ASSET_COMMANDS } from "./asset-commands.ts";
+import { assetLine } from "./asset-line.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
 import { DISMISS_COMMAND } from "./dismiss-command.ts";
 import { LINK_COMMANDS } from "./link-commands.ts";
@@ -38,7 +39,7 @@ import { commandIn, missingStore } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
 import { REGENERATE_COMMANDS } from "./regenerate-commands.ts";
 import { STEP_COMMANDS } from "./step-commands.ts";
-import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
+import { assetSheet, compareSheet, lineSheet, previewSheet, sheetLines } from "./sheet.ts";
 import { AS_STATED, recordStated } from "./stated.ts";
 import { pathLines, type Status, statusLines } from "./status.ts";
 
@@ -104,6 +105,7 @@ export const OPTIONS = {
   placement: { type: "string" },
   "new-seed": { type: "boolean" },
   request: { type: "string" },
+  sheet: { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
@@ -136,6 +138,7 @@ const TAKEN_BY: Record<string, string[]> = {
   request: ["asset regenerate"],
   input: ["step run"],
   placement: ["step run"],
+  sheet: ["asset compare"],
 };
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
@@ -513,6 +516,12 @@ export const COMMANDS: Record<string, Command> = {
     usage: "sheet asset ASSET",
     help: "one PNG of the newest pictures of an asset after its previews: concept, views and renders, by stage and view",
     run: ({ args: [asset], scope }) => assetSheet(scope().config, asset as string),
+    line: sheetLines,
+  },
+  "sheet versions": {
+    usage: "sheet versions ASSET",
+    help: "one PNG of every version of an asset, oldest first, four in a row, each with its number, its state and the preview of its furthest result",
+    run: ({ args: [asset = ""], scope }) => lineSheet(scope().config, asset, assetLine(scope(), asset).versions),
     line: sheetLines,
   },
   "settings get": {

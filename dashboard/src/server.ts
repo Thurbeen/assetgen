@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { PERSONAL_WRITES, ROUTES, type Scope } from "./api.ts";
 import { AGENT_TASK_HEADER } from "../../core/src/capabilities.ts";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, extname, join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
+import { projectsConfigFile } from "../../core/src/bulk.ts";
 import { envVar } from "../../core/src/compat.ts";
 import {
   type AccessControl,
@@ -35,7 +36,7 @@ import { settingsAction } from "./settings.ts";
 import { takeRunStarter } from "../../core/src/run-starter.ts";
 import { startRun } from "./runs.ts";
 import { bulkReviewsWritten } from "./bulk-review.ts";
-import { smallPicture, versionOf } from "./small-pictures.ts";
+import { smallPicture, storedPicture, pictureTag, versionOf } from "./small-pictures.ts";
 import { askReport, askText, startOfEveryProject, storeWritten, type Told } from "./reports.ts";
 import type { ReportName } from "./report-answers.ts";
 import { storeFile } from "./steps.ts";
@@ -132,20 +133,8 @@ export function webManifest(dashboard: Dashboard) {
   };
 }
 
-function storeImage(config: Config, relativePath: string): string | undefined {
-  const root = realpathSync(rootHolding(config.store, relativePath));
-  const path = resolve(root, relativePath);
-  const inStore =
-    extname(path) === ".png" &&
-    path.startsWith(root + sep) &&
-    existsSync(path) &&
-    statSync(path).isFile() &&
-    realpathSync(path).startsWith(root + sep);
-  return inStore ? path : undefined;
-}
-
 function sendImage(config: Config, res: ServerResponse, relativePath: string) {
-  const path = storeImage(config, relativePath);
+  const path = storedPicture(config.store, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
   send(res, 200, "image/png", readFileSync(path), { "Cache-Control": "max-age=300" });
 }
@@ -161,10 +150,10 @@ async function sendThumbnail(
 ) {
   if (!THUMBNAIL_WIDTHS.includes(width))
     return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
-  const path = storeImage(config, relativePath);
+  const path = storedPicture(config.store, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
   const version = versionOf(path, width);
-  const headers = { ETag: `"${version}"`, "Cache-Control": "no-cache" };
+  const headers = { ETag: pictureTag(version), "Cache-Control": "no-cache" };
   if (req.headers["if-none-match"] === headers.ETag) return void res.writeHead(304, headers).end();
   send(res, 200, "image/png", await smallPicture(path, width, version), headers);
 }
@@ -267,6 +256,17 @@ async function sendReport(
     const kept = { ETag: tag, "Cache-Control": "private, no-cache", ...headers };
     if (body === undefined) res.writeHead(304, kept).end();
     else send(res, 200, "application/json; charset=utf-8", body, kept);
+  } catch (error) {
+    if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
+    throw error;
+  }
+}
+
+async function answerSmall(req: IncomingMessage, res: ServerResponse, run: () => unknown) {
+  if (!acceptsGzip(req)) return answer(res, run);
+  try {
+    const body = gzipSync(JSON.stringify(await run()));
+    send(res, 200, "application/json; charset=utf-8", body, { "Content-Encoding": "gzip", Vary: "Accept-Encoding" });
   } catch (error) {
     if (error instanceof Refused) return sendJson(res, error.status, { error: error.message });
     throw error;
@@ -627,6 +627,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/asset-steps")
         return await answer(res, () => ROUTES["GET /api/asset-steps"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/asset-versions")
+        return await answerSmall(req, res, () =>
+          ROUTES["GET /api/asset-versions"](scope, Object.fromEntries(url.searchParams)),
+        );
       if (path === "/api/asset-compare")
         return await answer(res, () => ROUTES["GET /api/asset-compare"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/regenerate/plan")

@@ -1,0 +1,126 @@
+import type { Change, Changes, Program, RecordedPlace, ReleasedModel } from "../../core/src/version-changes.ts";
+import type { Fault, MadeWith, Why } from "../../core/src/version-line.ts";
+import { dayOf } from "../../core/src/runner/titles.ts";
+import type { AssetLine, PlacedEntry, PlacedTry } from "./asset-line.ts";
+import { PRODUCT } from "./step-facts.ts";
+import { arrow, costText, gpuText, joined, NOT_RECORDED, orMissing, secondsText, valueText } from "./version-lines.ts";
+
+const PLACES = { "this-computer": "this computer", rented: "rented" };
+const quoted = (text: string) => `"${text}"`;
+
+const revisionText = (revision: string | null) => `revision ${revision?.slice(0, 7) ?? NOT_RECORDED}`;
+const modelName = ({ name, repository }: ReleasedModel) => name ?? repository ?? NOT_RECORDED;
+
+const modelChange = (old: ReleasedModel, now: ReleasedModel) =>
+  modelName(old) === modelName(now)
+    ? `model: ${arrow(revisionText(old.revision), revisionText(now.revision))}`
+    : `model: ${arrow(modelName(old), modelName(now))}`;
+
+const placeChange = (old: RecordedPlace, now: RecordedPlace) =>
+  old.place === now.place
+    ? `GPU: ${arrow(old.gpu ?? NOT_RECORDED, now.gpu ?? NOT_RECORDED)}`
+    : `place: ${arrow(PLACES[old.place], PLACES[now.place])}`;
+
+const programName = ({ name, version }: Program) => `${name} ${version}`;
+
+const programChange = (old: Program, now: Program) =>
+  programName(old) === programName(now)
+    ? `program: another image of ${programName(now)}`
+    : `program: ${arrow(programName(old), programName(now))}`;
+
+function changeText(change: Change): string {
+  switch (change.what) {
+    case "setting":
+      return `${change.key} ${arrow(valueText(change.old), valueText(change.new))}`;
+    case "text":
+      return [
+        change.key,
+        ...(change.removed ? [`- ${quoted(change.removed)}`] : []),
+        ...(change.added ? [`+ ${quoted(change.added)}`] : []),
+      ].join(" ");
+    case "model":
+      return modelChange(change.old, change.new);
+    case "place":
+      return placeChange(change.old, change.new);
+    case "input":
+      return `input changed: ${change.names.join(", ")}${change.count > change.names.length ? ` and ${change.count - change.names.length} more` : ""}`;
+    case "program":
+      return programChange(change.old, change.new);
+    case "added":
+      return `added ${change.label}`;
+    case "left out":
+      return `not in this version: ${change.label}`;
+  }
+}
+
+function changedText({ since, recorded, list, more }: Changes): string {
+  if (!list.length) return recorded ? `nothing recorded differs from Version ${since}` : NOT_RECORDED;
+  return [
+    ...list.map(changeText),
+    ...(more ? [`${more} more`] : []),
+    ...(recorded ? [] : [`other settings ${NOT_RECORDED}`]),
+  ].join(", ");
+}
+
+const sourceOf = (why: Why) =>
+  why.in === "regenerate"
+    ? "regenerate comment"
+    : `redo comment${why.on_version === null ? "" : ` on Version ${why.on_version}`}`;
+
+const whyText = (why: Why | null) => (why ? `${quoted(why.said)} (${sourceOf(why)})` : NOT_RECORDED);
+
+const firstLine = (text: string) => text.split("\n")[0];
+
+const faultText = ({ label, state, said }: Fault) => `${label} ${state}${said ? `: ${firstLine(said)}` : ""}`;
+
+const partly = (known: string | null, what: string, missing: number, steps: number) =>
+  known !== null && missing > 0 ? `${known}, ${what} ${NOT_RECORDED} for ${missing} of ${steps} steps` : known;
+
+function madeWithText(made: MadeWith): string {
+  const { steps } = made;
+  const time = made.seconds === null ? null : secondsText(made.seconds);
+  const cost = made.cost === null ? null : costText(made.cost);
+  return joined(
+    ...(made.outside ? [`outside ${PRODUCT}`] : [made.model ?? made.program, revisionText(made.revision)]),
+    orMissing("place", made.place && PLACES[made.place]),
+    gpuText(made),
+    orMissing("time", partly(time, "time", made.steps_without_seconds, steps)),
+    orMissing("cost", partly(cost, "cost", made.steps_without_cost, steps)),
+  );
+}
+
+function tryText(kind: string, { name, path, place, preview }: PlacedTry): string {
+  const still = preview !== null && preview !== path ? `  preview ${preview}` : "";
+  return `${kind.padEnd(7)}  ${name ? `${name}: ` : ""}${path}${still}${place === "missing" ? "  file not on this computer" : ""}`;
+}
+
+function entryLines(entry: PlacedEntry): string[] {
+  const why = entry.changed || entry.why ? `why: ${whyText(entry.why)}` : "first version";
+  const kept = entry.kept.map(({ label, version }) => `${label} kept from Version ${version}`);
+  return [
+    `  ${String(entry.version).padEnd(3)}${dayOf(entry.at).padEnd(6)}  ${entry.state}  ${why}`,
+    ...[
+      ...(entry.changed ? [`changed: ${joined(changedText(entry.changed), ...kept)}`] : []),
+      ...(entry.fault ? [`fault: ${faultText(entry.fault)}${entry.results.length ? "" : " · no result"}`] : []),
+      ...entry.results.flatMap(({ kind, tries, try_count }) => [
+        ...tries.map((each) => tryText(kind, each)),
+        ...(try_count > tries.length ? [`${try_count - tries.length} more tries`] : []),
+      ]),
+      ...(entry.made_with ? [`made with: ${madeWithText(entry.made_with)}`] : []),
+    ].map((line) => `     ${line}`),
+  ];
+}
+
+export function assetLineText({ asset, current, versions, sheet }: AssetLine & { sheet: string }): string {
+  if (!versions.length) return `${asset}: nothing has run for it yet`;
+  const newest = versions.at(-1)?.version === current ? "the newest" : "the newest with a result";
+  return [
+    joined(
+      asset,
+      `${versions.length} ${versions.length === 1 ? "version" : "versions"}`,
+      current === null ? "no version has a result" : `current: Version ${current} (${newest})`,
+    ),
+    ...versions.flatMap(entryLines),
+    ...(current === null ? [] : [`Sheet of every version: ${sheet}`]),
+  ].join("\n");
+}
