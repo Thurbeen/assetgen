@@ -57,7 +57,7 @@ export const linkAssets = (store: string, links: AssetLink[], by: string): Promi
     const rows = new Map(
       linked.map(({ asset, entries }): [string, Proposal] => {
         const id = earlier.get(asset) ?? randomBytes(PROPOSAL_ID_BYTES).toString("hex");
-        const kind = queued.get(asset) ?? manifestKind(store, asset) ?? UNKNOWN_KIND;
+        const kind = queued.get(asset) || manifestKind(store, asset) || UNKNOWN_KIND;
         return [
           id,
           {
