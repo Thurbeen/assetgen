@@ -63,6 +63,7 @@ import {
   type Stage,
   editedVersion,
   stageEdit,
+  rememberPipelineFold,
 } from "./pipeline.ts";
 import { choose, controlled, forgetSecret } from "./ask.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
@@ -1273,6 +1274,12 @@ function toggleSwitcher(open: boolean) {
     );
 }
 
+function closeSwitcher() {
+  state.switcherOpen = false;
+  document.querySelector("#bar .switcher")?.removeAttribute("open");
+  render();
+}
+
 function titleCounts(): string {
   const counts = state.summary?.counts;
   const parts = [
@@ -1540,11 +1547,11 @@ function refreshAgo() {
     el.textContent = state.lastUpdate ? ago(state.lastUpdate) : "…";
 }
 
-let aButtonIsPressed = false;
+let aControlIsPressed = false;
 let redrawWaitsForTheRelease = false;
 
 function releaseThePress() {
-  aButtonIsPressed = false;
+  aControlIsPressed = false;
   if (redrawWaitsForTheRelease) setTimeout(render);
 }
 
@@ -1552,17 +1559,16 @@ document.addEventListener(
   "pointerdown",
   (event) => {
     releaseThePress();
-    aButtonIsPressed =
-      event.button === 0 && route() === "inbox" && Boolean((event.target as Element).closest?.("button"));
+    aControlIsPressed = event.button === 0 && Boolean((event.target as Element).closest?.("button, a, summary"));
   },
   true,
 );
-for (const released of ["pointerup", "pointercancel", "keydown"])
+for (const released of ["pointerup", "pointercancel", "dragend", "contextmenu", "keydown"])
   window.addEventListener(released, releaseThePress, true);
 window.addEventListener("blur", releaseThePress);
 
 function render() {
-  if (aButtonIsPressed) {
+  if (aControlIsPressed) {
     redrawWaitsForTheRelease = true;
     return;
   }
@@ -3600,15 +3606,6 @@ function trapFocus(event: KeyboardEvent) {
   }
 }
 
-document.addEventListener(
-  "toggle",
-  (event) => {
-    if (event.target instanceof HTMLDetailsElement && event.target.classList.contains("provenance"))
-      state.provenanceOpen = event.target.open;
-  },
-  true,
-);
-
 const openRowMenus = () => [...document.querySelectorAll<HTMLDetailsElement>("details.row-menu[open]")];
 
 function closeRowMenusOutside(target: Node) {
@@ -3629,8 +3626,7 @@ document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   closeRowMenusOutside(target);
   if (state.switcherOpen && !target.closest(".switcher")) {
-    toggleSwitcher(false);
-    render();
+    closeSwitcher();
   }
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
@@ -3940,8 +3936,7 @@ document.addEventListener("keydown", (event) => {
     (event.target instanceof HTMLInputElement && !event.target.closest(".mv-moment")) ||
     event.target instanceof HTMLSelectElement;
   if (state.switcherOpen && event.key === "Escape") {
-    toggleSwitcher(false);
-    render();
+    closeSwitcher();
     document.querySelector<HTMLElement>("#bar .switcher summary")?.focus();
     return;
   }
@@ -4112,7 +4107,9 @@ function rememberFold(fold: HTMLDetailsElement, isOpen: boolean) {
   if (name === "fullAnswer") state.fullAnswersOpen[isOpen ? "add" : "delete"](batch);
   if (name === "styleEditOpen") state.styleEditOpen = isOpen;
   if (keepOpen) state.openFolds[isOpen ? "add" : "delete"](keepOpen);
+  if (fold.matches(".provenance")) state.provenanceOpen = isOpen;
   if (fold.matches(".switcher") && isOpen !== state.switcherOpen) toggleSwitcher(isOpen);
+  rememberPipelineFold(fold, isOpen);
 }
 
 document.addEventListener(
