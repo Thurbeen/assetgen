@@ -12,20 +12,22 @@ export const PROPOSAL_ID_BYTES = 6;
 
 export const isOnlyALink = ({ state, prompt }: Proposal) => state === "created" && !prompt;
 
-export const assetNames = (store: string): Set<string> =>
-  new Set([...listAssets(store), ...readQueue(store).flatMap(({ batch }) => batch.assets.map(({ id }) => id))]);
+type Queue = ReturnType<typeof readQueue>;
 
-function tiedToTheirAssets(store: string, proposals: Proposal[]): Proposal[] {
+export const assetNames = (store: string, queue: Queue = readQueue(store)): Set<string> =>
+  new Set([...listAssets(store), ...queue.flatMap(({ batch }) => batch.assets.map(({ id }) => id))]);
+
+function tiedToTheirAssets(store: string, proposals: Proposal[], queue?: Queue): Proposal[] {
   if (!proposals.some(({ state }) => state === "proposed")) return proposals;
-  const made = assetNames(store);
+  const made = assetNames(store, queue);
   return proposals.map((row) =>
     row.state === "proposed" && made.has(row.name) ? { ...row, state: "created", asset: row.name } : row,
   );
 }
 
-export function readProposals(store: string): Proposal[] {
+export function readProposals(store: string, queue?: Queue): Proposal[] {
   const path = join(store, PROPOSALS_FILE);
-  return existsSync(path) ? tiedToTheirAssets(store, parse(Proposals, readJson(path), path).proposals) : [];
+  return existsSync(path) ? tiedToTheirAssets(store, parse(Proposals, readJson(path), path).proposals, queue) : [];
 }
 
 export function saveProposals(store: string, proposals: Proposal[]) {

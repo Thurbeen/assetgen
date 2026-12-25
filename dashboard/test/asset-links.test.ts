@@ -191,6 +191,21 @@ describe("the list of wanted assets", () => {
     assert.deepEqual(snapshot(at.world.store), before);
   });
 
+  test("a dismissed row is not taken back when its name is wanted again", async () => {
+    const { at } = harbour();
+    const propose = () =>
+      ROUTES["POST /api/proposals"](scopeOf(at), {
+        rows: [{ name: "buoy", kind: "prop", prompt: "A buoy", entries: [] }],
+      });
+    const id = (await propose()).added[0]?.id;
+    const turn = (state: string) => ROUTES["POST /api/proposals/edit"](scopeOf(at), { id, state });
+    await turn("dismissed");
+    await turn("proposed");
+    await turn("dismissed");
+    await propose();
+    await assert.rejects(turn("proposed"), /buoy already wanted/);
+  });
+
   test("a wanted asset may name draft ideas, and only creating it needs them ready", () => {
     const { at, glass, rope } = harbour();
     const queue = queueOf(at);
