@@ -12,7 +12,8 @@ import type { Starter } from "../../core/src/rental/allowance.ts";
 import { agentNamed, COMMAND_LINE_AGENT, takeRunStarter } from "../../core/src/run-starter.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
-import { batchTitles, type TitleOf } from "../../core/src/runner/titles.ts";
+import type { QueueEntry } from "../../core/src/runner/schema.ts";
+import { batchNamed, batchTitles, type TitleOf } from "../../core/src/runner/titles.ts";
 import { SHAPE_STAGE } from "../../core/src/seeds.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
@@ -914,21 +915,19 @@ function fail(asJson: boolean, error: string, code: number): number {
   return code;
 }
 
-function titlesIn(scope: () => Scope): Map<string, string> {
+function queueIn(scope: () => Scope): QueueEntry[] {
   try {
-    return batchTitles(readQueue(scope().config.store));
+    return readQueue(scope().config.store);
   } catch {
-    return new Map();
+    return [];
   }
 }
 
 const NAMES_A_BATCH = /^\S+ \S+ \[?BATCH\b/;
 
 function withBatchName({ usage }: Command, [batch, ...rest]: string[], scope: () => Scope): string[] {
-  if (batch === undefined || !NAMES_A_BATCH.test(usage)) return batch === undefined ? [] : [batch, ...rest];
-  const titles = titlesIn(scope);
-  const named = titles.has(batch) ? batch : [...titles].find(([, title]) => title === batch)?.[0];
-  return [named ?? batch, ...rest];
+  if (batch === undefined) return [];
+  return [NAMES_A_BATCH.test(usage) ? batchNamed(queueIn(scope), batch) : batch, ...rest];
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -980,7 +979,7 @@ export async function main(argv: string[]): Promise<number> {
     const result = await command.run({ args: withBatchName(command, args, scope), values, scope, startedOnThePageBy });
     if (asJson) console.log(JSON.stringify(result, null, 1));
     else {
-      const titles = titlesIn(scope);
+      const titles = batchTitles(queueIn(scope));
       console.log(command.line(result as never, (name) => titles.get(name) ?? name));
     }
     return command.failed?.(result as never) ? EXIT_REFUSED : 0;

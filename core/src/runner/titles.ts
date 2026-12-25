@@ -39,15 +39,22 @@ function* tellingApart(title: string, addedAt: string) {
 export type TitleOf = (batch: string) => string;
 
 export function batchTitles(entries: QueueEntry[]): Map<string, string> {
+  const names = new Set(entries.map(({ batch }) => batch.name));
   const taken = new Set<string>();
   return new Map(
     entries.map(({ batch, added_at }) => {
       for (const title of tellingApart(batch.title ?? madeTitle(batch), added_at))
-        if (!taken.has(title)) {
+        if (!taken.has(title) && (title === batch.name || !names.has(title))) {
           taken.add(title);
           return [batch.name, title];
         }
       return [batch.name, batch.name];
     }),
   );
+}
+
+export function batchNamed(entries: QueueEntry[], nameOrTitle: string): string {
+  const titles = batchTitles(entries);
+  if (titles.has(nameOrTitle)) return nameOrTitle;
+  return [...titles].find(([, title]) => title === nameOrTitle)?.[0] ?? nameOrTitle;
 }

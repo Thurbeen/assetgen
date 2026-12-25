@@ -245,6 +245,7 @@ function roundFor(
   { stage, key, first }: { stage: string; key: string; first: string },
   { version, from }: Placement,
   claimed: Map<string, number>,
+  redo: Todo["redo"],
 ): RoundPlace {
   for (let attempt = 1; ; attempt += 1) {
     const round = attempt === 1 ? first : `${first}-${attempt}`;
@@ -260,7 +261,8 @@ function roundFor(
     const held = made.version ?? inRound[0]?.version ?? version;
     const isThisVersion = held === version && inRound.every((step) => step.version === version);
     const onlyTheUnfinishedStep = record !== undefined && inRound.length === 1;
-    const isAnUnfinishedRerun = onlyTheUnfinishedStep && from !== undefined && held > from;
+    const answersTheSame = made.redo_of === redo?.of && (made.comment ?? "") === (redo?.comment ?? "");
+    const isAnUnfinishedRerun = onlyTheUnfinishedStep && from !== undefined && held > from && answersTheSame;
     if (record?.job_key === key || isThisVersion || isAnUnfinishedRerun) return { round, version: held };
   }
 }
@@ -410,7 +412,7 @@ function planAsset(
         key,
         identity,
         inputs,
-        ...roundFor(manifest, placed, { stage: definition.stage, key, first: batch.round }, place, claimed),
+        ...roundFor(manifest, placed, { stage: definition.stage, key, first: batch.round }, place, claimed, redo),
         priority,
         executor: executorOf(definition),
         writes_to: writesTo(store, definition.storage),

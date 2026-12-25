@@ -165,6 +165,16 @@ test("a failed rerun is a version, and running it again with other settings stay
   );
 });
 
+test("a redo asked after a failed rerun is a version of its own, with its comment", () => {
+  const world = ran();
+  rerun(world, "reduce", { fail: "out of memory" });
+  askToRedo(world, "reduce", "handle too thick");
+  cli(world, "run", "--batch", "b1");
+  const newest = versions(world).at(-1);
+  assert.deepEqual([newest?.number, newest?.from, newest?.comment], [3, 1, "handle too thick"]);
+  assert.equal(manifestOf(world).rounds["r1-3"]?.redo_of, "r1");
+});
+
 test("a store written before versions gets them by the same rule, also when a step after a redo went into the first round", () => {
   const world = ran(twoSteps());
   askToRedo(world, "picture", "too dark");

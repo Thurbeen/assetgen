@@ -44,6 +44,29 @@ test("equal titles are told apart by the date, then by a number", () => {
   );
 });
 
+test("a title is never the name of another batch, whichever came first", () => {
+  assert.deepEqual(titles(entry("props-1", {}), entry("props-2", { title: "props-1" }, "2026-12-15")), [
+    "Picture for lantern",
+    "props-1, 15 Dec",
+  ]);
+  assert.deepEqual(titles(entry("props-2", { title: "props-1" }), entry("props-1", {})), [
+    "props-1, 14 Dec",
+    "Picture for lantern",
+  ]);
+  assert.deepEqual(titles(entry("props-1", { title: "props-1" })), ["props-1"]);
+});
+
+test("the core command takes a batch by the title that its queue prints", () => {
+  const at = makeWorld();
+  addBatch(at, batch(at, "b1", ["lantern"], [stage("picture")]));
+  assert.match(cli(at, "queue").stdout, /^Picture for lantern {2}queued/m);
+  for (const command of [["stop", "--reason", "later"], ["resume"], ["run"]]) {
+    const done = cli(at, ...command, "--batch", "Picture for lantern");
+    assert.equal(done.code, 0, `${command[0]}: ${done.stderr}`);
+  }
+  assert.equal(readManifestJson(at, "lantern").rounds.r1?.stages.picture?.state, "checked");
+});
+
 test("a batch that runs one step alone or again is titled by that step, not by the title of its source", () => {
   const at = makeWorld();
   addBatch(at, batch(at, "b1", ["lantern"], shapeAndReduce, { title: "First try", stop_after: "shape" }));
