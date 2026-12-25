@@ -104,13 +104,13 @@ export function assetStates(assets: AssetSteps[]): NodeCounts {
   return counts;
 }
 
-function stepReason(run: Run, step: Step): string {
+export function stepReason(run: Run, step: Step): string {
   if (step.state === "done" || !RUN_ENDED[run.state]) return step.detail;
   if (run.state === "refused") return run.refusal ?? "batch refused";
   return run.steps.find((other) => other.state === "stopped")?.detail ?? run.stop ?? "batch stopped";
 }
 
-const latestRun = (asset: AssetSteps, stage: string) =>
+export const latestRun = (asset: AssetSteps, stage: string) =>
   asset.runs.find((run) => stageStep(run, stage)?.state === "running") ??
   asset.runs.findLast((run) => stageStep(run, stage));
 

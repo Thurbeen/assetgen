@@ -6040,35 +6040,33 @@ body:has(.rv-bar) .toasts {
   border: 1px solid var(--line-2);
   background: transparent;
 }
-.stage-strip .cell.s-queued,
-.stage-pick.s-queued {
+.stage-strip .cell.s-queued {
   background: var(--state-queued-fill);
   border-color: var(--state-queued-line);
 }
-.stage-strip .cell.s-running,
-.stage-pick.s-running {
+.stage-strip .cell.s-running {
   background: var(--state-running-fill);
   border-color: var(--state-running-line);
 }
-.stage-strip .cell.s-waiting-for-you,
-.stage-pick.s-waiting-for-you {
+.stage-strip .cell.s-waiting-for-you {
   background: var(--state-waiting-for-you-fill);
   border-color: var(--state-waiting-for-you-line);
 }
-.stage-strip .cell.s-blocked,
-.stage-pick.s-blocked {
+.stage-strip .cell.s-blocked {
   background: var(--state-blocked-fill);
   border-color: var(--state-blocked-line);
 }
-.stage-strip .cell.s-done,
-.stage-pick.s-done {
+.stage-strip .cell.s-done {
   background: var(--state-done-fill);
   border-color: var(--state-done-line);
 }
-.stage-strip .cell.s-failed,
-.stage-pick.s-failed {
+.stage-strip .cell.s-failed {
   background: var(--state-failed-fill);
   border-color: var(--state-failed-line);
+}
+.stage-strip .cell.is-next {
+  border-style: dashed;
+  opacity: 0.6;
 }
 .asset-stages {
   display: flex;
@@ -6896,42 +6894,18 @@ body:has(.rv-bar) .toasts {
   background: var(--g2);
   font-size: 12.5px;
 }
-.asset-panel .stage-pick .mono,
-.asset-panel .stage-pick small {
-  display: none;
+.asset-why {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-.asset-panel .stage-pick::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--g3);
+.asset-panel .stage-pick.is-next {
+  border: 1px dashed var(--line-2);
+  color: var(--muted);
 }
 .asset-panel .stage-pick[aria-current="step"]:not(:focus-visible) {
   outline: 0;
   background: var(--g3);
   font-weight: 600;
-}
-.asset-panel .stage-pick.s-queued::before {
-  background: var(--state-queued-line);
-}
-.asset-panel .stage-pick.s-running::before {
-  background: var(--state-running-line);
-}
-.asset-panel .stage-pick.s-waiting-for-you::before {
-  background: var(--state-waiting-for-you-line);
-}
-.asset-panel .stage-pick.s-blocked::before {
-  background: var(--state-blocked-line);
-}
-.asset-panel .stage-pick.s-done::before {
-  background: var(--state-done-line);
-}
-.asset-panel .stage-pick.s-failed::before {
-  background: var(--state-failed-line);
-}
-.asset-panel .asset-stage h2 {
-  font-size: 15px;
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   .asset-panel .stage-pick {

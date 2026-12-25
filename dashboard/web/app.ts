@@ -88,7 +88,7 @@ import { saveOpenField } from "./idea-panel.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
-import { shownStages, stageDoes } from "./labels.ts";
+import { NEXT_IN_RECIPE, shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
 import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
@@ -327,7 +327,9 @@ type AssetBoard = {
     round: string;
     stage: string | null;
     state: ChipState;
-    strip: (ChipState | null)[];
+    detail: string;
+    strip: { step: string; state: ChipState; reason?: string }[];
+    next?: string;
     types: ResultType[];
     picture?: string;
     model?: { model: string; still?: string; made_from?: string };
@@ -2116,11 +2118,19 @@ function assetTiles(): Tile[] {
 }
 
 function stageStrip(asset: string): string {
-  const columns = state.board?.columns ?? [];
-  const cells = boardRow(asset)?.strip ?? columns.map(() => null);
-  return `<span class="stage-strip" role="img" aria-label="${esc(
-    columns.map((column, n) => `${column.label}: ${cells[n] ? CHIP_LABEL[cells[n]] : "not reached"}`).join(", "),
-  )}">${columns.map((column, n) => `<span class="cell s-${cells[n] ?? "none"}" title="${esc(column.label)}"></span>`).join("")}</span>`;
+  const row = boardRow(asset);
+  if (!row) return "";
+  const { strip, next } = row;
+  const cells = [
+    ...strip.map(({ step, state }) => ({ step, says: `${step} ${CHIP_LABEL[state]}`, look: `s-${state}`, state })),
+    ...(next ? [{ step: next, says: `${next} ${NEXT_IN_RECIPE}`, look: "is-next", state: undefined }] : []),
+  ];
+  return `<span class="stage-strip" role="img" aria-label="${esc(cells.map(({ says }) => says).join(", ") || "no step yet")}">${cells
+    .map(
+      ({ step, says, look, state }) =>
+        `<span class="cell ${look}" data-step="${esc(step)}"${state ? ` data-state="${state}"` : ""} title="${esc(says)}"></span>`,
+    )
+    .join("")}</span>`;
 }
 
 const assetsIn = (token: ChipState) =>
@@ -2223,37 +2233,57 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
   return steps.findLast((step) => step.outputs.length) ?? steps.at(-1);
 }
 
+function nextForFailed(asset: string, run: Run, step: Step): string {
+  if (!state.steps?.runner) return "";
+  const standing = state.steps.batches?.find(({ name }) => name === run.batch)?.standing;
+  return failedStepNext(asset, { name: run.batch, standing }, step, run.steps);
+}
+
+function failureNext(asset: string, name: string): string {
+  const runs = state.steps?.assets.find((a) => a.id === asset)?.runs ?? [];
+  const run = runs.findLast(({ steps }) => steps.some(({ stage }) => stage === name));
+  const step = run?.steps.find(({ stage, state }) => stage === name && state === "failed");
+  return run && step ? nextForFailed(asset, run, step) : "";
+}
+
+function chosenStep(asset: string): string | undefined {
+  const { strip = [] } = boardRow(asset) ?? {};
+  const asked = filters().get("stage");
+  return (strip.find(({ step }) => step === asked) ?? strip.find(({ state }) => state !== "done") ?? strip.at(-1))
+    ?.step;
+}
+
 function assetStages(asset: string): string {
-  const columns = state.board?.columns ?? [];
-  if (!columns.length) return "";
   const row = boardRow(asset);
-  const chosen = filters().get("stage") ?? row?.stage ?? columns[0]?.id ?? "";
-  const link = (column: AssetBoard["columns"][number], n: number) => {
+  if (!row) return "";
+  const { strip, next } = row;
+  const why = (state: ChipState, reason: string) => `<p class="muted asset-why">${stateChip(state)} ${esc(reason)}</p>`;
+  const refused =
+    row.state === "failed" && !strip.some(({ state }) => state === "failed") ? why(row.state, row.detail) : "";
+  const chosen = chosenStep(asset);
+  if (chosen === undefined) return refused;
+  const tab = ({ step, state, reason }: (typeof strip)[number]) => {
     const params = filters();
-    params.set("stage", column.id);
-    const cell = row?.strip[n];
-    return `<a class="stage-pick s-${cell ?? "none"}" data-nav data-stage="${esc(column.id)}" href="${esc(`${location.pathname}?${params}`)}"${column.id === chosen ? ` aria-current="step"` : ""}><span class="mono">${n + 1}</span> ${esc(column.label)}<small>${cell ? CHIP_LABEL[cell] : "not reached"}</small></a>`;
+    params.set("stage", step);
+    return `<a class="stage-pick" data-nav data-stage="${esc(step)}" href="${esc(`${location.pathname}?${params}`)}"${step === chosen ? ` aria-current="step"` : ""}><span class="mono">${esc(step)}</span> ${stateChip(state, reason ? { reason } : {})}</a>`;
   };
-  const column = columns.find((c) => c.id === chosen);
-  const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
-  const body =
-    column?.kind === "gate"
-      ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(assetHref(asset))}">${icon("review")} Open in Review</a></div>`
-      : steps.map((name) => stepBlock(asset, name)).join("");
-  return `<nav class="asset-stages" aria-label="Stages">${columns.map(link).join("")}</nav>
-  <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(column?.label ?? chosen)}">
-    <h2>Stage ${columns.findIndex((c) => c.id === chosen) + 1} · ${esc(column?.label ?? chosen)}</h2>
-    ${body}
+  const nextCell = next
+    ? `<span class="stage-pick is-next" data-stage="${esc(next)}"><span class="mono">${esc(next)}</span> <small>${NEXT_IN_RECIPE}</small></span>`
+    : "";
+  const now = strip.find(({ step }) => step === chosen);
+  return `${refused}<nav class="asset-stages" aria-label="Steps">${strip.map(tab).join("")}${nextCell}</nav>
+  <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(chosen)}">
+    ${now?.reason ? why(now.state, now.reason) : ""}${now?.state === "failed" ? failureNext(asset, chosen) : ""}
+    ${stepBlock(asset, chosen)}
+    ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} Open in Review</a></div>` : ""}
   </section>`;
 }
 
 function assetAgents(asset: string): string {
-  const chosen = filters().get("stage") ?? boardRow(asset)?.stage ?? state.board?.columns[0]?.id ?? "";
-  const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
   return doorsPanel(
     doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], {
       project: pipelineContext().project,
-      fill: { ASSET: asset, STAGE: steps[0] ?? chosen },
+      fill: { ASSET: asset, STAGE: chosenStep(asset) },
     }),
     "The same asset for an agent",
   );
@@ -2267,7 +2297,7 @@ function stepBlock(asset: string, name: string): string {
   const step = stageStepOf(asset, name);
   const files = step?.outputs.length
     ? `<ul class="stage-files">${step.outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a>${isShownModel(file) ? modelLink(asset, file) : ""}</li>`).join("")}</ul>`
-    : `<p class="muted">No file yet: this step has not run for this asset.</p>`;
+    : `<p class="muted">No file yet.</p>`;
   const made = step?.outputs.find((file) => file.media === "image")?.path ?? step?.outputs[0]?.path;
   return `<div class="asset-step" data-step="${esc(name)}"><h3 class="mono">${esc(name)}</h3>${files}${made ? provenancePanel(made) : ""}
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
@@ -4743,7 +4773,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
     <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
-    ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}${state.steps?.runner ? failedStepNext(asset, { name: run.batch, standing: state.steps.batches?.find(({ name }) => name === run.batch)?.standing }, step, run.steps) : ""}
+    ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}${nextForFailed(asset, run, step)}
     ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`, asset)}
     ${metrics}${checks}${findings}${decisions}${stepDecision(asset, run, step)}${state.steps?.runner && step.kind === "stage" && step.round && step.outputs.length ? rerunButton(asset, step.stage, step.round) : ""}
     ${step.log ? `<details class="log"><summary>Log</summary><pre>${esc(step.log)}</pre></details>` : ""}
