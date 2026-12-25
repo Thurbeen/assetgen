@@ -113,6 +113,17 @@ class Jobs(unittest.TestCase):
 
         self.assertEqual(limits, [900, 1100 - 400 - 100])
 
+    def test_a_job_that_breaks_the_worker_leaves_no_start_time_for_the_next_try(self) -> None:
+        machine = Machine(lambda: stand_in([]), lambda files: None, self.folder)
+        worker = DenseWorker(machine, self.folder, Contract(SCHEMAS), no_gpu, 1, Patience())
+        with (
+            mock.patch("thurcast_dense.server.run_job", side_effect=RuntimeError("unexpected")),
+            self.assertRaisesRegex(RuntimeError, "unexpected"),
+        ):
+            worker.draw([cast(Any, {"job_key": "0" * 64, "params": {}})])
+
+        self.assertEqual(worker._first_began, {})
+
     def test_two_comfyuis_never_get_the_same_port(self) -> None:
         ports = [comfy.free_port() for _ in range(200)]
         self.assertEqual(len(set(ports)), len(ports))

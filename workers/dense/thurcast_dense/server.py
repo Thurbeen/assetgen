@@ -55,7 +55,8 @@ class DenseWorker(Worker):
                 result = self._made(job, alone=False)
             except OutOfMemory:
                 result = self._made(job, alone=True)
-            del self._first_began[job["job_key"]]
+            finally:
+                self._first_began.pop(job["job_key"], None)
             self.keep(job, result)
 
     def _made(self, job: Job, alone: bool) -> JobResult:
