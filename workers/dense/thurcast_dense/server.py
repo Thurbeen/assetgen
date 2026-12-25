@@ -39,6 +39,7 @@ class DenseWorker(Worker):
         self._activities: dict[str, Activity] = {}
         self._samplers: dict[str, Sampler] = {}
         self._began: dict[str, float] = {}
+        self._first_began: dict[str, float] = {}
         self._counted_until = 0.0
         self._room = Room(machine.memory)
         self._patience = patience
@@ -50,22 +51,21 @@ class DenseWorker(Worker):
 
     def draw(self, jobs: list[Job]) -> None:
         for job in jobs:
-            began = time.monotonic()
             try:
-                result = self._made(job, alone=False, began=began)
+                result = self._made(job, alone=False)
             except OutOfMemory:
-                result = self._made(job, alone=True, began=began)
+                result = self._made(job, alone=True)
+            del self._first_began[job["job_key"]]
             self.keep(job, result)
 
-    def _made(self, job: Job, alone: bool, began: float) -> JobResult:
+    def _made(self, job: Job, alone: bool) -> JobResult:
         key = job["job_key"]
         folder = self._jobs_dir / key
         kind = f"{job['params'].get('model')} at {job['params'].get('resolution')}"
         with self._room.held(key, kind, alone) as stay:
-            limit_seconds = within_the_job(
-                job.get("longest_seconds", self._patience.limit_of(kind)), time.monotonic() - began if alone else 0
-            )
-            self._began[key] = time.monotonic()
+            began = self._began[key] = time.monotonic()
+            elapsed = began - self._first_began.setdefault(key, began)
+            limit_seconds = within_the_job(job.get("longest_seconds", self._patience.limit_of(kind)), elapsed)
             sampler = Sampler(self._note_memory, self._sample_seconds)
             activity = Activity(key, folders_of(folder).log)
             self._activities[key], self._samplers[key] = activity, sampler

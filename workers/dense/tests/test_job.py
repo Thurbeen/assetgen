@@ -4,8 +4,11 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
 
@@ -23,6 +26,7 @@ from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, OutOfMemory, fetch
 from thurcast_dense.graph import Asked, workflow_of
 from thurcast_dense.job import Machine, Planned, place_inputs
 from thurcast_dense.patience import Patience
+from thurcast_dense.room import Stay
 from thurcast_dense.server import DenseWorker
 from thurcast_dense.stand_in import stand_in
 
@@ -80,6 +84,34 @@ class Jobs(unittest.TestCase):
         del worker._began["long"]
         worker._began["late"] = now - 3
         self.assertLess(sum(each["seconds"] for each in worker._not_yet_counted("late", [sample])), 1)
+
+    def test_a_piece_made_again_loses_the_time_it_ran_but_not_the_time_it_first_waited(self) -> None:
+        clock = SimpleNamespace(now=0.0)
+        waits = iter([240, 100])
+        limits: list[float] = []
+
+        @contextmanager
+        def held(key: str, kind: str, alone: bool = False) -> Generator[Stay]:
+            clock.now += next(waits)
+            yield Stay(key, kind, must_be_alone=alone)
+
+        def run(*asked: Any) -> Any:
+            limits.append(asked[-1])
+            if len(limits) == 1:
+                clock.now += 400
+                raise OutOfMemory("full")
+            return {"job_key": "0" * 64, "status": "failed", "error": "stop here"}
+
+        machine = Machine(lambda: stand_in([]), lambda files: None, self.folder)
+        worker = DenseWorker(machine, self.folder, Contract(SCHEMAS), no_gpu, 1, Patience(first=900))
+        with (
+            mock.patch.object(worker._room, "held", held),
+            mock.patch("thurcast_dense.server.run_job", run),
+            mock.patch("thurcast_dense.server.time", SimpleNamespace(monotonic=lambda: clock.now)),
+        ):
+            worker.draw([cast(Any, {"job_key": "0" * 64, "params": {}})])
+
+        self.assertEqual(limits, [900, 1100 - 400 - 100])
 
     def test_two_comfyuis_never_get_the_same_port(self) -> None:
         ports = [comfy.free_port() for _ in range(200)]
