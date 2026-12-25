@@ -64,6 +64,7 @@ def run(folder: Path, state: dict, params: dict) -> dict:
         image.save(folder / f"concept_{side}.png")
     return {
         "model": settings["model"],
+        "revision": concept.MODELS[settings["model"]][1],
         "sides": wanted,
         "prompts": {f"concept_{side}.png": prompt for side, prompt in prompts.items()},
         **metrics,

@@ -9,14 +9,16 @@
 - One stage of one asset alone: `thurcast estimate only ASSET STAGE`, then `thurcast batch only ASSET STAGE`. It is refused, naming the missing input, when an earlier stage is not produced.
 - A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
 - `thurcast board show --text` shows the steps of each path with their counts and batches; `thurcast run list --text` says where each asset is.
+- Each step records its model, place, time and cost by itself, and `thurcast run show ASSET --text` shows them; never write these facts yourself, and report `not recorded` as it is.
 - `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
 
 ## Add a model made elsewhere
 
-`thurcast asset add-model ASSET MODEL.glb --still RENDER.png [--picture PICTURE] [--kind KIND]`
+`thurcast asset add-model ASSET MODEL.glb --still RENDER.png [--picture PICTURE] [--kind KIND] [--made-with TEXT] [--licence TEXT]`
 
 - It copies the files, changes nothing in the source and rents nothing. The model becomes a 3D result of ASSET that waits for the person's review, and the answer gives the command that approves it.
 - `--still` is a render of the model, which the lists show. `--picture` is the picture it was made from; without it, the newest picture ASSET has is linked. `--kind` is needed only when ASSET is not in the project yet.
+- `--made-with` and `--licence` record what made the model and its licence. Pass only what the person told you; without them the record says only that it was made outside.
 - The `.glb` must hold its textures and must not be packed with Draco, Meshopt or KTX2.
 - While a run works on the store, the answer says `queued` and gives the `batch run` command to use once that run is over.
 - A redo cannot make this model again: fix it where it was made and add the new file with the same command.

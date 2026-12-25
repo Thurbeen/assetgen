@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
-import { addBatch, cliJson, cliStart, stage, until, type World } from "../runner/support.ts";
+import { addBatch, cliJson, cliStart, readManifestJson, stage, until, type World } from "../runner/support.ts";
 import {
   type Account,
   creations,
@@ -72,6 +72,7 @@ test("a creation the first account refuses is served by the second, and spend is
     served.map((record) => [record.provider, record.account]),
     [["runpod", "spare"]],
   );
+  assert.equal(readManifestJson(world, "anvil").rounds.r1?.stages.shape?.run?.where?.account, "spare");
   const status = statusOf(world);
   const spentBy = Object.fromEntries(status.accounts.map((each) => [each.id, each.spent]));
   assert.equal(spentBy["main"], 0);

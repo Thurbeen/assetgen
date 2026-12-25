@@ -74,14 +74,14 @@ def plan(job: Job, folder: Path, contract: Contract) -> Planned:
     return Planned(job, folder, params, name, replace(VARIANTS[name], model=params.get("model", DEFAULT_MODEL)))
 
 
-def failed(job: Job, model: Model, error: str) -> JobResult:
+def failed(job: Job, model: Model, error: str, asked: Variant | None = None) -> JobResult:
     return {
         "version": 2,
         "job_key": job["job_key"],
         "status": "failed",
         "outputs": {},
         "metrics": {},
-        "model_revision": model.revision,
+        "model_revision": model.revision_of(asked.model) if asked and model.holds(asked.model) else None,
         "tool_versions": model.tool_versions(),
         "error": error[-ERROR_TAIL_CHARACTERS:],
     }
@@ -138,6 +138,7 @@ def draw_job(model: Model, planned: Planned, sampler: Sampler, jobs_in_batch: in
 
 def run_batch(model: Model, jobs: list[tuple[Job, Path]], contract: Contract, sampler: Sampler, report: Report) -> None:
     unreported = {job["job_key"]: job for job, _ in jobs}
+    drawing: Planned | None = None
 
     def answer(result: JobResult) -> None:
         del unreported[result["job_key"]]
@@ -160,12 +161,14 @@ def run_batch(model: Model, jobs: list[tuple[Job, Path]], contract: Contract, sa
             except MODEL_FAULTS as fault:
                 for planned in together:
                     ready.remove(planned)
-                    answer(failed(planned.job, model, f"encoding the prompts failed: {type(fault).__name__}: {fault}"))
+                    why = f"encoding the prompts failed: {type(fault).__name__}: {fault}"
+                    answer(failed(planned.job, model, why, variant))
         for planned in ready:
+            drawing = planned
             try:
                 result = draw_job(model, planned, sampler, len(jobs))
             except MODEL_FAULTS as fault:
-                result = failed(planned.job, model, f"{type(fault).__name__}: {fault}")
+                result = failed(planned.job, model, f"{type(fault).__name__}: {fault}", planned.variant)
             sampler.at(planned.job["job_key"], "io")
             answer(result)
     finally:
@@ -176,4 +179,5 @@ def run_batch(model: Model, jobs: list[tuple[Job, Path]], contract: Contract, sa
             sampler.stop()
             for job in list(unreported.values()):
                 why = f": {type(fault_in_flight).__name__}: {fault_in_flight}" if fault_in_flight else ""
-                answer(failed(job, model, f"the batch ended before this job was drawn{why}"))
+                asked = drawing.variant if drawing and drawing.job is job else None
+                answer(failed(job, model, f"the batch ended before this job was drawn{why}", asked))

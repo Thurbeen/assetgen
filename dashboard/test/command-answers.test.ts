@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import {
@@ -60,6 +60,20 @@ describe("an asset, a project and the settings are described in the lines for a 
     const unknown = refusal(at, "run", "show", "robot");
     assert.equal(unknown.code, 1);
     assert.match(unknown.error, /no asset robot.*thurcast run list/);
+  });
+
+  test("run show says what ran each step, and what an older record does not hold", () => {
+    const facts = () => lines(at, "run", "show", "lantern").match(/^ {4}preview: .*$/m)?.[0] ?? "";
+    assert.match(facts(), /model not recorded · this computer \(CPU\) · \d+\.\d s · \$0\.0000$/);
+
+    const path = join(at.world.store, "lantern", "manifest.json");
+    const recorded = readFileSync(path, "utf8");
+    const manifest = JSON.parse(recorded);
+    delete manifest.rounds.r1.stages.preview.run;
+    writeFileSync(path, JSON.stringify(manifest));
+    assert.match(facts(), /model not recorded · place not recorded · time not recorded · cost not recorded$/);
+    assert.equal(thurcast(at, "store", "verify").code, 0);
+    writeFileSync(path, recorded);
   });
 
   test("run list says where each run stands", () => {

@@ -73,6 +73,82 @@ export const GpuSample = Type.Object(
   closed,
 );
 
+export const Origin = Type.Object(
+  {
+    made: Type.Enum(["outside"]),
+    with: Type.Optional(Type.String({ minLength: 1, description: "what made it, as the person who added it says" })),
+    licence: Type.Optional(Type.String({ minLength: 1, description: "as the person who added it says" })),
+  },
+  { ...closed, description: "the stage took in a file that was made outside the pipeline" },
+);
+
+const GpuUsed = Type.Object(
+  {
+    name: Type.Optional(Type.String()),
+    memory_mib: Type.Optional(Type.Integer({ description: "the card's total memory, not what the step used" })),
+    count: Type.Optional(Type.Integer({ minimum: 1 })),
+  },
+  closed,
+);
+
+const StageRun = Type.Object(
+  {
+    batch: Type.Optional(Name),
+    started_at: Type.Optional(Timestamp),
+    ended_at: Type.Optional(Timestamp),
+    seconds: Type.Optional(Type.Number({ description: "from started_at to ended_at, of the last attempt" })),
+    attempts: Type.Optional(Type.Integer({ minimum: 1, description: "how often this job was started" })),
+    started_by: Type.Optional(Type.Object({ kind: Type.Enum(["person", "agent"]), name: Type.String() }, closed)),
+    where: Type.Optional(
+      Type.Object(
+        {
+          place: Type.Optional(Type.Enum(["this-computer", "rented"])),
+          placement: Type.Optional(Type.Enum(["local", "cpu", "rented"], { description: "the placement it ran with" })),
+          provider: Type.Optional(Type.String()),
+          account: Type.Optional(Name),
+          machine: Type.Optional(
+            Type.String({ description: "the record's name in _pipeline/rentals/instances of the rented machine" }),
+          ),
+          gpu: Type.Optional(GpuUsed),
+          cpu: Type.Optional(Type.Literal(true, { description: "the step used no GPU" })),
+        },
+        closed,
+      ),
+    ),
+    model: Type.Optional(
+      Type.Object(
+        {
+          name: Type.Optional(Type.String()),
+          repository: Type.Optional(Type.String()),
+          revision: Type.Optional(Type.String()),
+          licence: Type.Optional(Type.String()),
+        },
+        {
+          ...closed,
+          description:
+            "the model the worker reported; name and licence come from core/src/models.ts, or name is the bare name of a worker that gave no revision",
+        },
+      ),
+    ),
+    cost: Type.Optional(
+      Type.Object(
+        {
+          usd: Type.Optional(Type.Number()),
+          price_per_hour: Type.Optional(Type.Number({ description: "of the whole rented machine, in USD" })),
+          basis: Type.Optional(Type.String({ description: "what usd counts" })),
+        },
+        closed,
+      ),
+    ),
+    origin: Type.Optional(Origin),
+  },
+  {
+    ...closed,
+    description:
+      "what ran the job, written by the runner alone and no part of the job key; a fact the runner does not know is absent, never guessed",
+  },
+);
+
 const Stage = Type.Object(
   {
     state: StageState,
@@ -90,6 +166,7 @@ const Stage = Type.Object(
       }),
     ),
     provenance: Provenance,
+    run: Type.Optional(StageRun),
     error: Type.Optional(Type.String({ description: "why the job failed; present when the state is failed" })),
     stop: Type.Optional(Stop),
   },
@@ -214,6 +291,15 @@ export const JobResult = Type.Object(
     model_revision: Type.Union([Type.String(), Type.Null()]),
     tool_versions: MapOf(Type.String()),
     error: Type.Optional(Type.String()),
+    device: Type.Optional(
+      Type.Object(
+        {
+          name: Type.String(),
+          memory_mib: Type.Integer({ description: "the card's total memory, not what the job used" }),
+        },
+        { ...closed, description: "the GPU the worker ran the job on; absent when it used none or cannot tell" },
+      ),
+    ),
     gpu_samples: Type.Optional(
       Type.Array(GpuSample, {
         description:

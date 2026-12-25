@@ -84,6 +84,21 @@
     "error": {
       "type": "string"
     },
+    "device": {
+      "type": "object",
+      "required": ["name", "memory_mib"],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "memory_mib": {
+          "type": "integer",
+          "description": "the card's total memory, not what the job used"
+        }
+      },
+      "additionalProperties": false,
+      "description": "the GPU the worker ran the job on; absent when it used none or cannot tell"
+    },
     "gpu_samples": {
       "type": "array",
       "items": {

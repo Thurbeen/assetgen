@@ -4,6 +4,7 @@ import { open } from "node:fs/promises";
 import { join } from "node:path";
 import Type, { type Static } from "typebox";
 import { cacheRoot, envVar } from "../../compat.ts";
+import { BIREFNET_ONNX } from "../../models.ts";
 import { JobFailure } from "../../runner/transport.ts";
 import { Sha256 } from "../../schema/common.ts";
 import { sha256OfFile } from "../../verify.ts";
@@ -28,14 +29,12 @@ export const ModelSpec = Type.Object(
 
 export type ModelSpec = Static<typeof ModelSpec>;
 
-const BIREFNET_REVISION = "534d3c82d3bb8b2f0867db6dfbc3a525b8e42f67";
-
 const BIREFNET_SIZE = 1024;
 
 const birefnet = (file: string, sha256: string): ModelSpec => ({
-  name: `onnx-community/BiRefNet-ONNX/${file}`,
-  url: `https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/${BIREFNET_REVISION}/${file}`,
-  revision: BIREFNET_REVISION,
+  name: `${BIREFNET_ONNX.repository}/${file}`,
+  url: `https://huggingface.co/${BIREFNET_ONNX.repository}/resolve/${BIREFNET_ONNX.revision}/${file}`,
+  revision: BIREFNET_ONNX.revision,
   sha256,
   size: BIREFNET_SIZE,
 });

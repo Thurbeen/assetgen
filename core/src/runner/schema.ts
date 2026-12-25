@@ -3,7 +3,7 @@ import { FORMER_EVENT_NAME, FORMER_NAME, NAME } from "../compat.ts";
 import { FreeForm, MapOf, Name, Sha256, StorePath, Timestamp, Version } from "../schema/common.ts";
 import { SubjectPose } from "../schema/references.ts";
 import { RentalAccountId, RentalSpec } from "../rental/schema.ts";
-import { Stop, Tool, WorkerImage } from "../schema/store-v2.ts";
+import { Origin, Stop, Tool, WorkerImage } from "../schema/store-v2.ts";
 
 const closed = { additionalProperties: false } as const;
 
@@ -104,6 +104,7 @@ const BatchStage = Type.Object(
     storage: Type.Optional(StorageRoot),
     parallel: Type.Optional(Type.Integer({ minimum: 1, description: "the most of its jobs sent together" })),
     timeout_min: Type.Optional(Type.Integer({ minimum: 1, description: "minutes a job may run before it fails" })),
+    origin: Type.Optional(Origin),
   },
   closed,
 );

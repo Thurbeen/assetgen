@@ -330,6 +330,27 @@
             "type": "integer",
             "minimum": 1,
             "description": "minutes a job may run before it fails"
+          },
+          "origin": {
+            "type": "object",
+            "required": ["made"],
+            "properties": {
+              "made": {
+                "enum": ["outside"]
+              },
+              "with": {
+                "type": "string",
+                "minLength": 1,
+                "description": "what made it, as the person who added it says"
+              },
+              "licence": {
+                "type": "string",
+                "minLength": 1,
+                "description": "as the person who added it says"
+              }
+            },
+            "additionalProperties": false,
+            "description": "the stage took in a file that was made outside the pipeline"
           }
         },
         "additionalProperties": false

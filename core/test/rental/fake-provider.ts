@@ -67,7 +67,7 @@ type FakeJob = {
   stage: string;
   output_dir: string;
   inputs: Record<string, { path: string; sha256: string }>;
-  params: { sleep_ms?: number; samples?: unknown[]; fail?: string; draws?: { output: string }[] };
+  params: { sleep_ms?: number; samples?: unknown[]; fail?: string; device?: object; draws?: { output: string }[] };
 };
 
 type Pod = FakePodView & {
@@ -199,6 +199,7 @@ function finishJob(pod: Pod, job: FakeJob): object {
     metrics: {},
     model_revision: "fake-rev",
     tool_versions: {},
+    ...(job.params.device ? { device: job.params.device } : {}),
     gpu_samples: job.params.samples ?? [],
   };
   if (behaviour.tell_secrets)

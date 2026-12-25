@@ -154,6 +154,8 @@ Rerunning a stage queues it alone again, as `<batch>.<asset>.<stage>.rerun-<n>`,
 
 When the runner takes a stage's outputs from its job folder, it writes the job's provenance into each PNG and `.glb`: `run` (the batch), `round`, `stage`, `asset`, `job_key`, `params_sha256` (the sha256 of the job's params as canonical JSON), `tool` and the `tool_versions` the worker reported. A PNG holds it as JSON in a `tEXt` chunk with the keyword `thurcast`, a `.glb` in `asset.extras.thurcast`. The pixels and the mesh are not changed. The stamp goes into the store's copy, and the manifest records its sha256; the file in the job folder stays as `result.json` names it, so a result left by a run that stopped can still be adopted. An output that is one of the job's inputs, unchanged, keeps the stamp of the stage that made it. A file of another format, or one that does not parse as its extension says, is left as it is.
 
+The stamp does not say where the job ran, for how long or at what cost. The runner records that in the manifest, in the stage's [`run`](store-contract.md#what-ran-a-step), and `thurcast run show ASSET --text` prints it. A failed job has it too, with the model, the tool versions and the metrics its worker reported.
+
 ## Workers
 
 Every transport carries `job.json` and `result.json` (`core/schemas/job.schema.json`, `job-result.schema.json`). A worker sees its job folder and nothing else of the store:
@@ -163,7 +165,7 @@ _pipeline/jobs/<job key>/
   job.json                written by the runner
   inputs/<stage>/<file>   copies of the inputs
   out/                    the worker writes its outputs here
-  result.json             status, outputs with sha256, metrics, model revision, tool versions
+  result.json             status, outputs with sha256, metrics, model revision, tool versions, optionally the GPU (device)
   progress.json           optional: see [steps](pipeline.md#plug-in-a-new-step)
 ```
 

@@ -4,13 +4,14 @@ import time
 from collections.abc import Callable
 from typing import Literal
 
-from .contract.job_result import GpuSample
+from .contract.job_result import Device, GpuSample
 
 type Phase = Literal["load", "compute", "io"]
 Reading = tuple[float, int]
 Probe = Callable[[], Reading]
 
 NVIDIA_SMI = ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"]
+NVIDIA_SMI_CARDS = ["nvidia-smi", "--query-gpu=memory.total,name", "--format=csv,noheader,nounits"]
 PROBE_TIMEOUT_SECONDS = 5
 SHORTEST_SAMPLE_SECONDS = 0.001
 
@@ -26,6 +27,18 @@ def nvidia_smi() -> Reading:
         return float(utilisation), int(memory)
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return no_gpu()
+
+
+def only_kind_of_card() -> Device | None:
+    try:
+        answer = subprocess.run(
+            NVIDIA_SMI_CARDS, capture_output=True, text=True, timeout=PROBE_TIMEOUT_SECONDS, check=True
+        )
+        (card,) = set(answer.stdout.splitlines())
+        memory, name = card.split(",")
+        return {"name": name.strip(), "memory_mib": int(memory)}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
 
 
 class Sampler:

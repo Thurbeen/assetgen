@@ -8,6 +8,7 @@ import { refusingInWords } from "../../core/src/references/create.ts";
 import { sha256Of } from "../../core/src/references/library.ts";
 import { ADDED_MODEL_STAGE, isResultType, RESULT_TYPES, type ResultType } from "../../core/src/result-type.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
+import { agentNamed, COMMAND_LINE_AGENT } from "../../core/src/run-starter.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import type { Scope } from "./api.ts";
@@ -107,6 +108,8 @@ const addModel: Command["run"] = async ({ args, values, scope }): Promise<Added>
     model: resolve(model),
     still: resolve(still),
     picture,
+    madeWith: values["made-with"],
+    licence: values.licence,
   });
   keepFiles();
   queueBatch(store, batch, "the finished model", agentTask);
@@ -119,7 +122,9 @@ const addModel: Command["run"] = async ({ args, values, scope }): Promise<Added>
   };
   if (isHeld(runnerLockName(store)))
     return { ...added, state: "queued", next: commandIn(scope(), `batch run ${batch.name}`) };
-  const report = await runLocally(store, batch.name, (message) => console.error(`${NAME}: ${message}`));
+  const report = await runLocally(store, batch.name, (message) => console.error(`${NAME}: ${message}`), {
+    startedBy: agentNamed(agentTask ?? COMMAND_LINE_AGENT),
+  });
   const problem = report.failed[0]?.error ?? report.refused[0]?.reason;
   if (problem) throw new Refusal(problem);
   return {
@@ -138,7 +143,7 @@ export const ASSET_COMMANDS: Record<string, Command> = {
   },
   "asset add-model": {
     usage: "asset add-model ASSET MODEL.glb",
-    help: "add a finished .glb made elsewhere as the 3D result of ASSET, to review like any other: --still RENDER.png is the render the lists show, --picture FILE the picture it was made from, by default the newest one the asset has, and --kind KIND is needed for an asset that is not in the project yet; the files are copied, and nothing is rented",
+    help: "add a finished .glb made elsewhere as the 3D result of ASSET, to review like any other: --still RENDER.png is the render the lists show, --picture FILE the picture it was made from, by default the newest one the asset has, --kind KIND is needed for an asset that is not in the project yet, and --made-with TEXT and --licence TEXT record what made it and under which licence; the files are copied, and nothing is rented",
     run: addModel,
     line: ({ asset, round, state, next, has_picture }: Added) =>
       `${asset}: the model is round ${round}, ${state}${has_picture ? "" : ", with no picture linked"}\nnext: ${next}`,

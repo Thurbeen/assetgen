@@ -26,6 +26,9 @@ class Flux3Klein:
     def revision(self) -> str:
         return self.revision_of(self._name)
 
+    def holds(self, model: str) -> bool:
+        return model == self._name
+
     def revision_of(self, model: str) -> str:
         pin = MODELS[model]
         return f"{pin.repo}@{pin.revision}"
