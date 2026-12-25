@@ -67,6 +67,8 @@ export const OPTIONS = {
   type: { type: "string" },
   still: { type: "string" },
   picture: { type: "string" },
+  "made-with": { type: "string" },
+  licence: { type: "string" },
   prompt: { type: "string" },
   use: { type: "string", multiple: true },
   all: { type: "boolean" },
@@ -107,6 +109,8 @@ const TAKEN_BY: Record<string, string[]> = {
   type: ["asset list"],
   still: ["asset add-model"],
   picture: ["asset add-model"],
+  "made-with": ["asset add-model"],
+  licence: ["asset add-model"],
   hours: ["rental grant"],
   revision: ["final queue"],
   "as-written": ["final queue"],
@@ -462,7 +466,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "run show": {
     usage: "run show ASSET",
-    help: "one asset: its runs and the state of each step, its rounds of views and its preview designs, with the absolute path of each file",
+    help: "one asset: its runs and the state of each step, with the model, the place, the time and the cost each step recorded, its rounds of views, its preview designs and its models by round, with the absolute path of each file",
     run: ({ args: [id], scope }) => {
       const timeline = ROUTES["GET /api/asset"](scope(), { id });
       return locatedTimeline(scope().config, timeline, ROUTES["GET /api/steps"](scope()));
@@ -590,10 +594,18 @@ COMMANDS["rental order"] = {
   line: (result: { order: string[] }) => result.order.join(" "),
 };
 
-type EntryLine = { id: string; title: string; kind: string; state: string; group: string; pinned: boolean };
+type EntryLine = {
+  id: string;
+  short: string;
+  title: string;
+  kind: string;
+  state: string;
+  group: string;
+  pinned: boolean;
+};
 
-const entryLine = ({ id, title, kind, state, group, pinned }: EntryLine) =>
-  [id, state, kind, title, ...(group ? [`(${group})`] : []), ...(pinned ? ["pinned"] : [])].join("  ");
+const entryLine = ({ short, title, kind, state, group, pinned }: EntryLine) =>
+  [short, state, kind, title, ...(group ? [`(${group})`] : []), ...(pinned ? ["pinned"] : [])].join("  ");
 
 const described = ({ title, group, note, source, tag, take }: Values) => ({
   ...(title === undefined ? {} : { title }),
@@ -623,8 +635,9 @@ const statedEdit = (verb: string, edit: Record<string, unknown>, does: string) =
     const done: string[] = [];
     try {
       for (const id of args) {
-        entries.push(await ROUTES["POST /api/references/edit"](asThePersonSaid(scope()), { id, ...edit }));
-        done.push(id);
+        const entry = await ROUTES["POST /api/references/edit"](asThePersonSaid(scope()), { id, ...edit });
+        entries.push(entry);
+        done.push(entry.id);
       }
     } catch (error) {
       if (!(error instanceof Refused)) throw error;

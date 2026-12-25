@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 import { after, before, describe, test } from "node:test";
 import { cube, grid, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
@@ -18,6 +20,7 @@ const RIGGED = "desk-robot";
 const PLAIN = "grey-crate";
 const DENSE = "fine-net";
 const DENSE_CELLS = 340;
+const TURN_FOR_MS = 4000;
 const REDONE = "old-lamp";
 const FILLS = `(() => { const r = document.querySelector('.model-viewer')?.getBoundingClientRect(); return r?.width === innerWidth && r.height === innerHeight; })()`;
 
@@ -87,6 +90,9 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     answer(at, "batch", "run", "models-1");
     answer(at, "review", "redo", REDONE, "r1", "game", "--comment", "a rounder shade");
     answer(at, "batch", "run", "models-1");
+    const { models: versions } = answer<{ models: { round: string; file: string }[] }>(at, "run", "show", REDONE);
+    assert.equal(versions.length, 2, "an agent sees both versions");
+    assert.ok(versions.every(({ file }) => existsSync(file)));
     dashboard = await startDashboard(["--config", at.config]);
     assets = `${dashboard.base}/p/demo/assets`;
     review = `${dashboard.base}/p/demo/review`;
@@ -104,7 +110,7 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
   test("the surface shows with its texture, without it, or in its flat colours", async () => {
     await browser.viewport(DESKTOP);
     await inspect(RIGGED);
-    assert.deepEqual(await browser.evaluate(LABELS), ["Texture", "Colours", "No texture"]);
+    assert.deepEqual(await browser.evaluate(LABELS), ["Texture", "Colours", "No texture", "Mesh only"]);
     const textured = await seen();
     assert.ok(textured.green > 500 && textured.red > 500, JSON.stringify(textured));
     await click("No texture");
@@ -117,20 +123,22 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
 
   test("a model without a texture says so and offers no switch for it", async () => {
     await inspect(PLAIN);
-    assert.deepEqual(await browser.evaluate(LABELS), []);
-    assert.match(await browser.evaluate("document.querySelector('.mv-surface').textContent"), /has no texture/);
+    assert.deepEqual(await browser.evaluate(LABELS), ["No texture", "Mesh only"]);
+    assert.match(await browser.evaluate(FACTS), /No textures/);
   });
 
   test("the triangles lie over the surface, or show alone", async () => {
     await inspect(PLAIN);
     const surface = await seen();
-    await click("Triangles over the surface");
+    await click("Triangle lines");
     const over = await seen();
     assert.notDeepEqual(over, surface, "the lines are drawn");
-    await click("Triangles only");
+    await click("Mesh only");
     const alone = await seen();
     assert.ok(alone.any > 50 && alone.any < surface.any / 3, `${alone.any} of ${surface.any}`);
-    await click("No triangles");
+    assert.equal(await browser.evaluate(`${press("Triangle lines")}.disabled`), true);
+    await click("No texture");
+    await click("Triangle lines");
     assert.ok(Math.abs((await seen()).any - surface.any) < surface.any / 50, "the surface is back");
   });
 
@@ -164,16 +172,6 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     assert.equal(await browser.evaluate(`Boolean(${press("Skeleton")} || document.querySelector('.mv-clip'))`), false);
   });
 
-  test("one line gives the facts of the model", async () => {
-    await inspect(RIGGED);
-    assert.equal(
-      await browser.evaluate(FACTS),
-      "24 triangles · 2 meshes · 2 materials · texture 64 × 32 · 2 bones · 1 clip",
-    );
-    await inspect(PLAIN);
-    assert.equal(await browser.evaluate(FACTS), "12 triangles · 1 mesh · 1 material · no texture");
-  });
-
   test("one press gives a view, and the buttons and keys zoom, move and reset", async () => {
     await inspect(PLAIN);
     const start = await browser.evaluate<number>(AZIMUTH);
@@ -203,14 +201,14 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
   test("the choice stays from one model to the next and after a reload", async () => {
     await inspect(RIGGED);
     await click("No texture");
-    await click("Triangles over the surface");
+    await click("Triangle lines");
     await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${PLAIN}"]').click()`);
     await browser.until(`${VIEW}?.getAttribute('aria-label').startsWith('${PLAIN}') && ${LOADED}`, "the next model");
-    assert.equal(await browser.evaluate(`${press("Triangles over the surface")}.getAttribute('aria-pressed')`), "true");
+    assert.equal(await browser.evaluate(`${press("Triangle lines")}.getAttribute('aria-pressed')`), "true");
     await inspect(RIGGED);
     assert.equal(await browser.evaluate(`${press("No texture")}.getAttribute('aria-pressed')`), "true");
     await click("Texture");
-    await click("No triangles");
+    await click("Triangle lines");
   });
 
   test("full screen fills the window, and Escape leaves it without closing the asset", async () => {
@@ -245,6 +243,11 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
 
   test("Review shows the same viewer for a 3D result, and its still on demand", async () => {
     await browser.open(`${review}?type=3d&asset=${RIGGED}`, LOADED);
+    assert.equal(
+      await browser.evaluate(`getComputedStyle(${VIEW}.querySelector('canvas')).touchAction`),
+      "pan-y",
+      "a vertical swipe on the model scrolls the Review page",
+    );
     assert.ok(await browser.evaluate("Boolean(document.querySelector('.rv-stage .model-viewer canvas'))"));
     await browser.evaluate(`document.querySelector('.rv-others [data-action="inbox-view"]').click()`);
     await browser.until(
@@ -267,8 +270,8 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
   test("a model of 230,000 triangles opens and switches, and closing it frees it", async () => {
     await inspect(DENSE);
     assert.match(await browser.evaluate(FACTS), /^231,200 triangles/);
-    await click("Triangles over the surface");
-    await click("No triangles");
+    await click("Triangle lines");
+    await click("Triangle lines");
     await browser.evaluate(`window.heldCanvas = ${VIEW}.querySelector('canvas')`);
     await browser.evaluate(`${VIEW}.focus()`);
     await browser.key("Escape");
@@ -280,7 +283,7 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
 
   const openInReview = (asset: string) => browser.open(`${review}?type=3d&asset=${asset}`, LOADED);
   const askedAsset = "new URL(location).searchParams.get('asset')";
-  const DECIDED = "Boolean(document.querySelector('.rv-stamp.show'))";
+  const DECIDED = "Boolean(document.querySelector('.rv-stamp'))";
 
   test("in Review the keys of the viewer turn the model and never leave the item", async () => {
     await openInReview(PLAIN);
@@ -357,6 +360,88 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     await browser.until("!document.querySelector('.model-viewer')", "the still");
     await browser.evaluate(`document.querySelector('[data-action="inbox-model"]').click()`);
     await browser.until(LOADED, "the model again");
+    await browser.viewport(DESKTOP);
+  });
+
+  test("one press goes from one version of a model to another, seen from the same side", async () => {
+    await inspect(REDONE);
+    const versions = `[...document.querySelectorAll('.model-versions a')].map((a) => [a.textContent.trim(), a.getAttribute('aria-current')])`;
+    const [first, second] = await browser.evaluate<[string, string | null][]>(versions);
+    assert.deepEqual([first?.[1], second?.[1]], [null, "true"], "the newest version shows first");
+    await click("Side");
+    await click("Zoom in");
+    const seenFrom = `[${AZIMUTH}, ${DISTANCE}.toFixed(3)]`;
+    const before = await browser.evaluate(seenFrom);
+    await browser.evaluate(`window.firstView = ${VIEW}; document.querySelector('.model-versions a').click()`);
+    await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the other version");
+    assert.deepEqual(await browser.evaluate(seenFrom), before);
+    assert.deepEqual(
+      (await browser.evaluate<[string, string | null][]>(versions)).map(([, on]) => on),
+      ["true", null],
+    );
+    await inspect(PLAIN);
+    assert.equal(await browser.evaluate("Boolean(document.querySelector('.model-versions'))"), false);
+  });
+
+  const pressVersion = (index: number) => `document.querySelectorAll('.model-versions a')[${index}].click()`;
+  const motion = (value: "reduce" | "no-preference") =>
+    browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+
+  test("a turning model keeps turning from the same side in its other version", async () => {
+    await motion("no-preference");
+    try {
+      await inspect(REDONE);
+      const start = await browser.evaluate<number>(AZIMUTH);
+      await setTimeout(TURN_FOR_MS);
+      await browser.evaluate(`window.firstView = ${VIEW}; ${pressVersion(0)}`);
+      await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the other version");
+      const opened = await browser.evaluate<number>(AZIMUTH);
+      assert.notEqual(opened, start, "it opens where the turn had come to, not at the first view");
+      await browser.until(`${VIEW}.dataset.turning === "true"`, "the model to go on turning");
+    } finally {
+      await motion("reduce");
+    }
+  });
+
+  test("a second press before the version has loaded keeps the side", async () => {
+    await inspect(REDONE);
+    await click("Side");
+    await browser.evaluate(`window.firstView = ${VIEW}; ${pressVersion(0)}; ${pressVersion(1)}`);
+    await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the newest version again");
+    assert.equal(await browser.evaluate(AZIMUTH), 90);
+  });
+
+  test("returning to an asset opens the version of the address, and loads no other", async () => {
+    await inspect(REDONE);
+    await browser.evaluate(`window.firstView = ${VIEW}; ${pressVersion(0)}`);
+    await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the older version");
+    const asked = await browser.evaluate("new URL(location).searchParams.get('model')");
+    await browser.key("Escape");
+    await browser.until("!document.querySelector('.asset-view')", "the list");
+    await browser.evaluate(
+      "(() => { window.docked = new Set(); new MutationObserver(() => { const slot = document.querySelector('[data-turntable][data-model]'); if (slot) window.docked.add(decodeURIComponent(slot.dataset.model)); }).observe(document.body, { childList: true, subtree: true }); history.back(); })()",
+    );
+    await browser.until(`${VIEW}?.getAttribute('aria-label').startsWith('${REDONE}') && ${LOADED}`, "the asset again");
+    const opened = await browser.evaluate<string[]>("[...window.docked]");
+    assert.deepEqual(
+      opened.filter((url) => url.includes(REDONE)).map((url) => url.endsWith(String(asked))),
+      [true],
+    );
+  });
+
+  test("on a phone each version is 44 px and clear of the button that closes the asset", async () => {
+    await browser.viewport(PHONE);
+    await inspect(REDONE);
+    const boxes = await browser.evaluate<{ width: number; height: number; right: number; bottom: number }[]>(
+      "[...document.querySelectorAll('.model-versions a')].map((a) => a.getBoundingClientRect().toJSON())",
+    );
+    assert.ok(boxes.length > 1 && boxes.every(({ width, height }) => width >= 44 && height >= 44));
+    const { left, bottom } = await browser.evaluate<{ left: number; bottom: number }>(
+      "document.querySelector('.asset-panel .crumb a').getBoundingClientRect().toJSON()",
+    );
+    assert.ok(boxes.every(({ right }) => right <= left));
+    const stage = await browser.evaluate<number>("document.querySelector('.mv-stage').getBoundingClientRect().top");
+    assert.ok(bottom <= stage, `Close ends at ${bottom}, the stage starts at ${stage}`);
     await browser.viewport(DESKTOP);
   });
 });

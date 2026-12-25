@@ -113,11 +113,13 @@ export type FinishedModel = {
   model: string;
   still: string;
   picture?: string | PinnedFile;
+  madeWith?: string | undefined;
+  licence?: string | undefined;
 };
 
 export async function addedModelBatch(
   store: string,
-  { asset, kind, project, model, still, picture }: FinishedModel,
+  { asset, kind, project, model, still, picture, madeWith, licence }: FinishedModel,
 ): Promise<{ batch: Batch; keepFiles: () => void }> {
   assertRunnerStore(store);
   if (!ASSET_NAME.test(asset))
@@ -145,7 +147,17 @@ export async function addedModelBatch(
           variants: { default: { min_vram_mib: 0 } },
         },
       },
-      stages: [{ stage: ADDED_MODEL_STAGE, worker: WORKER, needs: [], params: {}, gate: "owner", placement: "cpu" }],
+      stages: [
+        {
+          stage: ADDED_MODEL_STAGE,
+          worker: WORKER,
+          needs: [],
+          params: {},
+          gate: "owner",
+          placement: "cpu",
+          origin: { made: "outside", ...(madeWith ? { with: madeWith } : {}), ...(licence ? { licence } : {}) },
+        },
+      ],
       assets: [
         {
           id: asset,

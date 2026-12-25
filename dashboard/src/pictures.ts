@@ -7,6 +7,7 @@ import type { Config } from "./config.ts";
 import { IMAGE_REVIEW } from "./inbox.ts";
 import type { Waiting } from "./standing.ts";
 import type { Status } from "./status.ts";
+import { factsLine } from "./step-facts.ts";
 import { reportOf, type steps } from "./steps.ts";
 
 export const absolute = (config: Config, path: string) => resolve(fileIn(config.store, path));
@@ -56,7 +57,10 @@ const standingOf = (run: LocatedRun) =>
     .map(({ label, chip, error }) => `${label} ${chip.replaceAll("-", " ")}${error ? ` (${firstLine(error)})` : ""}`)
     .join(", ") + (run.stop ? `; stopped: ${run.stop}` : "");
 
-export function stepLines({ assets }: Pick<LocatedSteps, "assets">): string {
+export function stepLines(
+  { assets }: Pick<LocatedSteps, "assets">,
+  factsOf: (run: LocatedRun) => string[] = () => [],
+): string {
   return assets
     .flatMap((asset) => {
       const outputs = asset.runs.flatMap((run) => run.steps.flatMap((step) => step.outputs));
@@ -65,12 +69,15 @@ export function stepLines({ assets }: Pick<LocatedSteps, "assets">): string {
         .flatMap(({ file }) => file ?? []);
       return [
         `${asset.id}  ${asset.kind}`,
-        ...asset.runs.map((run) => `  ${run.batch}  ${run.round}  ${standingOf(run)}`),
+        ...asset.runs.flatMap((run) => [`  ${run.batch}  ${run.round}  ${standingOf(run)}`, ...factsOf(run)]),
         ...[...new Set(files)].map((file) => `  ${file}`),
       ];
     })
     .join("\n");
 }
+
+const factLines = ({ steps }: LocatedRun) =>
+  steps.filter(({ kind, job_key }) => kind === "stage" && job_key !== undefined).map(factsLine);
 
 type Timeline = ReturnType<(typeof ROUTES)["GET /api/asset"]>;
 
@@ -87,13 +94,21 @@ export function locatedTimeline(config: Config, timeline: Timeline, { assets }: 
       ...round,
       images: round.images.map((image) => ({ ...image, file: absolute(config, image.path) })),
     })),
+    models: timeline.models.map((model) => ({ ...model, file: absolute(config, model.path) })),
   };
 }
 
-export function timelineLines({ asset, kind, runs, previews, rounds }: ReturnType<typeof locatedTimeline>): string {
-  const drawn = stepLines({ assets: [{ id: asset, kind, runs, previews }] }).split("\n");
-  const views = rounds.flatMap((round) => round.images.map(({ file }) => `  ${file}`));
-  return [...new Set([...drawn, ...views])].join("\n");
+export function timelineLines({
+  asset,
+  kind,
+  runs,
+  previews,
+  rounds,
+  models,
+}: ReturnType<typeof locatedTimeline>): string {
+  const drawn = stepLines({ assets: [{ id: asset, kind, runs, previews }] }, factLines).split("\n");
+  const files = [...rounds.flatMap(({ images }) => images), ...models].map(({ file }) => `  ${file}`);
+  return [...drawn, ...[...new Set(files)].filter((line) => !drawn.includes(line))].join("\n");
 }
 
 type WaitingAsset = Waiting & { asset: string };

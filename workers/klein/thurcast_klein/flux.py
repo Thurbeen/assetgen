@@ -71,6 +71,9 @@ class Flux2Klein:
     def revision(self) -> str:
         return self.revision_of(DEFAULT_MODEL)
 
+    def holds(self, model: str) -> bool:
+        return model in MODELS
+
     def revision_of(self, model: str) -> str:
         pin = MODELS[model]
         return f"{pin.repo}@{pin.revision}"

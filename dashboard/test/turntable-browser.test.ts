@@ -124,24 +124,20 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await browser.until(`${TURNING} === "true"`, "the auto turn to resume after a reset");
   });
 
-  test("on a phone a vertical swipe on the model scrolls the page, a horizontal drag turns it", async () => {
+  test("on a phone a drag in any direction turns the model, and the list behind stays where it was", async () => {
     await browser.viewport(PHONE);
     await reducedMotion(true);
     await inspect(MODELLED, CANVAS);
     await browser.until(`${VIEW}?.dataset.loaded === "true"`, "the model");
-    assert.equal(await browser.evaluate<string>(`getComputedStyle(${CANVAS}).touchAction`), "pan-y");
-    const scroller = `(() => { let e = ${CANVAS}; while (e && !(e.scrollHeight > e.clientHeight && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e ?? document.scrollingElement; })()`;
+    assert.equal(await browser.evaluate<string>(`getComputedStyle(${CANVAS}).touchAction`), "none");
     const centre = await browser.evaluate<{ x: number; y: number }>(
       `(() => { const r = ${CANVAS}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
     );
     const azimuth = await browser.evaluate<number>(AZIMUTH);
-    await browser.drag({ x: centre.x - 80, y: centre.y }, { x: centre.x + 80, y: centre.y });
-    await browser.until(`${AZIMUTH} !== ${azimuth}`, "a horizontal drag to turn the model");
-    const turned = await browser.evaluate<number>(AZIMUTH);
-    const top = await browser.evaluate<number>(`${scroller}.scrollTop`);
-    await browser.drag(centre, { x: centre.x, y: centre.y - 150 });
-    await browser.until(`${scroller}.scrollTop > ${top}`, "the vertical swipe to scroll");
-    assert.equal(await browser.evaluate<number>(AZIMUTH), turned, "a vertical swipe leaves the model still");
+    const scrolled = await browser.evaluate<number>("scrollY");
+    await browser.drag({ x: centre.x - 80, y: centre.y }, { x: centre.x + 80, y: centre.y - 60 });
+    await browser.until(`${AZIMUTH} !== ${azimuth}`, "the drag to turn the model");
+    assert.equal(await browser.evaluate<number>("scrollY"), scrolled);
   });
 
   test("the view buttons show before the rounds load, keep their labels, and the focused model keeps focus", async () => {

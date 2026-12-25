@@ -21,6 +21,8 @@ type FakeJob = {
     rewrite_round?: string;
     progress?: Record<string, unknown>;
     metrics?: Record<string, unknown>;
+    model_revision?: string;
+    device?: { name: string; memory_mib: number };
   };
   output_dir: string;
 };
@@ -78,8 +80,9 @@ const result = {
   status: job.params.fail ? "failed" : "ok",
   outputs,
   metrics: { slept_ms: job.params.sleep_ms ?? 0, ...job.params.metrics },
-  model_revision: null,
+  model_revision: job.params.model_revision ?? null,
   tool_versions: { fake: "1.0.0" },
+  ...(job.params.device ? { device: job.params.device } : {}),
   ...(job.params.fail ? { error: job.params.fail } : {}),
 };
 writeFileSync(join(dir, "result.json.tmp"), JSON.stringify(result));

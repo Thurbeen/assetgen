@@ -15,10 +15,13 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Batch, RunnerEvent } from "../../src/runner/schema.ts";
+import type { StageRecord } from "../../src/documents.ts";
 import type { GpuProbe } from "../../src/runner/gpu.ts";
 
 export const CLI = join(import.meta.dirname, "..", "..", "src", "cli.ts");
 const FAKE_WORKER = join(import.meta.dirname, "fake-worker.ts");
+
+export const CARD = { name: "NVIDIA GeForce RTX 3070", memory_mib: 8192 };
 
 const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
 const STOP_PASSES = 5;
@@ -94,7 +97,7 @@ export function makeWorld(options: { fleet?: boolean; gpuLock?: string; initiali
   const printUsers = `[ -f "${world.gpuUsers}" ] && while IFS= read -r line; do echo "$line"; done < "${world.gpuUsers}"`;
   executable(
     join(bin, "nvidia-smi"),
-    `#!/bin/sh\ncase "$*" in *compute-apps*) ${printUsers};; *) echo 8192;; esac\nexit 0\n`,
+    `#!/bin/sh\ncase "$*" in *compute-apps*) ${printUsers};; *memory.total,name*) echo "${CARD.memory_mib}, ${CARD.name}";; *) echo ${CARD.memory_mib};; esac\nexit 0\n`,
   );
   const env = {
     PATH: bin,
@@ -269,6 +272,7 @@ export function readManifestJson(
           outputs: Record<string, string>;
           provenance: Record<string, unknown>;
           params: Record<string, unknown>;
+          run?: StageRecord["run"];
         }
       >;
     }

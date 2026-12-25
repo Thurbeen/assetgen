@@ -122,6 +122,30 @@ describe("the Ideas board: edit and organise", {
     assert.equal(await browser.evaluate("window.sameVisit"), true);
   });
 
+  for (const viewport of [DESKTOP, PHONE])
+    test(`a card and the panel show the short name an agent is given, and it opens the idea at ${viewport.name}`, async () => {
+      await browser.viewport(viewport);
+      const { id } = stored("Rope");
+      const short = id.slice(0, 4);
+      const card = `.idea-card[data-idea="${id}"] .idea-short`;
+      for (const [address, name] of [
+        ["ideas", card],
+        [`ideas?idea=${short}`, ".idea-panel .idea-short"],
+      ]) {
+        await browser.open(`${base}/p/orchard/${address}`, `document.querySelector(${JSON.stringify(name)})`);
+        const shown = await browser.evaluate<Record<string, unknown>>(`(() => {
+          const name = document.querySelector(${JSON.stringify(name)});
+          getSelection().selectAllChildren(name);
+          return { text: name.textContent, selected: getSelection().toString(), face: getComputedStyle(name).fontFamily, inControl: Boolean(name.closest("a, button")) };
+        })()`);
+        assert.deepEqual([shown.text, shown.selected, shown.inControl], [short, short, false]);
+        assert.match(String(shown.face), /JetBrains Mono/);
+      }
+      assert.equal(await browser.evaluate("document.querySelector('#idea-title').value"), "Rope");
+      assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('idea')"), id);
+      assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+    });
+
   test("every picture card gives what to take one line of its own", async () => {
     await browser.viewport(PHONE);
     await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");

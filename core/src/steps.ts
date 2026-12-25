@@ -67,6 +67,9 @@ export type Step = {
   inputs: StepFile[];
   outputs: StepFile[];
   metrics?: Record<string, unknown>;
+  run?: StageRecord["run"];
+  model_revision?: string;
+  licence?: string;
   checks: Check[];
   findings: StepFinding[];
   decisions: StepDecision[];
@@ -203,6 +206,14 @@ function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
 }
 
+function runOf({ run, provenance, params }: StageRecord): Pick<Step, "run" | "model_revision" | "licence"> {
+  if (run) return { run };
+  return {
+    ...(provenance.model_revision ? { model_revision: provenance.model_revision } : {}),
+    ...(typeof params.licence === "string" ? { licence: params.licence } : {}),
+  };
+}
+
 function pinnedFile({ batch, asset, stage }: StagePlan, name: string, sha256: string): string | undefined {
   const pins = own(batch.assets.find(({ id }) => id === asset)?.inputs ?? {}, stage) ?? {};
   const pinned = own(pins, name);
@@ -246,6 +257,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
       ...timesOf(context.events, record.job_key),
       outputs: Object.entries(record.outputs).map(([path, sha256]) => fileAt(plan.asset, path, sha256)),
       metrics: record.metrics,
+      ...runOf(record),
       checks: record.checks ?? [],
       ...(log ? { log } : {}),
     };
@@ -257,6 +269,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     round: plan.round,
     ...(jobKey ? { job_key: jobKey } : {}),
     ...timesOf(context.events, jobKey),
+    ...(previous ? runOf(previous) : {}),
     ...(log ? { log } : {}),
   };
   if (previous?.state === "failed")

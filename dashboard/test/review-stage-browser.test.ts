@@ -117,7 +117,7 @@ describe("Review shows one decision at a time on a lit stage", {
       "again",
     );
     await browser.key("a");
-    await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
+    await browser.until("document.querySelector('.rv-stamp')", "the stamp");
     await browser.until(
       `document.querySelector('.inbox-detail h2') && !document.querySelector('.inbox-item[data-asset=${JSON.stringify(second)}]') && document.querySelectorAll('.inbox-item').length === ${WAITING.length - 1}`,
       "it leaves and the next decision shows",

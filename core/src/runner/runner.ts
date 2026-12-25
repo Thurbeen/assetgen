@@ -19,7 +19,7 @@ import { canonicalJson } from "./key.ts";
 import { sha256OfFile } from "../verify.ts";
 import type { Publisher } from "./events.ts";
 import { copyFileAtomic, own, writeFileAtomic, writeJsonAtomic } from "./files.ts";
-import { busyUsers, type GpuProbe } from "./gpu.ts";
+import { busyUsers, type Card, type GpuProbe } from "./gpu.ts";
 import { lock, type Lock, runnerLockName, tryLock } from "./lock.ts";
 import { openFinding } from "./findings.ts";
 import { keepWorkerLog, recordEvent } from "./journal.ts";
@@ -40,6 +40,7 @@ import {
 import { assertRunnerStore, PIPELINE, readQueue, Refusal, stagesHeldAfter, stoppedAfter, writeEntry } from "./queue.ts";
 import type { Batch, BatchState, QueueEntry, RunnerEvent, StorageRoot, Worker } from "./schema.ts";
 import { clearWaits } from "../rental/waiting.ts";
+import { ended, foundEnded, notStarted, onAMachine, onThisComputer, started, type StepRun } from "./step-run.ts";
 import { batchAsRun, savedPipeline, writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
@@ -448,12 +449,66 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     },
   });
 
+  const attempts = new Map<string, { run: StepRun; result?: JobResult }>();
+  const askedBy = (job: PlannedJob) => ({
+    batch: job.batch.name,
+    startedBy: options.startedBy,
+    origin: definitionOf(job)?.origin,
+  });
+  const sameJobBefore = (job: PlannedJob) => (job.previous?.job_key === job.key ? job.previous : undefined);
+
+  const start = async (job: PlannedJob, place: Parameters<typeof started>[1]) => {
+    const run = started(askedBy(job), place, sameJobBefore(job));
+    attempts.set(job.key, { run });
+    record(job, { state: "running", run });
+    await publish(stageEvent(job, "running"));
+  };
+
+  const answered = (job: PlannedJob, result: JobResult) => {
+    const attempt = attempts.get(job.key);
+    if (attempt && result.job_key === job.key) attempt.result = result;
+  };
+
+  const reported = (job: PlannedJob, result: JobResult, atCommit: string) => ({
+    metrics: result.metrics,
+    provenance: {
+      model_revision: result.model_revision,
+      tool_versions: result.tool_versions,
+      seed: seedOf(job),
+      assetgen_commit: atCommit,
+    },
+  });
+
+  const fail = async (job: PlannedJob, error: string): Promise<Outcome> => {
+    const attempt = attempts.get(job.key);
+    const before = sameJobBefore(job);
+    if (attempt)
+      record(job, {
+        state: "failed",
+        error,
+        run: ended(attempt.run, attempt.result),
+        ...(attempt.result ? reported(job, attempt.result, commit) : {}),
+      });
+    else if (before?.run)
+      record(job, {
+        state: "failed",
+        error,
+        run: before.run,
+        metrics: before.metrics,
+        provenance: before.provenance,
+      });
+    else record(job, { state: "failed", error, run: notStarted(askedBy(job)) });
+    await publish(stageEvent(job, "failed", { error }));
+    return { state: "failed", error };
+  };
+
   const finish = async (
     job: PlannedJob,
     dir: string,
     document: Job,
     result: JobResult,
     producedAtCommit: string,
+    run: StepRun,
   ): Promise<Outcome> => {
     if (result.job_key !== job.key) throw new JobFailure(`the result is for job ${result.job_key}, not ${job.key}`);
     if (result.status === "failed")
@@ -461,14 +516,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const outputs = await adoptOutputs(store, dir, job.batch.name, document, result, definitionOf(job)?.storage);
     const produced = {
       outputs,
-      metrics: result.metrics,
       ...(result.checks ? { checks: result.checks } : {}),
-      provenance: {
-        model_revision: result.model_revision,
-        tool_versions: result.tool_versions,
-        seed: seedOf(job),
-        assetgen_commit: producedAtCommit,
-      },
+      ...reported(job, result, producedAtCommit),
+      run,
     };
     const notPassed = (result.checks ?? []).filter((check) => !check.passed);
     for (const check of notPassed)
@@ -489,6 +539,12 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     return { state: "ran" };
   };
 
+  const finishAttempt = (job: PlannedJob, dir: string, document: Job, result: JobResult) => {
+    answered(job, result);
+    const run = attempts.get(job.key)?.run ?? notStarted(askedBy(job));
+    return finish(job, dir, document, result, commit, ended(run, result));
+  };
+
   let plans: StagePlan[] = [];
 
   const attemptRented = async (job: PlannedJob, group: RentedGroup): Promise<Outcome> => {
@@ -500,8 +556,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if ("held" in placed) return { state: "held", reason: placed.held };
       const document = jobDocument(job, commit);
       prepareFolder(store, job, document, dir);
-      record(job, { state: "running" });
-      await publish(stageEvent(job, "running"));
+      const machine = rentals.machineOf(group);
+      await start(job, machine ? onAMachine(machine) : {});
       const onTheInstance: Worker = {
         ...worker,
         transport: {
@@ -525,8 +581,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
             ...longest,
           };
           await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
-          const answered = await runOnWorker(onTheInstance, run);
-          const result = JSON.parse(rentals.masked(JSON.stringify(answered))) as typeof answered;
+          const reply = await runOnWorker(onTheInstance, run);
+          const result = JSON.parse(rentals.masked(JSON.stringify(reply))) as typeof reply;
+          answered(job, result);
           await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, transferred);
           return result;
         })
@@ -536,13 +593,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           throw lost === undefined ? error : new JobFailure(`${lost}: ${(error as Error).message}`);
         });
       rentals.observe(group, result.gpu_samples ?? [], transferred);
-      return await finish(job, dir, document, result, commit);
+      return await finishAttempt(job, dir, document, result);
     })().catch(async (error: unknown): Promise<Outcome> => {
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
-      const said = rentals.masked(error.message);
-      record(job, { state: "failed", error: said });
-      await publish(stageEvent(job, "failed", { error: said }));
-      return { state: "failed", error: said };
+      return fail(job, rentals.masked(error.message));
     });
     if (outcome.state !== "held") rmSync(dir, { recursive: true, force: true });
     return outcome;
@@ -559,11 +613,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   const attemptTogether = async (jobs: PlannedJob[]): Promise<Map<PlannedJob, Outcome>> => {
     const outcomes = new Map<PlannedJob, Outcome>();
     const stillOpen = () => jobs.filter((job) => !outcomes.has(job));
-    const fail = async (job: PlannedJob, error: unknown) => {
+    const failOrThrow = async (job: PlannedJob, error: unknown) => {
       if (!(error instanceof JobFailure) && !(error instanceof ContractError) && !isFileSystemError(error)) throw error;
-      record(job, { state: "failed", error: error.message });
-      await publish(stageEvent(job, "failed", { error: error.message }));
-      outcomes.set(job, { state: "failed", error: error.message });
+      outcomes.set(job, await fail(job, error.message));
     };
     const forEachOpen = async (work: (job: PlannedJob) => Promise<Outcome | undefined> | Outcome | undefined) => {
       for (const job of stillOpen()) {
@@ -571,7 +623,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           const outcome = await work(job);
           if (outcome) outcomes.set(job, outcome);
         } catch (error) {
-          await fail(job, error);
+          await failOrThrow(job, error);
         }
       }
     };
@@ -600,14 +652,16 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const dirOf = (job: PlannedJob) => join(jobsDir(store), job.key);
     const documentOf = (job: PlannedJob) => documents.get(job) as Job;
 
+    const usesGpu = (job: PlannedJob) => !onTheCpu(job) && variantOf(workerOf(job), job).min_vram_mib > 0;
     let needsGpu = false;
+    let card: Card | undefined;
     await forEachOpen(async (job) => {
       const variant = variantOf(workerOf(job), job);
       if (onTheCpu(job) && variant.min_vram_mib > 0 && workerOf(job).transport.kind === "http")
         throw new JobFailure(
           `${job.asset}/${job.stage} is placed on the CPU, and its worker ${job.identity.tool.name} serves over http with variant ${variant.name} needing ${variant.min_vram_mib} MiB of VRAM: the runner cannot keep it off the GPU`,
         );
-      if (onTheCpu(job) || variant.min_vram_mib === 0) return undefined;
+      if (!usesGpu(job)) return undefined;
       needsGpu = true;
       fitOnTheCard(job, await gpu());
       return undefined;
@@ -640,19 +694,22 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         const leftAtCommit = commitOfTheSameJobLeftIn(dirOf(job), documentOf(job));
         const left = leftAtCommit === undefined ? undefined : await resultOfAnEarlierRun(workerOf(job), runOf(job));
         if (!left || leftAtCommit === undefined) return undefined;
-        return finish(job, dirOf(job), documentOf(job), left, leftAtCommit).catch((error: unknown) => {
-          if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
-          return undefined;
-        });
+        return finish(job, dirOf(job), documentOf(job), left, leftAtCommit, foundEnded(sameJobBefore(job), left)).catch(
+          (error: unknown) => {
+            if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
+            return undefined;
+          },
+        );
       });
       if (needsGpu && stillOpen().length > 0) {
-        const card = await gpu();
+        const state = await gpu();
+        card = state.card;
         const theWorkersOwn = (
           await Promise.all(Object.values((stillOpen()[0] as PlannedJob).batch.workers).map(gpuProcessesOf))
         ).flat();
-        const users = busyUsers(card).filter((user) => !theWorkersOwn.includes(user.pid));
+        const users = busyUsers(state).filter((user) => !theWorkersOwn.includes(user.pid));
         await forEachOpen((job) => {
-          fitOnTheCard(job, card);
+          fitOnTheCard(job, state);
           return users.length > 0
             ? {
                 state: "held",
@@ -663,8 +720,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       }
       await forEachOpen(async (job) => {
         prepareFolder(store, job, documentOf(job), dirOf(job));
-        record(job, { state: "running" });
-        await publish(stageEvent(job, "running"));
+        await start(job, onThisComputer(onTheCpu(job) ? "cpu" : "local", usesGpu(job), card));
         return undefined;
       });
       const prepared = stillOpen();
@@ -672,10 +728,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       const together = transport?.kind === "http" && transport.batch !== undefined;
       if (together)
         await sendTogether(transport.url, prepared.map(documentOf)).catch(async (error: unknown) => {
-          for (const job of prepared) await fail(job, error);
+          for (const job of prepared) await failOrThrow(job, error);
         });
       await forEachOpen(async (job) =>
-        finish(job, dirOf(job), documentOf(job), await runWithItsTimeout(job, together), commit),
+        finishAttempt(job, dirOf(job), documentOf(job), await runWithItsTimeout(job, together)),
       );
     } finally {
       await gpuLock?.release();

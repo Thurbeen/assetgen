@@ -9,23 +9,26 @@
 - One stage of one asset alone: `thurcast estimate only ASSET STAGE`, then `thurcast batch only ASSET STAGE`. It is refused, naming the missing input, when an earlier stage is not produced.
 - A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
 - `thurcast board show --text` shows the steps of each path with their counts and batches; `thurcast run list --text` says where each asset is.
+- Each step records its model, place, time and cost by itself, and `thurcast run show ASSET --text` shows them; never write these facts yourself, and report `not recorded` as it is.
 - `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
 
 ## Add a model made elsewhere
 
-`thurcast asset add-model ASSET MODEL.glb --still RENDER.png [--picture PICTURE] [--kind KIND]`
+`thurcast asset add-model ASSET MODEL.glb --still RENDER.png [--picture PICTURE] [--kind KIND] [--made-with TEXT] [--licence TEXT]`
 
 - It copies the files, changes nothing in the source and rents nothing. The model becomes a 3D result of ASSET that waits for the person's review, and the answer gives the command that approves it.
 - `--still` is a render of the model, which the lists show. `--picture` is the picture it was made from; without it, the newest picture ASSET has is linked. `--kind` is needed only when ASSET is not in the project yet.
+- `--made-with` and `--licence` record what made the model and its licence. Pass only what the person told you; without them the record says only that it was made outside.
 - The `.glb` must hold its textures and must not be packed with Draco, Meshopt or KTX2.
 - While a run works on the store, the answer says `queued` and gives the `batch run` command to use once that run is over.
 - A redo cannot make this model again: fix it where it was made and add the new file with the same command.
 
 ## Dense shapes on a rented GPU
 
-Two stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
+Stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
 
 - `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`.
+- Two models run for each picture and seed: TRELLIS.2, then Direct3D-V3, which refines the shape and has no texture. Add `--models trellis-2` when the models are reduced afterwards: the second one then adds cost and nothing visible.
 - `thurcast batch run BATCH --dry-run --text` prints the projected cost. Give it to the person: releasing and starting it is their decision, as for final images in [images.md](images.md).
 
 ## One asset in a work folder, without a project

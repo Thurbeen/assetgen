@@ -91,14 +91,16 @@ if (!failure) {
   }
 }
 
-const model = recorded.metrics?.model;
+const { model, revision } = recorded.metrics ?? {};
+const NO_MODEL = "none";
+const reportedModel = typeof model === "string" && model !== NO_MODEL ? model : null;
 const result: JobResult = {
   version: 2,
   job_key: job.job_key,
   status: failure ? "failed" : "ok",
   outputs,
   metrics: failure ? {} : { ...recorded.metrics, seconds: recorded.seconds ?? null, params: recorded.params ?? {} },
-  model_revision: typeof model === "string" ? model : null,
+  model_revision: reportedModel && typeof revision === "string" ? `${reportedModel}@${revision}` : reportedModel,
   tool_versions: {
     [job.tool.name]: job.tool.version,
     python: spawnSync(python, ["--version"], { encoding: "utf8" }).stdout?.trim().replace("Python ", "") || "unknown",
