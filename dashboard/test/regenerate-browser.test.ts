@@ -293,12 +293,14 @@ describe("Regenerate, on the asset page and on the list", {
     await confirm(page);
     await closed(page);
     for (const asset of ["drum", "whistle"]) {
-      await browser.open(`${assets}?asset=${asset}`, `document.querySelector('${CONTROL}')`);
+      await click(page, `.asset-tile[data-asset="${asset}"]`);
       await browser.until(`${VERSIONS}.includes('Version 2')`, `the new version of ${asset}`, RUN_ENDS_MS);
       const comments = await browser.evaluate(
         `[...document.querySelectorAll('.model-versions q')].map((e) => e.textContent)`,
       );
       assert.deepEqual(comments, ["too dull"]);
+      await click(page, '.asset-bar [aria-label="Close"]');
+      await browser.until(`!document.querySelector('.asset-view')`, "the list");
     }
   });
 
