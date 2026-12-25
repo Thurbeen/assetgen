@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { AGENT_TASK_HEADER } from "../../core/src/capabilities.ts";
 import { REQUESTS_FILE } from "../../core/src/regenerate-requests.ts";
 import { creations, enabled, rentalWorld, startProvider, writeSettings } from "../../core/test/rental/support.ts";
@@ -27,6 +28,8 @@ const PHONE = viewportOf("phone-390");
 const BOTH = [LAPTOP, PHONE];
 const SECRET = "secret-for-regenerate-tests";
 const RUN_ENDS_MS = 60_000;
+const UNCHANGED_FOR_MS = 7_000;
+const STEP_SHOWS_MS = 20_000;
 
 const SHEET = "document.querySelector('dialog[open].regenerate')";
 const CONTROL = '.asset-bar [data-action="regenerate"]';
@@ -334,6 +337,39 @@ describe("Regenerate, on the asset page and on the list", {
     await browser.until(`${VERSIONS}.includes('Version 2')`, "the new version", RUN_ENDS_MS);
     const states = Object.fromEntries(queuedIn(at).map(({ name, state }) => [name, state]));
     assert.equal(states["other-1"], "queued");
+  });
+
+  test("a finished step shows while the next one still runs", async () => {
+    const { at, browser } = page;
+    const released = (step: string) => join(tempDir("held-steps"), step);
+    const [picture, shape] = [released("picture"), released("shape")];
+    const release = (file: string) => writeFileSync(file, "");
+    for (const file of [picture, shape]) release(file);
+    const steps = [
+      stage("picture", { params: { seed: 1, draws_from: ["seed"], hold_until_file: picture } }),
+      stage("shape", { needs: ["picture"], placement: "cpu", params: { seed: 1, hold_until_file: shape } }),
+    ];
+    answer(at, "batch", "add", fileOf("b.json", batch(at.world, "mugs-1", ["mug"], steps)));
+    answer(at, "batch", "run", "mugs-1");
+    for (const file of [picture, shape]) rmSync(file);
+    const stateOf = (step: string) => TEXT(`.step-line [data-stage="${step}"] .line-state`);
+    await openAsset(page, "mug");
+    await openSheet(page);
+    await say(page, "too plain");
+    await choose(page, "mode", "new-seed");
+    await confirmSays(page, "Regenerate now");
+    await confirm(page);
+    await closed(page);
+    try {
+      await browser.until(`/running/.test(${stateOf("picture")})`, "the first step to run", RUN_ENDS_MS);
+      await sleep(UNCHANGED_FOR_MS);
+      release(picture);
+      await browser.until(`/done/.test(${stateOf("picture")})`, "the result of the first step", STEP_SHOWS_MS);
+      assert.doesNotMatch(await browser.evaluate(stateOf("shape")), /done/);
+    } finally {
+      for (const file of [picture, shape]) release(file);
+    }
+    await browser.until(`/done/.test(${stateOf("shape")})`, "the last result", RUN_ENDS_MS);
   });
 
   test("beside a waiting review, Regenerate is never the coral control", async () => {

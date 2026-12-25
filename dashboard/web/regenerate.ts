@@ -343,11 +343,9 @@ async function followTheShownAsset() {
   const read = await res.text();
   const { versions } = JSON.parse(read) as { versions: { version: number }[] };
   if (!versions.some(({ version }) => version >= awaited.version)) return;
-  if (read !== awaited.read) {
-    followed.set(asset, { ...awaited, read });
-    return refresh();
-  }
-  stopFollowing(asset);
+  if (read === awaited.read) return;
+  followed.set(asset, { ...awaited, read });
+  return refresh();
 }
 
 function follow(assets: { asset: string; version: number }[]) {
@@ -367,7 +365,7 @@ async function queuedText({ assets = [], batches = [] }: Answer, mayStart: boole
       opens: "activity",
     };
   }
-  if (mayStart) notify(`${versions}: queued, starting…`);
+  if (mayStart) notify(`${versions}: queued, starting…`, undefined, undefined, LONG_MESSAGE_MS);
   const why = mayStart ? await whyNotStarted(batches) : "a step may rent a GPU, so start the run yourself";
   if (!why) follow(assets);
   return why

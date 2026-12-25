@@ -197,7 +197,7 @@ export async function startRun(
 ) {
   if (agentTask !== undefined) {
     audit(control, who, "run-start", [], 1);
-    throw new Refused(403, `only a person starts a run, on the Pipeline page; refused for ${agentTask}`);
+    throw new Refused(403, `only a person starts a run, on the dashboard page; refused for ${agentTask}`);
   }
   const only = batchNamedIn(body);
   const plan = runPlan(dashboard, config, only);
