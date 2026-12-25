@@ -50,7 +50,7 @@ uv run thurcast ui                                             # web interface o
 
 The same `thurcast` command does what the dashboard and the desktop app do, on the projects of the dashboard config (`--config FILE`, else the config the app reads; `--project ID`, else the first project). Each command calls the function the app's route calls, so both give the same answer. `thurcast capabilities --json` lists every command with its pages, file and routes, and `--help` after a noun or a command shows its usage. These commands need Node and `npm ci` in `core/` and `dashboard/`.
 
-`thurcast status` is the one answer to "where are we": what runs and where, what waits for a person or for an agent with the command that decides it, each failed stage or failed check with its reason and the command that comes next, each batch with its standing (ready to start, on hold, stopped, waiting for a machine, or refused with what the provider answered) and how many of its stages are done, the rented machines still up, how many assets have [2D pictures and 3D models](dashboard.md#2d-and-3d), one line on the [ideas](direction.md#the-asset-list) when the project has any, and what rentals have cost against the ceiling and the agent cap.
+`thurcast status` is the one answer to "where are we": what runs and where, what waits for a person with the command that decides it, each failed stage or failed check with its reason and the command that comes next, each batch with its standing (ready to start, on hold, stopped, waiting for a machine, or refused with what the provider answered) and how many of its stages are done, the rented machines still up, how many assets have [2D pictures and 3D models](dashboard.md#2d-and-3d), one line on the [ideas](direction.md#the-asset-list) when the project has any, and what rentals have cost against the ceiling and the agent cap.
 
 Output is JSON when stdout is not a terminal or with `--json`, else lines for a person; `--text` prints those lines also when stdout is not a terminal. Exit codes: 0 done, 1 refused (the error says why, as the app would) or a `batch run` with a failed job or a refused batch, 2 wrong usage or a config that cannot be read, 3 a crash. With `--json`, an error is `{"error": "..."}` on stderr.
 
@@ -60,13 +60,12 @@ Every command line call counts as an agent's, as a call from outside the dashboa
 
 | Command | What it answers |
 | --- | --- |
-| `thurcast batch run [BATCH] --dry-run` | What would start and where, what it would rent, its projected cost, the batch limit, the store ceiling, the agent cap, what is spent, and what would refuse it. A batch that is refused is listed as a problem and stops no other. It asks the provider nothing and does not look for the rental key or a worker's secrets, so it cannot say that one is missing or a GPU is out of stock. It rents nothing and writes nothing. |
+| `thurcast batch run [BATCH] --dry-run` | What would start and where, what it would rent, its projected cost, the batch limit, the store ceiling, the agent cap, what is spent, and what would refuse it. A batch that is refused is listed as a problem and stops no other. It asks the provider nothing and does not look for the rental key or a worker's secrets, so it cannot say that one is missing or a GPU is out of stock. It rents nothing and queues nothing. |
 | `thurcast batch add FILE --hold` | Queues a batch on hold. Nothing of it runs until `thurcast batch resume BATCH`. A run an agent starts is still held to the agent cap. |
 | `thurcast final queue`, `thurcast final report BATCH` | [Final images](final-images.md) of the project. |
 | `thurcast rental spend` | What rented machines cost against the ceiling, per account and per machine, and the machines with no deletion on record. |
 | `thurcast rental watchdog` | Deletes the rented machines of this store that outlived their batch. It exits 1 when the provider could not be asked. |
 | `thurcast store verify` | Whether every file a manifest names still has its hash. |
-| `thurcast pipeline check FILE` | The errors and warnings of a pipeline file. It saves nothing. |
 
 ### Pictures in a chat
 

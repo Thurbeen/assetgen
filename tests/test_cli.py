@@ -135,6 +135,13 @@ def test_every_command_of_the_app_command_line_is_forwarded_to_it():
     assert [command for command in app_commands() if not cli.app_command(command.split())] == []
 
 
+def test_a_removed_command_reaches_the_app_which_says_what_replaced_it():
+    done = thurcast("pipeline", "show", "--text")
+    assert done.returncode == 2
+    assert done.stderr.startswith("thurcast: the saved pipeline is gone")
+    assert done.stderr.count("\n") == 1
+
+
 def test_the_python_table_holds_the_nouns_and_verbs_of_the_app_and_no_other():
     verbs: dict[str, tuple[str, ...]] = {}
     for noun, *verb in map(str.split, app_commands()):

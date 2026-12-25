@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/pipeline-carried-over.schema.json",
+  "type": "object",
+  "required": ["version", "at", "pipeline_version"],
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "at": {
+      "type": "string",
+      "description": "when it was done, ISO 8601"
+    },
+    "pipeline_version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "the saved pipeline it read; 0 when there was none"
+    }
+  },
+  "additionalProperties": false,
+  "title": "Pipeline carried over",
+  "description": "_pipeline/pipeline-carried-over.json: the run settings of the saved pipeline were written into the queued batches, once"
+}

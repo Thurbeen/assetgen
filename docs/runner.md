@@ -76,7 +76,7 @@ A batch names its assets, its stages in order and the workers that run them. Its
 - An asset's `approved` lists stages of earlier batches (`stage`, `round`) that must stay `approved`; while one is not, the batch waits.
 - A batch's `title` and a stage's `label` are optional names for people. Without a `label` a stage shows its id.
 - `gate` is what a stage's outputs must reach before a later stage uses them: `checks` needs `checked`, `qa` needs `qa-passed`, `owner` needs `approved`.
-- `placement` is `local`, `cpu`, `rented` or `auto`. `cpu` never takes the GPU. `rented` follows [Rented GPUs](rental.md). `auto` runs on the local card when the variant fits and fails the job otherwise: it never rents. Left out, the [pipeline](pipeline.md#the-pipeline-decides-where-a-batch-runs) decides, as it does for the optional `gpu`, `storage`, `parallel` and `timeout_min`.
+- `placement` is `local`, `cpu`, `rented` or `auto`. `cpu` never takes the GPU. `rented` follows [Rented GPUs](rental.md). `auto` runs on the local card when the variant fits and fails the job otherwise: it never rents. Left out, it means `local`. `gpu`, `storage`, `parallel` and `timeout_min` are optional too. An earlier release filled them from a [saved pipeline](pipeline.md#no-pipeline-is-defined-first).
 - A worker declares the VRAM of each variant; a job picks one with `params.variant`, else `default`. A variant above 0 MiB makes it a GPU job.
 
 ## The job and its key

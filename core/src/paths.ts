@@ -10,7 +10,6 @@ import {
   rowsOf,
   type Standing,
   type StandingReport,
-  stagesAnAgentDecides,
 } from "./standing.ts";
 import type { Step, StepsReport } from "./steps.ts";
 import {
@@ -93,13 +92,7 @@ type Batch = { name: string; jobs: Job[]; runs: BatchRun[]; steps: string[] };
 type Seen = { rowsAtStep: Map<string, Row[]>; lines: Map<string, PathBatch>; recipe: NextInRecipe[] };
 
 const GATES_BY_WEIGHT: Gate[] = ["owner", "qa", "checks"];
-const WAITING: Standing[] = [
-  "waiting for a machine",
-  "waiting for you",
-  "waiting for an agent",
-  "ready to start",
-  "on hold",
-];
+const WAITING: Standing[] = ["waiting for a machine", "waiting for you", "ready to start", "on hold"];
 
 const ASSETS_SHOWN = 3;
 
@@ -139,8 +132,7 @@ const jobsOf = ({ assets }: StandingReport): Job[] =>
     })),
   );
 
-function withChips(report: StepsReport, recipe: Pipeline | undefined): StandingReport {
-  const decidedByAnAgent = stagesAnAgentDecides(recipe);
+function withChips(report: StepsReport): StandingReport {
   return {
     ...report,
     assets: report.assets.map((asset) => ({
@@ -150,7 +142,6 @@ function withChips(report: StepsReport, recipe: Pipeline | undefined): StandingR
         steps: run.steps.map((step) => ({
           ...step,
           chip: stepChip(run, step),
-          ...(step.kind === "gate" && decidedByAnAgent.has(step.stage) ? { decides: "agent" } : {}),
         })),
       })),
     })),
@@ -286,7 +277,7 @@ function pathOf(group: Batch[], { rowsAtStep, lines, recipe }: Seen): BatchPath 
 }
 
 export function assetsAtSteps(report: StepsReport, names: string[]): PathAsset[] {
-  const rows = rowsOf(withChips(report, undefined)).filter(({ step }) => isStage(step) && names.includes(step.stage));
+  const rows = rowsOf(withChips(report)).filter(({ step }) => isStage(step) && names.includes(step.stage));
   return firstOfEachAsset(assetsIn(rows));
 }
 
@@ -301,7 +292,7 @@ const runningNow = (report: StepsReport): RunnerNow => ({
 });
 
 export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow = runningNow(report)): PathsReport {
-  const shown = withChips(report, recipe);
+  const shown = withChips(report);
   const rows = rowsOf(shown);
   const stageRows = rows.filter(({ step }) => isStage(step));
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);

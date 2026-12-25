@@ -37,9 +37,7 @@ export const NOTES: Note[] = [
   },
 ];
 
-const PIPELINE_FILE = "_pipeline/pipeline.json (a save appends a version)";
 const REVIEWS_FILE = "_pipeline/reviews.json";
-const PIPELINE_PAGES = ["/settings/pipeline"];
 const PERSON = "a person only: the page's x-thurcast-fleet header and an allowed login";
 const AGENT_CAP =
   "an agent's answer carries a warning when its run would be refused a machine: the agent cap is checked when a machine is rented";
@@ -52,38 +50,12 @@ const entry = (
 ): Capability => ({ id, area, does, pages: [], file: null, commands: [], core: [], routes: [], ...doors });
 
 export const CAPABILITIES: Capability[] = [
-  entry("pipeline.show", "pipeline", "See the stages in use, their version and any problem", {
-    pages: ["/pipeline", ...PIPELINE_PAGES],
-    file: PIPELINE_FILE,
-    commands: ["pipeline show"],
-    core: ["pipeline"],
-    routes: ["GET /api/pipeline"],
-  }),
-  entry("pipeline.check", "pipeline", "Check a pipeline file for errors without saving it", {
-    pages: PIPELINE_PAGES,
-    commands: ["pipeline check FILE"],
-    core: ["pipeline check FILE"],
-    routes: ["POST /api/pipeline/check"],
-  }),
-  entry(
-    "pipeline.save",
-    "pipeline",
-    "Change a stage's kind, compute, gate, storage or limits and save it as a new version",
-    {
-      pages: PIPELINE_PAGES,
-      file: PIPELINE_FILE,
-      commands: ["pipeline save FILE"],
-      core: ["pipeline save FILE"],
-      routes: ["POST /api/pipeline"],
-      limit: "refused on a store the runner does not own, and when base is not the newest version",
-    },
-  ),
   entry(
     "pipeline.board",
     "pipeline",
     "See the paths the batches make: each step with its counts, and each batch with where it stands",
     {
-      pages: ["/pipeline", "/assets"],
+      pages: ["/pipeline", "/settings/pipeline", "/assets"],
       commands: ["board show"],
       routes: ["GET /api/paths", "GET /api/board", "GET /api/workflow/graph"],
     },
@@ -593,6 +565,9 @@ export const PAGE_PLUMBING: Plumbing[] = [
   { route: "GET /welcome", serves: "the first-run setup page" },
   { route: "POST /api/onboarding/progress", serves: "where the setup page stopped" },
   { route: "GET /api/home", serves: "the Pipeline page's start report" },
+  { route: "GET /api/pipeline", serves: "the columns of the Pipeline page" },
+  { route: "POST /api/pipeline", serves: "the page editor of those columns; no run reads them" },
+  { route: "POST /api/pipeline/check", serves: "the problems that editor shows before a save" },
   { route: "POST /api/stage-reviews/bulk", serves: "the decision a person holds on the Review page" },
   { route: "POST /api/stage-reviews/bulk/estimate", serves: "the cost of a redo of several images on the Review page" },
 ];
@@ -629,10 +604,6 @@ export const POST_BODIES: Record<string, string> = {
   "POST /api/onboarding/project": '{"id":"ID","name":"NAME","profile":"PROFILE","store":"PATH","bulk?":"PATH"}',
   "POST /api/palette/proposals":
     '{"changes":[{"op":"add|remove|adjust|accent|reassign","role?":"ROLE","name?":"NAME","hex?":"#rrggbb"}],"note?":"TEXT"}',
-  "POST /api/pipeline":
-    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]},"base":0}',
-  "POST /api/pipeline/check":
-    '{"pipeline":{"stages":[{"id":"STAGE","label":"TEXT","kind":"run|gate|agent","steps":["STEP"]}]}}',
   "POST /api/runs/start": '{"dry_run?":true,"batch?":"BATCH"}',
   "POST /api/runs/stop-waiting": "{}",
   "POST /api/settings/rental/accounts":

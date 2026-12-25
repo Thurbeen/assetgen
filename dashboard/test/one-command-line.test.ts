@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { describe, test } from "node:test";
-import { DEFAULT_PIPELINE } from "../../core/src/pipeline.ts";
 import {
   creations,
   enabled,
@@ -605,7 +604,7 @@ describe("rental spend and rental watchdog", () => {
   });
 });
 
-describe("store verify and pipeline check", () => {
+describe("store verify and the removed pipeline commands", () => {
   test("store verify passes a sound store and exits 1 when a file changed", () => {
     const at = emptyProject();
     queueLocal(at, "props", ["lantern"]);
@@ -618,11 +617,15 @@ describe("store verify and pipeline check", () => {
     assert.match(broken.stdout, /mismatch\s+lantern\//);
   });
 
-  test("pipeline check reads a file without a project and exits 1 on an error", () => {
+  test("every pipeline command is refused with one line that says what replaced it", () => {
     const at = { ...emptyProject(), config: "/nonexistent/dashboard.json" };
-    assert.deepEqual(answer(at, "pipeline", "check", fileOf("pipeline.json", DEFAULT_PIPELINE)), { problems: [] });
-    const wrong = thurcast(at, "pipeline", "check", fileOf("wrong.json", { stages: "none" }), "--json");
-    assert.equal(wrong.code, 1);
-    assert.equal(JSON.parse(wrong.stdout).problems[0].level, "error");
+    const line =
+      /^(\{"error":")?(thurcast: )?the saved pipeline is gone: .*thurcast asset steps.*thurcast board show("\})?\n$/;
+    for (const words of [["show"], ["save", "stages.json", "--base", "1"], ["check", "stages.json"], ["--help"], []]) {
+      const gone = thurcast(at, "pipeline", ...words);
+      assert.equal(gone.code, 2);
+      assert.equal(gone.stdout, "");
+      assert.match(gone.stderr, line);
+    }
   });
 });

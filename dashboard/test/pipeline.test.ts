@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -29,8 +29,6 @@ type Board = {
   }[];
   counts: Record<string, number>;
 };
-
-const LAUNCH = join(import.meta.dirname, "..", "src", "launch.mjs");
 
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(join(path, ".."), { recursive: true });
@@ -153,25 +151,5 @@ describe("the pipeline and the board", () => {
     });
     assert.equal((await save("demo", { pipeline: { stages } })).status, 400);
     assert.equal((await get<PipelineState>("/p/demo/api/pipeline")).version, newest + 1);
-  });
-
-  test("pipeline save --base on the command line is refused the same way, and saves on the newest", async () => {
-    const newest = (await get<PipelineState>("/p/demo/api/pipeline")).version;
-    const file = join(tempDir("pipeline-file"), "pipeline.json");
-    writeJson(file, { stages: [{ id: "draw", label: "Draw", kind: "run", steps: ["concept"] }] });
-    const saveFile = (base: number) =>
-      spawnSync(
-        process.execPath,
-        [LAUNCH, "pipeline", "save", file, "--base", String(base), "--project", "demo", "--config", config, "--json"],
-        {
-          encoding: "utf8",
-        },
-      );
-    const stale = saveFile(newest - 1);
-    assert.equal(stale.status, 1, stale.stdout);
-    assert.match(stale.stderr, new RegExp(`version ${newest} is the newest`));
-    const saved = saveFile(newest);
-    assert.equal(saved.status, 0, saved.stderr);
-    assert.equal(JSON.parse(saved.stdout).version, newest + 1);
   });
 });

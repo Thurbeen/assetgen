@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import {
@@ -20,17 +20,7 @@ import {
 import { type StepsReport, stepsReport } from "../src/steps.ts";
 import { assetStates } from "../src/workflow-graph.ts";
 import { DEFAULT_WORKFLOW } from "../src/workflow.ts";
-import {
-  addBatch,
-  batch,
-  cli,
-  makeWorld,
-  readManifestJson,
-  review,
-  stage,
-  tempDir,
-  type World,
-} from "./runner/support.ts";
+import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
 const withStages = (stages: Pipeline["stages"]): Pipeline => ({ stages });
 const chipsOf = ({ strip }: BoardRow) => strip.map(({ step, state }) => `${step} ${state}`);
@@ -255,7 +245,7 @@ describe("saving a pipeline", () => {
     assert.equal(readFileSync(join(world.store, "_pipeline", "pipeline.json"), "utf8"), before);
   });
 
-  test("a save with a base that is not the newest version is refused with the newest, on the command line too", () => {
+  test("a save with a base that is not the newest version is refused with the newest", () => {
     const world = makeWorld();
     const mine = withStages([{ id: "draw", label: "Draw", kind: "run", steps: ["preview"] }]);
     assert.deepEqual(savePipeline(world.store, mine, { base: 0 }), { version: 1 });
@@ -263,13 +253,19 @@ describe("saving a pipeline", () => {
       () => savePipeline(world.store, mine, { base: 0 }),
       (error) => error instanceof PipelineChangedElsewhere && error.current === 1,
     );
-    const file = join(tempDir("pipeline-file"), "pipeline.json");
-    writeFileSync(file, JSON.stringify(mine));
-    const stale = cli(world, "pipeline", "save", file, "--base", "0");
-    assert.equal(stale.code, 1);
-    assert.match(stale.stderr, /changed elsewhere: version 1 is the newest/);
-    assert.equal(cli(world, "pipeline", "save", file, "--base", "1").code, 0);
-    assert.equal(pipelineOf(world.store).version, 2);
+    assert.deepEqual(savePipeline(world.store, mine, { base: 1 }), { version: 2 });
+  });
+
+  test("the pipeline command answers with one line that says what replaced it", () => {
+    const world = makeWorld();
+    for (const words of [["pipeline"], ["pipeline", "save", "FILE", "--base", "1"], ["--json", "pipeline", "check"]]) {
+      const gone = cli(world, ...words);
+      assert.equal(gone.code, 2);
+      assert.match(
+        gone.stderr,
+        /^thurcast: the saved pipeline is gone: .*thurcast asset steps.*thurcast board show\n$/,
+      );
+    }
   });
 
   test("the project config's pipeline, then its workflow, stand in until one is saved", () => {

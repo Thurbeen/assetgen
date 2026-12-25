@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { CAPABILITIES } from "../../core/src/capabilities.ts";
 import { NAME } from "../../core/src/compat.ts";
+import { removedNoun } from "../../core/src/removed-commands.ts";
 
 const SKILLS = join(import.meta.dirname, "..", "..", ".agents", "skills");
 
@@ -73,6 +74,17 @@ describe("the skills cover what the tool can do", () => {
       commands.filter((command) => !names(command)).map((command) => `${id}: ${command}`),
     );
     assert.deepEqual(unnamed, [], `write "${NAME} <command>" in a file under .agents/skills for each`);
+  });
+
+  test("no skill names a removed command", () => {
+    assert.doesNotMatch(TEXT, /\bpipeline (show|save|check)\b/);
+    const removed = [...TEXT.matchAll(new RegExp(`${NAME} ([a-z][a-z-]*)`, "g"))].filter(([, noun]) =>
+      removedNoun(noun),
+    );
+    assert.deepEqual(
+      removed.map(([command]) => command),
+      [],
+    );
   });
 
   test("every skill has a name and a description, and its links lead to files", () => {

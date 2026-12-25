@@ -76,13 +76,11 @@ export const Gate = Type.Enum(["checks", "qa", "owner"], {
 });
 
 export const Placement = Type.Enum(["local", "cpu", "rented", "auto"], {
-  description:
-    "where its jobs run: local (the local GPU), cpu (never the GPU), rented or auto; absent: the pipeline stage that covers it decides, else local",
+  description: "where its jobs run: local (the local GPU), cpu (never the GPU), rented or auto; absent: local",
 });
 
 export const StorageRoot = Type.Enum(["store", "bulk"], {
-  description:
-    "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set",
+  description: "where its outputs are written: the store or the bulk folder; absent: the bulk folder when one is set",
 });
 
 export const INPUT_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$";

@@ -1,7 +1,6 @@
 import { NAME } from "./compat.ts";
 import { PREVIEW_STAGE } from "./designs.ts";
 import type { RentalWait } from "./rental/schema.ts";
-import type { Pipeline } from "./schema/pipeline.ts";
 import type { RentalsReport } from "./rentals-report.ts";
 import { batchesOnHold, HELD_FOR_RELEASE } from "./runner/hold.ts";
 import type { AssetSteps, Run, Step } from "./steps.ts";
@@ -11,7 +10,6 @@ export type Standing =
   | "on hold"
   | "ready to start"
   | "waiting for you"
-  | "waiting for an agent"
   | "waiting for a machine"
   | "running"
   | "refused"
@@ -41,7 +39,7 @@ export type BatchRow = BatchStanding & {
 };
 
 export type Waiting = {
-  for: "you" | "an agent";
+  for: "you";
   what: string;
   batch?: string;
   asset?: string;
@@ -50,7 +48,7 @@ export type Waiting = {
   next: string;
 };
 
-type ReportStep = Step & { chip: NodeState; decides?: string };
+type ReportStep = Step & { chip: NodeState };
 type ReportRun = Omit<Run, "steps"> & { steps: ReportStep[] };
 export type StandingReport = {
   assets: (Pick<AssetSteps, "id"> & { runs: ReportRun[] })[];
@@ -99,8 +97,7 @@ const waitsForADecision = (rows: Placed[], row: Placed) =>
 function decisionOf({ asset, run, step }: Placed): Waiting {
   const { stage } = step;
   const round = step.round ?? run.round;
-  const decider = step.decides ? ("an agent" as const) : ("you" as const);
-  const about = { for: decider, batch: run.batch, asset, round, stage };
+  const about = { for: "you" as const, batch: run.batch, asset, round, stage };
   if (stage === PREVIEW_STAGE)
     return { ...about, what: "pick a design", next: `${NAME} gate pick ${asset} ${round} DESIGN` };
   if (step.gate === "qa")
@@ -258,9 +255,7 @@ function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Sta
       : { standing: "ready to start", reason: "its runner ended while it ran", next: startOf(name), step: "start" };
   const failed = batch.filter((row) => isFailed(rows, row));
   if (failed.length) return failedStand(name, rows, failed, runnerWorks);
-  const decisions = waiting.filter((each) => each.batch === name);
-  if (decisions.some((each) => each.for === "you")) return { standing: "waiting for you", step: "review" };
-  if (decisions.length) return { standing: "waiting for an agent" };
+  if (waiting.some((each) => each.batch === name)) return { standing: "waiting for you", step: "review" };
   if (batch.some(({ step }) => step.kind === "stage" && step.chip === "queued")) return queued(name, runnerWorks);
   const blocked = batch.find(({ step }) => step.chip === "blocked" || step.chip === "waiting-for-you");
   if (blocked)
@@ -278,7 +273,6 @@ const STANDING_ORDER: Standing[] = [
   "refused",
   "waiting for a machine",
   "waiting for you",
-  "waiting for an agent",
   "ready to start",
   "on hold",
   "stopped",
@@ -297,13 +291,6 @@ export function decisionsInEveryRun(report: StandingReport): Waiting[] {
   );
   return [...new Map(waiting.map((each) => [`${each.asset}|${each.round}|${each.stage}`, each])).values()];
 }
-
-export const stagesAnAgentDecides = (pipeline: Pipeline | undefined): Set<string> =>
-  new Set(
-    pipeline?.stages
-      .filter(({ kind, decides }) => kind === "gate" && decides === "agent")
-      .flatMap(({ steps }) => steps),
-  );
 
 export const heldIn = (report: object, store: string): Set<string> =>
   "reason" in report ? new Set() : batchesOnHold(store);

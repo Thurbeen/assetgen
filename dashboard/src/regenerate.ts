@@ -58,7 +58,7 @@ export function planOf(scope: Scope, { assets, comment, ...asked }: Regenerate):
   const batches = regenerateBatches(store, plans, comment);
   const entries = batches.map(asIfQueued);
   const names = new Set(batches.map(({ name }) => name));
-  const asRun = queueAsRun(store, undefined, entries).flatMap(({ batch }) => (names.has(batch.name) ? [batch] : []));
+  const asRun = queueAsRun(store, entries).flatMap(({ batch }) => (names.has(batch.name) ? [batch] : []));
   const renting = new Set(
     asRun.filter(({ stages }) => stages.some(({ placement }) => placement === "rented")).map(({ name }) => name),
   );

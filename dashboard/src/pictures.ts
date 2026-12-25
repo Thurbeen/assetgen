@@ -146,7 +146,7 @@ export function gatesWaiting(config: Config, { waiting }: Pick<Status, "waiting"
 export const gateLines = (gates: ReturnType<typeof gatesWaiting>): string =>
   gates
     .flatMap(({ id, waiting }) => [
-      `${id}${waiting.some((each) => each.for === "an agent") ? ", an agent decides" : ""}: ${waiting.map(({ asset }) => asset).join(", ") || "none waiting"}`,
+      `${id}: ${waiting.map(({ asset }) => asset).join(", ") || "none waiting"}`,
       ...waiting.flatMap(({ asset, pictures }) =>
         pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
       ),

@@ -1,4 +1,4 @@
-# A project, its stages and its folders
+# A project and its folders
 
 ## The machine
 
@@ -10,13 +10,11 @@
 2. A new project: `thurcast project create ID --name NAME --profile PROFILE --store EMPTY_FOLDER [--bulk FOLDER]`. `thurcast profiles` lists the profiles.
 3. Then add ideas and a direction ([direct.md](direct.md)). A new project is not the first of the config: pass `--project ID` to every command meant for it.
 
-## Stages
+## Steps
 
-A project's stages are its own: their names, order, gates, steps, machine and limits.
-
-1. `thurcast pipeline show` lists the stages in order, the version in use and any problem.
-2. To change them, write the whole pipeline as JSON (`{"stages": [...]}`, the `pipeline` member of what `pipeline show --json` prints), check it with `thurcast pipeline check FILE`, which saves nothing, and run `thurcast pipeline save FILE --base N`, N being the version it was read from. A pipeline with an error is refused with the error; so is a save whose base is no longer the newest. Each save is a new version, and assets keep their results.
-3. Moving a stage between this machine and a rented one changes what runs cost: say so before saving.
+- Nothing is defined first: a project has no list of stages to write.
+- Run a step ([stages.md](stages.md)) and it is recorded; `thurcast asset steps ASSET --text` lists what ran.
+- To redo an asset, regenerate it: `thurcast asset regenerate` ([regenerate.md](regenerate.md)).
 
 ## Folders
 

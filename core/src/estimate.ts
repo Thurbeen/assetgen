@@ -6,7 +6,6 @@ import { gpuChoicesOf, projectedSeconds } from "./rental/budget.ts";
 import { costOfSeconds } from "./rental/ledger.ts";
 import { agentCapOf, readSettings } from "./rental/settings.ts";
 import type { Batch, Placement } from "./runner/schema.ts";
-import { placementIn, savedPipeline } from "./runner/stage-settings.ts";
 
 export type StageToRun = { stage: string; worker?: string; placement?: Placement };
 export type RunsOn = "local" | "rented";
@@ -238,9 +237,7 @@ export function forecastStart(
   agentTask: string | undefined,
   dearest = 0,
 ): StartForecast {
-  const pipeline = savedPipeline(store);
-  const asRun = stages.map((stage) => ({ ...stage, placement: stage.placement ?? placementIn(pipeline, stage.stage) }));
-  const run = estimate(readHistory(store), asRun, assets);
+  const run = estimate(readHistory(store), stages, assets);
   if (run?.runsOn !== "rented") return {};
   const refusal = agentTask === undefined ? undefined : refusalNow(store, run, dearest);
   return {

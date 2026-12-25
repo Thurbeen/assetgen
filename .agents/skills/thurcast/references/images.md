@@ -7,7 +7,7 @@
 - It queues a batch that draws the designs with the direction in force, and prints the batch title and what is missing for the style.
 - `--use` names ready ideas that lend their style; without it the pinned ones are used. `--subject` names the one ready picture whose form and colours the asset keeps: name the subject in the prompt and leave the style to the direction. With a subject, a character is drawn in a rest pose on two legs; `--pose four-legs` is for a four-legged creature and `--pose as-drawn` keeps the pose of the subject.
 - An idea that is still a draft is refused: see [direct.md](direct.md).
-- Then run the batch: `thurcast batch run BATCH`. Previews are drawn on this machine and cost nothing, unless the project moved that stage to a rented machine: `thurcast pipeline show --text` says where each stage runs.
+- Then run the batch: `thurcast batch run BATCH`. Previews are drawn on this machine and cost nothing, unless a stage of the batch is placed on a rented machine: `thurcast batch run BATCH --dry-run --text` says where each stage runs.
 
 ## Show the designs and record the pick
 
