@@ -65,7 +65,15 @@ Each model is a stage of its own, so each can be judged alone and a failed refin
 | `normal_map.png` | | the predicted normal map the refinement is guided by |
 | `measurement.json` | triangles of both meshes, seconds per step, peak GPU memory | the same |
 
-Open `mesh.glb`. A `full_mesh.glb` has millions of triangles and can be several hundred MB.
+Open `mesh.glb`. A `full_mesh.glb` has millions of triangles and can be several hundred MB. No later step reads it.
+
+To leave it on the machine, add this to the [project config](project-config.md):
+
+```json
+"dense": { "leave_full_mesh": true }
+```
+
+It holds for the batches queued after that. `measurement.json` still has its triangles, but the mesh is lost when the machine is deleted, and the asset's page has no link to view it in 3D. A shape already made is made again when the same picture and seed are queued with the setting changed, on or off, which rents a GPU for it. A `--revision` older than the setting refuses the jobs once its machine is up. The projected time and cost do not change.
 
 Each record's params hold the model, its repository and revision, the licence, the seed and the resolution. The peak GPU memory is the highest of one `nvidia-smi` reading per second, so it includes what ComfyUI keeps cached and can miss a shorter peak.
 

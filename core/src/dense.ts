@@ -53,6 +53,7 @@ export type DenseRequest = Shape & {
   models: readonly DenseModel[];
   revision: string;
   gpu?: string;
+  leaveFullMesh?: boolean;
   maxCost?: number;
 };
 
@@ -88,8 +89,15 @@ function denseRental({ revision, gpu = DEFAULT_GPU, maxCost = DEFAULT_MAX_COST }
   };
 }
 
-function stagesOf(seed: number, { resolution, triangles, models }: DenseRequest): Batch["stages"] {
-  const params = (model: DenseModel): DenseParams => ({ model, ...DENSE_MODELS[model], seed, resolution, triangles });
+function stagesOf(seed: number, { resolution, triangles, models, leaveFullMesh }: DenseRequest): Batch["stages"] {
+  const params = (model: DenseModel): DenseParams => ({
+    model,
+    ...DENSE_MODELS[model],
+    seed,
+    resolution,
+    triangles,
+    ...(leaveFullMesh ? { leave_full_mesh: true } : {}),
+  });
   const coarse = denseStage("trellis-2", seed);
   const rented = { worker: WORKER, gate: "checks", placement: "rented" } as const;
   const first = { ...rented, stage: coarse, needs: [], params: params("trellis-2") };
