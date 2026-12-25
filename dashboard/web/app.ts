@@ -86,6 +86,7 @@ import {
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
 import { saveOpenField } from "./idea-panel.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
+import { redraw } from "./idea-library.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { NEXT_IN_RECIPE, shownStages, stageDoes } from "./labels.ts";
@@ -989,7 +990,7 @@ async function loadPage(force: boolean) {
   if (r === "style") void loadDirection().then(render, () => undefined);
   if (r === "ideas") {
     const ideasLoaded = loadIdeasPage();
-    void loadCapabilities().then(render, () => undefined);
+    void loadCapabilities().then(redraw, () => undefined);
     await ideasLoaded;
   }
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
@@ -1029,11 +1030,13 @@ async function loadPage(force: boolean) {
   ]);
 }
 
+let stopWaitingForIdeas = () => {};
 let shownRoute: Route | undefined;
 const MACHINE_SECTIONS = ["gpu", "rentals"];
 let shownPath: string | undefined;
 function onRoute() {
   saveOpenField();
+  if (route() !== "ideas") stopWaitingForIdeas();
   if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
@@ -4059,6 +4062,7 @@ if (filters().get("gone") === "agents") {
   toast("The Agents page is gone. Talk to your agent in its own program.");
 }
 const LONGEST_WAIT_FOR_PICTURES_MS = 3000;
+const LONGEST_WAIT_FOR_IDEAS_MS = 3000;
 
 function picturesInViewDrawn() {
   const inView = [...document.images].filter((image) => image.getBoundingClientRect().top < innerHeight);
@@ -4085,11 +4089,19 @@ async function loadNames() {
   render();
 }
 
+function ideasLeftOrLate() {
+  return new Promise<void>((resolve) => {
+    stopWaitingForIdeas = resolve;
+    setTimeout(resolve, LONGEST_WAIT_FOR_IDEAS_MS);
+  });
+}
+
 async function startWithTheGrid() {
   addIcons().catch(() => undefined);
   loadNames().catch(() => undefined);
-  await onRoute();
-  await picturesInViewDrawn();
+  const startsOnIdeas = route() === "ideas";
+  const drawn = onRoute().then(picturesInViewDrawn);
+  await (startsOnIdeas ? Promise.race([drawn, ideasLeftOrLate()]) : drawn);
   await loadSummary();
   if (onAssetGrid()) await load(true).catch(() => undefined);
   else if (route() === "ideas") render();

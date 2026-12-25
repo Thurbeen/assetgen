@@ -79,12 +79,15 @@ describe("Ideas draws its board without waiting for the summary", {
 
   test("the summary fills in the menu and the title, moves no card and asks for no idea again", async () => {
     for (const path of [SUMMARY, "/events"]) held.add(path);
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.setInterval = () => 0;" });
     await browser.open(ideas, CARD);
-    await browser.until("document.querySelector('.asset-tile, .idea-no-asset')", "the assets beside the ideas");
     await wasAsked(SUMMARY);
+    await browser.until(
+      `${JSON.stringify([...IDEAS_REQUESTS, "/api/capabilities"])}.every((path) => performance.getEntriesByType("resource").some(({ name }) => name.endsWith(path)))`,
+      "every answer but the summary",
+    );
     const places = `JSON.stringify([...document.querySelectorAll('.idea-card')].map((card) => card.getBoundingClientRect()))`;
     const before = await browser.evaluate<string>(places);
-    const askedBefore = timesAsked("/api/board");
     await browser.evaluate(`window.firstCard = ${CARD}`);
     assert.doesNotMatch(await browser.evaluate<string>("document.title"), /waiting for you/);
     release(SUMMARY);
@@ -92,6 +95,25 @@ describe("Ideas draws its board without waiting for the summary", {
     assert.ok(await browser.evaluate("document.querySelector('#side [data-entry=Review] .count')"));
     assert.equal(await browser.evaluate<string>(places), before);
     assert.equal(await browser.evaluate(`window.firstCard === ${CARD}`), true);
-    assert.ok(timesAsked("/api/board") <= askedBefore + 1, asked.join(" "));
+    await setTimeout(500);
+    for (const path of IDEAS_REQUESTS) assert.equal(timesAsked(path), 1, asked.join(" "));
+  });
+
+  test("an answer that never comes does not keep the summary and the live updates back", async () => {
+    held.add("/api/proposals");
+    await browser.open(ideas, "document.querySelector('#side')");
+    await wasAsked(SUMMARY);
+    await wasAsked("/events");
+  });
+
+  test("a page opened from Ideas while its answers are awaited asks for the summary at once", async () => {
+    for (const path of ["/api/references", "/events"]) held.add(path);
+    await browser.open(ideas, "document.querySelector('#side [data-entry=Pipeline]')");
+    await browser.send("Runtime.evaluate", { expression: "window.leftAt = performance.now()" });
+    await browser.evaluate("document.querySelector('#side [data-entry=Pipeline]').click()");
+    const summary = `performance.getEntriesByType("resource").find(({ name }) => name.endsWith("${SUMMARY}"))`;
+    await browser.until(summary, "the summary");
+    const waited = await browser.evaluate<number>(`${summary}.startTime - window.leftAt`);
+    assert.ok(waited < 500, `the summary is asked for ${waited} ms after Ideas is left`);
   });
 });

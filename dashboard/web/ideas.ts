@@ -220,7 +220,9 @@ function putFullIdInAddress() {
 }
 
 async function loadIdeasAndTabs(): Promise<boolean> {
-  const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+  const drawn = Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+  void loadProjectName().catch(() => undefined);
+  const loads = await drawn;
   putFullIdInAddress();
   if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
   const failed = loads.find((load) => load.status === "rejected");
@@ -231,7 +233,6 @@ async function loadIdeasAndTabs(): Promise<boolean> {
 export function loadIdeasPage(): Promise<boolean> {
   const loaded = loadIdeasAndTabs();
   void loadAssetStates().catch(() => undefined);
-  void loadProjectName().catch(() => undefined);
   return loaded;
 }
 
