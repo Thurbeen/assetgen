@@ -235,7 +235,7 @@ describe("home", () => {
     const { blocked } = home(input({ assets: [asset("barrel", run("b1", [gate]))] }));
     assert.deepEqual(
       blocked.map((item) => item.text),
-      ["QA review for 1 asset: failed and will not retry (bad sheet)"],
+      ["QA review for 1 asset: did not pass, and a new run does not repeat it (bad sheet)"],
     );
   });
 
@@ -265,8 +265,8 @@ describe("home", () => {
     assert.deepEqual(
       blocked.map(({ text, who }) => [text, who]),
       [
-        ["Concept images for 1 asset: failed and will not retry (out of memory)", "the runner"],
-        ["Batch for 1 asset: failed and will not retry (refused: no worker)", "the runner"],
+        ["Concept images for 1 asset: failed, and the next run tries again (out of memory)", "the runner"],
+        ["Batch for 1 asset: refused, and the next run tries again (no worker)", "the runner"],
       ],
     );
   });
