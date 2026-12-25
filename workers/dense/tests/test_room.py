@@ -100,6 +100,18 @@ class Rooms(unittest.TestCase):
                 stay.is_complete = True
             self.assertEqual(self.fits_beside(room, SMALL, SMALL), fits, seconds)
 
+    def test_a_long_piece_or_one_slowed_by_another_stops_no_other_kind_from_sharing(self) -> None:
+        room = self.room_that_saw({SMALL: Memory(20, 20)})
+        with room.held("long", "large") as stay:
+            room.saw(Memory(20, 20))
+            stay.seconds = LONGEST_ALONE_TO_SHARE_SECONDS + 1
+            stay.is_complete = True
+        self.assertFalse(self.fits_beside(room, SMALL, "large"))
+        with room.held("one", SMALL), room.held("two", SMALL) as slowed:
+            slowed.seconds = LONGEST_ALONE_TO_SHARE_SECONDS + 1
+            slowed.is_complete = True
+        self.assertTrue(self.fits_beside(room, SMALL, SMALL))
+
     def test_pieces_made_again_alone_keep_their_order(self) -> None:
         room = Room(WHOLE)
         order: list[str] = []

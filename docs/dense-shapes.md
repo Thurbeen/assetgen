@@ -43,7 +43,7 @@ A large part of a piece is processor work: starting ComfyUI, unwrapping, baking 
 
 - The first piece of each model and resolution is made alone, and its peak use of the GPU's memory and of the machine's RAM is measured.
 - Two pieces run together only when both peaks and a fifth more fit in the memory of both. Otherwise the pieces are made one at a time. A machine that does not tell its RAM limit makes one at a time.
-- Pieces that take more than 240 s after the models are loaded are made one at a time. A shorter one can fail beside another and still be made again within the 1200 s that one job may take.
+- A model and resolution whose pieces took more than 240 s alone, after the models were loaded, never shares. This leaves time to make a piece again within the 1200 s that one job may take. A piece that takes much longer than those before it can still pass that limit.
 - A piece that runs out of memory beside another is made again alone, and no two share that machine after it.
 - The picture, seed, settings and steps of a piece are the same either way. ComfyUI does some steps in smaller parts, or on the processor, when the card is nearly full; the spare fifth is there to avoid that.
 

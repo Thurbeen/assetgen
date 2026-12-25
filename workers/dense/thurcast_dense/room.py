@@ -56,6 +56,7 @@ class Room:
         self._line: list[Stay] = []
         self._inside: list[Stay] = []
         self._peaks: dict[Kind, Memory] = {}
+        self._longest: dict[Kind, float] = {}
 
     @contextmanager
     def held(self, key: str, kind: Kind, alone: bool = False) -> Generator[Stay]:
@@ -77,10 +78,9 @@ class Room:
         finally:
             with self._turn:
                 self._inside.remove(stay)
-                if stay.seconds > LONGEST_ALONE_TO_SHARE_SECONDS:
-                    self._whole = None
                 if stay.is_complete and not stay.was_shared and stay.peak.card_mib > 0:
                     self._peaks[kind] = stay.peak.highest(self._peaks.get(kind, stay.peak))
+                    self._longest[kind] = max(stay.seconds, self._longest.get(kind, 0.0))
                 self._turn.notify_all()
 
     def share_no_more(self) -> None:
@@ -100,6 +100,8 @@ class Room:
             return False
         [other] = self._inside
         if other.key == stay.key:
+            return False
+        if any(self._longest.get(kind, 0.0) > LONGEST_ALONE_TO_SHARE_SECONDS for kind in (stay.kind, other.kind)):
             return False
         ours, theirs = self._peaks.get(stay.kind), self._peaks.get(other.kind)
         return ours is not None and theirs is not None and self._whole.holds(ours, theirs)
