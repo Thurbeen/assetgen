@@ -123,7 +123,11 @@ const StageRun = Type.Object(
           revision: Type.Optional(Type.String()),
           licence: Type.Optional(Type.String()),
         },
-        { ...closed, description: "the model the worker reported; name and licence come from core/src/models.ts" },
+        {
+          ...closed,
+          description:
+            "the model the worker reported; name and licence come from core/src/models.ts, or name is the bare name of a worker that gave no revision",
+        },
       ),
     ),
     cost: Type.Optional(

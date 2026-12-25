@@ -325,33 +325,37 @@ test("a job whose params break the klein-params schema fails with the field name
   assert.equal(recordOf(world, "sword", "concept").state, "checked");
 });
 
-test("a failed draw names the model it was asked for, and a refused job names none", async () => {
-  const { world, worker } = await newWorld();
-  const batch = kleinBatch({
-    name: "b1",
-    project: "Fixture",
-    round: "r1",
-    url: worker.url,
-    profile: PROFILE,
-    assets: [asset("hero"), asset("sword")],
-    stages: "concept",
-    ...noOwnerGate,
+for (const [fault, marker] of [
+  ["StandInBroke", "[stand-in breaks]"],
+  ["RuntimeError", "[stand-in out of memory]"],
+] as const)
+  test(`a draw that fails with ${fault} names the model it was asked for, and a refused job names none`, async () => {
+    const { world, worker } = await newWorld();
+    const batch = kleinBatch({
+      name: "b1",
+      project: "Fixture",
+      round: "r1",
+      url: worker.url,
+      profile: PROFILE,
+      assets: [asset("hero"), asset("sword")],
+      stages: "concept",
+      ...noOwnerGate,
+    });
+    const [broken, refused] = batch.assets as { params: Record<string, Record<string, unknown>> }[];
+    assert.ok(broken && refused);
+    const draws = (broken.params.concept?.draws ?? []) as object[];
+    broken.params.concept = {
+      ...broken.params.concept,
+      model: "klein-4b",
+      draws: draws.map((draw) => ({ ...draw, prompt: marker })),
+    };
+    refused.params.concept = { ...refused.params.concept, width: 100 };
+    queue(world, batch);
+    const report = await run(world);
+    assert.match(report.failed.find((job) => job.asset === "hero")?.error ?? "", new RegExp(fault));
+    assert.equal(recordOf(world, "hero", "concept").provenance.model_revision, "stand-in@1/klein-4b");
+    assert.equal(recordOf(world, "sword", "concept").provenance.model_revision, null);
   });
-  const [broken, refused] = batch.assets as { params: Record<string, Record<string, unknown>> }[];
-  assert.ok(broken && refused);
-  const draws = (broken.params.concept?.draws ?? []) as object[];
-  broken.params.concept = {
-    ...broken.params.concept,
-    model: "klein-4b",
-    draws: draws.map((draw) => ({ ...draw, prompt: "[stand-in breaks]" })),
-  };
-  refused.params.concept = { ...refused.params.concept, width: 100 };
-  queue(world, batch);
-  const report = await run(world);
-  assert.match(report.failed.find((job) => job.asset === "hero")?.error ?? "", /StandInBroke/);
-  assert.equal(recordOf(world, "hero", "concept").provenance.model_revision, "stand-in@1/klein-4b");
-  assert.equal(recordOf(world, "sword", "concept").provenance.model_revision, null);
-});
 
 test("the memory the worker keeps on the card after drawing the views does not hold the views stage", async () => {
   const { world, worker } = await newWorld();

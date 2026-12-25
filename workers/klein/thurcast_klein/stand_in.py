@@ -13,6 +13,7 @@ FACES_UNTIL_SEED = re.compile(r"\[stand-in faces (left|right) until seed (\d+)\]
 OTHER_WAY = {"left": "right", "right": "left"}
 TAKES_MS = re.compile(r"\[stand-in takes (\d+) ms\]")
 BREAKS = "[stand-in breaks]"
+OUT_OF_MEMORY = "[stand-in out of memory]"
 CANNOT_RELEASE = "[stand-in cannot release]"
 
 
@@ -82,6 +83,8 @@ class StandIn:
             raise RuntimeError("the stand-in model was asked to draw a prompt it did not encode")
         if BREAKS in drawing.prompt:
             raise StandInBroke("the prompt asked the stand-in model to break")
+        if OUT_OF_MEMORY in drawing.prompt:
+            raise RuntimeError("the prompt asked the stand-in model to run out of memory")
         takes = TAKES_MS.search(drawing.prompt)
         if takes:
             time.sleep(int(takes.group(1)) / 1000)

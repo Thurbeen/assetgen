@@ -264,7 +264,7 @@
                         }
                       },
                       "additionalProperties": false,
-                      "description": "the model the worker reported; name and licence come from core/src/models.ts"
+                      "description": "the model the worker reported; name and licence come from core/src/models.ts, or name is the bare name of a worker that gave no revision"
                     },
                     "cost": {
                       "type": "object",

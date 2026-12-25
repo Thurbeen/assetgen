@@ -66,7 +66,7 @@ A stage of a version 2 manifest can hold `run`, which the runner writes by itsel
 | `batch`, `started_by`, `attempts` | the batch that ran the job, the person or the agent who started that run, and how often the job was started |
 | `started_at`, `ended_at`, `seconds` | the last attempt, by the runner's clock; jobs sent together to one worker each count from the moment they were sent |
 | `where` | `place` (`this-computer` or `rented`), the resolved `placement`, the `gpu` or `cpu: true`, and for a rented machine its `provider`, `account` and `machine`, the name of its record in `_pipeline/rentals/instances` |
-| `model` | the `repository` and `revision` the worker reported, with the `name` and `licence` that `core/src/models.ts` holds for that revision |
+| `model` | the `repository` and `revision` the worker reported, with the `name` and `licence` that `core/src/models.ts` holds for that revision; or only the bare `name` of a worker that gave no revision |
 | `cost` | `usd` and its `basis`: 0 on this computer, and on a rented machine `price_per_hour` for the seconds of the step. The machine's start-up and idle time stay with the batch in `_pipeline/rentals/batches` |
 | `origin` | only for a model added with `asset add-model`: `made: "outside"`, with the `--made-with` and `--licence` the person gave |
 
