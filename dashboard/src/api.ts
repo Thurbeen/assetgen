@@ -146,14 +146,12 @@ function queueOf(config: Config): { waiting: number; pictures: string[] } {
   }
 }
 
+export const startOf = (config: Config) => ({ ...projectOf(config), ...projectStates(config), ...queueOf(config) });
+
 export function start(dashboard: Dashboard) {
   return {
     title: dashboard.title,
-    projects: dashboard.projects.map((config) => ({
-      ...projectOf(config),
-      ...projectStates(config),
-      ...queueOf(config),
-    })),
+    projects: dashboard.projects.map(startOf),
   };
 }
 

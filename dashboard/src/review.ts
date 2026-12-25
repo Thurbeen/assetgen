@@ -182,6 +182,8 @@ export function currentViews(
 
 const newestPictures = new Map<string, { mtime: number; picture: string | undefined }>();
 
+export const forgetNewestPictures = () => newestPictures.clear();
+
 export function newestPicture(config: Config, asset: string): string | undefined {
   const manifest = join(config.store, asset, "manifest.json");
   const mtime = existsSync(manifest) ? statSync(manifest).mtimeMs : -1;
