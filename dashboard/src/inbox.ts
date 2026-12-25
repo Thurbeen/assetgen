@@ -4,14 +4,17 @@ import { pipelineOf } from "../../core/src/pipeline.ts";
 import { type ResultType, typeOfStage } from "../../core/src/result-type.ts";
 import { loadManifest, readReviews } from "../../core/src/runner/plan.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
+import { mediaOf } from "../../core/src/steps.ts";
 import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
 import { type DrawnFrom, drawnFrom, picturesIn } from "./drawn-from.ts";
+import { type ModelPreview, previewsInStore } from "./model-previews.ts";
 import { type PictureFile, widestOf } from "./picture-size.ts";
 import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
 
+export type Modelled = { model?: string; preview?: ModelPreview };
 export type InboxItem = {
   asset: string;
   kind: string;
@@ -22,7 +25,8 @@ export type InboxItem = {
   gate: string;
   width: number | null;
   height: number | null;
-} & DrawnFrom;
+} & Modelled &
+  DrawnFrom;
 export type DecidedImage = {
   asset: string;
   type: ResultType;
@@ -34,7 +38,7 @@ export type DecidedImage = {
   at: string;
   note: string;
   waitsForARun?: true;
-};
+} & Modelled;
 export type FailedImage = {
   asset: string;
   type: ResultType;
@@ -43,7 +47,7 @@ export type FailedImage = {
   stage: string;
   reason: string;
   check?: true;
-};
+} & Modelled;
 export type InboxGroup = {
   stage: string;
   label: string;
@@ -95,7 +99,7 @@ const failedCheck = (step: ReportStep) => step.kind === "gate" && step.checks.so
 const failedRows = (rows: Placed[]) =>
   rows.filter((row) => isFailed(rows, row) && (row.step.kind === "stage" || failedCheck(row.step)));
 
-const imageOfReview = (config: Config, review: Review, type: ResultType): DecidedImage => ({
+const imageOfReview = (config: Config, review: Review, type: ResultType, modelled: ModelledFrom): DecidedImage => ({
   asset: review.asset,
   type,
   round: review.round,
@@ -109,9 +113,10 @@ const imageOfReview = (config: Config, review: Review, type: ResultType): Decide
   by: review.by,
   at: review.at,
   note: review.comment,
+  ...modelled(Object.keys(review.outputs).map((path) => ({ path: `${review.asset}/${path}` }))),
 });
 
-const imageOfGate = (config: Config, { asset, run, step }: Placed): DecidedImage[] =>
+const imageOfGate = (config: Config, { asset, run, step }: Placed, modelled: ModelledFrom): DecidedImage[] =>
   step.decisions.slice(-1).map(({ decision, by, at, comment }) => ({
     asset,
     type: typeOfStage(run.steps, step.stage),
@@ -125,9 +130,10 @@ const imageOfGate = (config: Config, { asset, run, step }: Placed): DecidedImage
     by,
     at,
     note: comment,
+    ...modelled(outputsOf(run.steps, step.stage)),
   }));
 
-function decidedImages(config: Config, report: Report, failed: Placed[]): DecidedImage[] {
+function decidedImages(config: Config, report: Report, failed: Placed[], modelled: ModelledFrom): DecidedImage[] {
   const rows = rowsOf(report);
   const waiting = waitingStages(report);
   const failedStages = new Set(failed.map(({ asset, step }) => imageKey(asset, step.stage)));
@@ -147,8 +153,8 @@ function decidedImages(config: Config, report: Report, failed: Placed[]): Decide
   );
   const typeOf = ({ asset, stage }: Review) => (in3d.has(imageKey(asset, stage)) ? "3d" : "2d");
   return [
-    ...[...reviews.values()].map((review) => imageOfReview(config, review, typeOf(review))),
-    ...decidedElsewhere.flatMap((row) => imageOfGate(config, row)),
+    ...[...reviews.values()].map((review) => imageOfReview(config, review, typeOf(review), modelled)),
+    ...decidedElsewhere.flatMap((row) => imageOfGate(config, row, modelled)),
   ].flatMap((image) => {
     const key = imageKey(image.asset, image.stage);
     const isRedo = image.decision === "redo";
@@ -209,7 +215,20 @@ function drawnFromInRuns({ store }: Config) {
     });
 }
 
-const failedImage = ({ asset, run, step }: Placed): FailedImage => ({
+type ModelledFrom = (outputs: { path: string }[]) => Modelled;
+
+function modelledFrom(config: Config): ModelledFrom {
+  const previewOf = previewsInStore(config, readQueue(config.store));
+  return (outputs) => {
+    const model = outputs.findLast(({ path }) => mediaOf(path) === "model")?.path;
+    return model ? { model, preview: previewOf(model) } : {};
+  };
+}
+
+const outputsOf = (run: ReportStep[], stage: string) =>
+  run.filter((step) => step.kind === "stage" && step.stage === stage).flatMap(({ outputs }) => outputs);
+
+const failedImage = ({ asset, run, step }: Placed, modelled: ModelledFrom): FailedImage => ({
   asset,
   type: typeOfStage(run.steps, step.stage),
   batch: run.batch,
@@ -217,6 +236,7 @@ const failedImage = ({ asset, run, step }: Placed): FailedImage => ({
   stage: step.stage,
   reason: step.error || step.detail,
   ...(step.kind === "gate" ? { check: true } : {}),
+  ...modelled(outputsOf(run.steps, step.stage)),
 });
 
 type Inbox = { total: number; groups: InboxGroup[]; labels: Record<string, string> };
@@ -246,6 +266,7 @@ function readInbox(config: Config): Inbox {
   };
   const report = steps(config);
   const decisions = new Set<string>();
+  const modelled = modelledFrom(config);
   const drawnFromOf = report.runner ? drawnFromInRuns(config) : () => ({});
   for (const asset of report.assets)
     for (const run of asset.runs) {
@@ -264,6 +285,7 @@ function readInbox(config: Config): Inbox {
         stage: gate.stage,
         gate: gate.gate ?? "owner",
         ...widestOf(config, imagesOf(run.steps, gate.stage)),
+        ...modelled(outputsOf(run.steps, gate.stage)),
         ...drawnFromOf(asset.id, run, gate),
       });
     }
@@ -295,9 +317,9 @@ function readInbox(config: Config): Inbox {
   const isForAPerson = (stage: string) => gateAt(stage) >= 0 || gateLabels.has(stage) || !reported.has(stage);
   for (const row of failed) {
     const { stage } = row.step;
-    if (isForAPerson(stage)) groupOf(stage, gateLabels.get(stage) ?? stage).failed.push(failedImage(row));
+    if (isForAPerson(stage)) groupOf(stage, gateLabels.get(stage) ?? stage).failed.push(failedImage(row, modelled));
   }
-  const decided = decidedImages(config, report, failed).filter(({ stage }) => isForAPerson(stage));
+  const decided = decidedImages(config, report, failed, modelled).filter(({ stage }) => isForAPerson(stage));
   for (const image of decided) groupOf(image.stage, gateLabels.get(image.stage) ?? image.stage).decided.push(image);
   const listed = new Set([...decisions, ...decided.map(({ asset, type }) => `${asset}|${type}`)]);
   for (const item of [...review.approved, ...review.commented, ...review.rigPose]) {

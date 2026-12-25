@@ -5953,6 +5953,33 @@ body:has(.rv-bar) .toasts {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.preview-says {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 15px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+.idea-assets .asset-tile:has(> .preview-says) .pic {
+  height: 80px;
+}
+.idea-assets .preview-says {
+  flex: none;
+  font-size: 11px;
+  line-height: 13px;
+  -webkit-line-clamp: 2;
+}
+.film-says {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  left: 0;
+  font: 600 10px var(--sans);
+  text-align: center;
+}
 .gallery-tile .asset-chips {
   display: flex;
   flex-wrap: wrap;

@@ -94,12 +94,33 @@ Whether a result is 2D or 3D is read from its files (`core/src/result-type.ts`),
 
 | Where | What `type=2d` or `type=3d` in the address does |
 | --- | --- |
-| Assets | Picks the tab. Without it, 2D is shown, or 3D when the opened asset has only a model. A 3D card shows the render its stage made, never the drawing. |
+| Assets | Picks the tab. Without it, 2D is shown, or 3D when the opened asset has only a model. A 3D card shows the [preview of its model](#preview-of-a-3d-model). |
 | Review | Keeps only those results. Without it everything that waits is shown, so no decision is hidden. The switch appears when both types wait. |
 
 `kind=` narrows both tabs. `thurcast asset list --type 3d --kind KIND` gives the same list with absolute paths and the names of each model's animations, and `thurcast status` counts both sides.
 
 `thurcast asset add-model ASSET MODEL.glb --still RENDER.png` adds a model made elsewhere. It copies the files into the asset's `references/` folder and queues a batch of one `game` stage that runs in-process, which gives the result a round, a place on the board and a review. The `.glb` must hold its textures and buffers. A model packed with Draco, Meshopt or KTX2 is refused, because the viewer has no decoder for it.
+
+### Preview of a 3D model
+
+```text
+render recorded with the model ──► shown
+        │ none
+still in the cache of this computer ──► shown
+        │ none
+picture the model was made from, "The picture, not the model yet" ──► the model joins the line
+        │ none
+placeholder that says why
+```
+
+`dashboard/src/model-previews.ts` decides it, for the cards of Assets, Review and Ideas and for `small` in `GET /api/asset-versions`. Each answer carries the address and the words, so a card asks only for its image, as it scrolls into view.
+
+- The line draws one model at a time with the [Blender worker](blender-worker.md#render), at the lowest priority and on the CPU, so it never takes the GPU from a stage. A request never waits for it: it gets the picture, and open pages receive a `still` event on `/events` once the still is made.
+- A still is made once for each model file, by its sha256. `mesh.glb` is drawn for its textures. Over 256 MB, the untextured `coarse.glb` beside it is drawn instead.
+- A card that keeps the picture says why: the model file is not on this computer, it is too large, Blender is missing, or Blender's own error. A model Blender could not draw is not tried again until its file changes.
+- `thurcast asset stills [ASSET...]` makes them ahead, and `--again` retries those that failed.
+
+The files are in `~/.cache/thurcast/model-stills` (under `$XDG_CACHE_HOME` when it is set), outside the store. See [derived files](store-contract.md#derived-files).
 
 ### An opened asset
 

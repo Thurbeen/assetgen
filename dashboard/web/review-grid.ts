@@ -48,8 +48,9 @@ function makeTile({ key, asset }: Tile, picture: TilePicture | undefined): HTMLE
   return el;
 }
 
-const canGainPicture = (el: HTMLElement, picture: () => TilePicture | undefined) =>
-  !el.querySelector("img") && picture() !== undefined;
+function hasAnotherPicture(el: HTMLElement, picture: TilePicture | undefined): boolean {
+  return picture !== undefined && el.querySelector("img")?.getAttribute("src") !== picture.large;
+}
 
 function syncTiles(wanted: Tile[], selected: Set<string>, pictureOf: (key: string) => TilePicture | undefined) {
   const keys = new Set(wanted.map(({ key }) => key));
@@ -61,7 +62,7 @@ function syncTiles(wanted: Tile[], selected: Set<string>, pictureOf: (key: strin
   let at = grid.firstElementChild;
   for (const tile of wanted) {
     let el = tiles.get(tile.key);
-    if (!el || canGainPicture(el, () => pictureOf(tile.key))) {
+    if (!el || hasAnotherPicture(el, pictureOf(tile.key))) {
       const made = makeTile(tile, pictureOf(tile.key));
       if (el === at) at = at?.nextElementSibling ?? null;
       el?.remove();

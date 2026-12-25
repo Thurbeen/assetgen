@@ -1,5 +1,6 @@
 import type { ResultType } from "./asset-types.ts";
 import { esc } from "./labels.ts";
+import { type Modelled, previewSays } from "./model-preview.ts";
 
 export type DecidedImage = {
   asset: string;
@@ -12,7 +13,7 @@ export type DecidedImage = {
   at: string;
   note: string;
   waitsForARun?: true;
-};
+} & Modelled;
 export type FailedImage = {
   asset: string;
   type: ResultType;
@@ -21,7 +22,7 @@ export type FailedImage = {
   stage: string;
   reason: string;
   check?: true;
-};
+} & Modelled;
 export type ReviewCounts = { decided: number; waiting: number; failed: number };
 
 export const REVIEW_LISTS = ["waiting", "decided", "failed"] as const;
@@ -75,7 +76,7 @@ export const decidedRow = (
   row(
     image.asset,
     shown.picture,
-    `<p class="rv-row-said"><b>${DECISIONS[image.decision]}</b>${image.by === null ? "" : ` by ${esc(image.by)}`} · ${esc(shown.when)}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>${image.note ? `<p>${esc(image.note)}</p>` : ""}${image.waitsForARun ? `<p class="note">This redo waits for a run.</p>` : ""}`,
+    `<p class="rv-row-said"><b>${DECISIONS[image.decision]}</b>${image.by === null ? "" : ` by ${esc(image.by)}`} · ${esc(shown.when)}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>${image.note ? `<p>${esc(image.note)}</p>` : ""}${image.waitsForARun ? `<p class="note">This redo waits for a run.</p>` : ""}${previewSays(image.preview)}`,
     shown.actions,
     shown.note,
   );
@@ -84,7 +85,7 @@ export const failedRow = (image: FailedImage, shown: { picture: string; batch: s
   row(
     image.asset,
     shown.picture,
-    `<p class="rv-row-said"><b>${esc(image.stage)}</b> failed in batch ${esc(image.batch)} · round ${esc(image.round)}</p><p class="rv-row-reason">${esc(image.reason)}</p>${shown.batch}`,
+    `<p class="rv-row-said"><b>${esc(image.stage)}</b> failed in batch ${esc(image.batch)} · round ${esc(image.round)}</p><p class="rv-row-reason">${esc(image.reason)}</p>${shown.batch}${previewSays(image.preview)}`,
     shown.next,
   );
 

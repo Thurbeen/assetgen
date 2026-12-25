@@ -105,14 +105,14 @@ export const copyForTheChat = () =>
   `<button type="button" class="btn idea-chat" data-action="idea-copy">${icon("copy")} Copy for the chat</button>`;
 
 function assetRow(tile: Tile, linked: boolean): string {
-  const { name, href, picture, state, type, by } = tile;
+  const { name, href, picture, says, state, type, by } = tile;
   const wanted = isWanted(tile);
   const origin = by && by !== PERSON ? `by ${esc(by)}` : linked || wanted ? "" : "drawn from this idea";
   const control = linked
     ? `<button type="button" class="btn ghost idea-unlink" data-action="idea-unlink" data-value="${esc(name)}" aria-label="Not from this idea: ${esc(name)}">Not from this idea</button>`
     : "";
   return `<li class="${wanted ? "is-wanted" : ""}" data-asset="${esc(name)}"><a class="pic" data-nav href="${esc(href)}" aria-label="Open ${esc(name)}${wanted ? " on the asset list" : ""}">${picture}</a>
-    <div><span class="asset-name">${esc(name)}</span><span class="idea-asset-facts">${state}${type ? `<span>${TYPE_LABEL[type]}</span>` : ""}</span>${origin ? `<span class="${by ? "idea-by" : "muted"}">${origin}</span>` : ""}${control}</div>
+    <div><span class="asset-name">${esc(name)}</span>${says}<span class="idea-asset-facts">${state}${type ? `<span>${TYPE_LABEL[type]}</span>` : ""}</span>${origin ? `<span class="${by ? "idea-by" : "muted"}">${origin}</span>` : ""}${control}</div>
     <button type="button" class="btn ghost" data-action="idea-copy" data-value="${esc(name)}" aria-label="Copy ${esc(name)} for the chat" title="Copy for the chat">${icon("copy")}</button></li>`;
 }
 

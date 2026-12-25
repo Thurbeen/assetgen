@@ -37,6 +37,9 @@ import { takeRunStarter } from "../../core/src/run-starter.ts";
 import { startRun } from "./runs.ts";
 import { bulkReviewsWritten } from "./bulk-review.ts";
 import { smallPicture, storedPicture, pictureTag, versionOf } from "./small-pictures.ts";
+import { drawingOf, previewsInStore, recordedModel } from "./model-previews.ts";
+import { putInLine } from "./still-line.ts";
+import { readQueue } from "../../core/src/runner/queue.ts";
 import { askReport, askText, startOfEveryProject, storeWritten, type Told } from "./reports.ts";
 import type { ReportName } from "./report-answers.ts";
 import { storeFile } from "./steps.ts";
@@ -152,13 +155,53 @@ async function sendThumbnail(
     return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
   const path = storedPicture(config.store, relativePath);
   if (!path) return send(res, 404, "text/plain", "not found");
+  await sendSmall(req, res, path, width);
+}
+
+async function sendSmall(req: IncomingMessage, res: ServerResponse, path: string, width: number) {
   const version = versionOf(path, width);
   const headers = { ETag: pictureTag(version), "Cache-Control": "no-cache" };
   if (req.headers["if-none-match"] === headers.ETag) return void res.writeHead(304, headers).end();
   send(res, 200, "image/png", await smallPicture(path, width, version), headers);
 }
 
+const TRANSPARENT_PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=",
+  "base64",
+);
+
+async function sendModelThumbnail(
+  config: Config,
+  req: IncomingMessage,
+  res: ServerResponse,
+  relativePath: string,
+  { width, from }: { width: number; from: string },
+) {
+  if (!THUMBNAIL_WIDTHS.includes(width))
+    return send(res, 400, "text/plain", `w must be one of ${THUMBNAIL_WIDTHS.join(", ")}`);
+  const recorded = recordedModel(config, relativePath);
+  if (!recorded) return send(res, 404, "text/plain", "not found");
+  const drawing = drawingOf(config, relativePath, recorded);
+  if ("made" in drawing) return await sendSmall(req, res, drawing.made, width);
+  if ("model" in drawing) putInLine(drawing.model, relativePath, () => tellOfStill(config, relativePath));
+  const source = storedPicture(config.store, from);
+  if (source) return await sendSmall(req, res, source, width);
+  const file = storeFile(config, from);
+  if (file?.type.startsWith("image/"))
+    return send(res, 200, file.type, readFileSync(file.path), { "Cache-Control": "no-cache" });
+  send(res, 200, "image/png", TRANSPARENT_PIXEL, { "Cache-Control": "no-store" });
+}
+
 const openStreams = new Set<ServerResponse>();
+const liveStreams = new Map<ServerResponse, string>();
+
+function tellOfStill(config: Config, model: string) {
+  const open = [...liveStreams].filter(([, project]) => project === config.id);
+  if (!open.length) return;
+  const preview = previewsInStore(config, readQueue(config.store))(model);
+  for (const [res] of open) res.write(`event: still\ndata: ${JSON.stringify({ model, preview })}\n\n`);
+}
+
 let stopping = false;
 
 function opensStream(res: ServerResponse) {
@@ -171,8 +214,10 @@ function opensStream(res: ServerResponse) {
   return true;
 }
 
-function events(snapshot: () => Promise<string>, req: IncomingMessage, res: ServerResponse) {
+function events(project: string, snapshot: () => Promise<string>, req: IncomingMessage, res: ServerResponse) {
   if (!opensStream(res)) return;
+  liveStreams.set(res, project);
+  res.on("close", () => liveStreams.delete(res));
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   let last = "";
   let isAsking = false;
@@ -623,7 +668,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
       if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
       if (path === "/api/home") return await report("home");
-      if (path === "/events") return events(() => askText("live", scope, device()), req, res);
+      if (path === "/events") return events(config.id, () => askText("live", scope, device()), req, res);
       if (path === "/api/asset")
         return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/asset-steps")
@@ -665,14 +710,13 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
           : send(res, 404, "text/plain", "not found");
       }
       if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
-      if (path.startsWith("/thumb/"))
-        return await sendThumbnail(
-          config,
-          req,
-          res,
-          decodeURIComponent(path.slice(7)),
-          Number(url.searchParams.get("w")),
-        );
+      if (path.startsWith("/thumb/")) {
+        const file = decodeURIComponent(path.slice(7));
+        const width = Number(url.searchParams.get("w"));
+        return file.endsWith(".glb")
+          ? await sendModelThumbnail(config, req, res, file, { width, from: url.searchParams.get("from") ?? "" })
+          : await sendThumbnail(config, req, res, file, width);
+      }
       if (sendStatic(res, path)) return;
       send(res, 404, "text/plain", "not found");
     } catch (error) {

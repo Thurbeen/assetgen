@@ -1,0 +1,131 @@
+import { extname } from "node:path";
+import { statSync } from "node:fs";
+import { fileIn, placeOf } from "../../core/src/bulk.ts";
+import { ContractError } from "../../core/src/contract.ts";
+import type { Manifest } from "../../core/src/documents.ts";
+import {
+  failureOf,
+  isStillMade,
+  lightEnough,
+  type ModelFile,
+  stillFile,
+  stillFolder,
+  whyNothingCanDraw,
+} from "../../core/src/model-still.ts";
+import { loadManifest } from "../../core/src/runner/plan.ts";
+import { Refusal } from "../../core/src/runner/queue.ts";
+import type { QueueEntry } from "../../core/src/runner/schema.ts";
+import { modelsIn, type PinnedInputs, type RecordedModel } from "../../core/src/version-line.ts";
+import type { Config } from "./config.ts";
+import { pictureTag, storedPicture, versionOf } from "./small-pictures.ts";
+
+export const PREVIEW_WIDTH = 160;
+
+export type SmallPreview = { address: string; tag: string };
+export type ModelPreview = {
+  shows: "model" | "picture" | "nothing";
+  address: string | null;
+  tag: string | null;
+  says: string | null;
+};
+
+type Drawing = { made: string } | { why: string } | { model: ModelFile };
+type PreviewOf = (path: string) => ModelPreview;
+
+const NOT_THE_MODEL = "The picture, not the model";
+const NO_PREVIEW = "No preview of the model";
+export const NOT_RECORDED = "its file is not in the record of the asset";
+const KEY_SHOWN = 12;
+
+const inAddress = (path: string) => path.split("/").map(encodeURIComponent).join("/");
+
+export function smallOf({ id, store }: Config, path: string): SmallPreview | undefined {
+  const base = `/p/${encodeURIComponent(id)}`;
+  const picture = storedPicture(store, path);
+  if (picture)
+    return {
+      address: `${base}/thumb/${inAddress(path)}?w=${PREVIEW_WIDTH}`,
+      tag: pictureTag(versionOf(picture, PREVIEW_WIDTH)),
+    };
+  if (extname(path) === ".png" || placeOf(store, path) === "missing") return undefined;
+  return { address: `${base}/file/${inAddress(path)}`, tag: pictureTag(versionOf(fileIn(store, path), PREVIEW_WIDTH)) };
+}
+
+export function drawingOf({ store }: Config, path: string, { sha256, lighter }: RecordedModel): Drawing {
+  if (isStillMade(sha256)) return { made: stillFile(sha256) };
+  const files = [path, ...(lighter && lighter !== path ? [lighter] : [])].map((each) => fileIn(store, each));
+  const drawable = lightEnough(files);
+  if ("why" in drawable) return drawable;
+  const model = { sha256, file: drawable.file };
+  const why = failureOf(model) ?? whyNothingCanDraw();
+  return why === undefined ? { model } : { why };
+}
+
+function previewOfModel(config: Config, path: string, recorded: RecordedModel | undefined): ModelPreview {
+  if (!recorded) return { shows: "nothing", address: null, tag: null, says: `${NO_PREVIEW}: ${NOT_RECORDED}` };
+  const still = recorded.still === null ? undefined : smallOf(config, recorded.still);
+  if (still) return { shows: "model", ...still, says: null };
+  const drawing = drawingOf(config, path, recorded);
+  const address = `/p/${encodeURIComponent(config.id)}/thumb/${inAddress(path)}?w=${PREVIEW_WIDTH}`;
+  if ("made" in drawing)
+    return {
+      shows: "model",
+      address: `${address}&still=${recorded.sha256.slice(0, KEY_SHOWN)}`,
+      tag: pictureTag(versionOf(drawing.made, PREVIEW_WIDTH)),
+      says: null,
+    };
+  const source = recorded.source === null ? undefined : smallOf(config, recorded.source);
+  const why = "why" in drawing ? drawing.why : undefined;
+  if (!source)
+    return {
+      shows: "nothing",
+      address: why === undefined ? address : null,
+      tag: null,
+      says: `${NO_PREVIEW}${why === undefined ? " yet, and no picture it was made from" : `: ${why}`}`,
+    };
+  return {
+    shows: "picture",
+    address: why === undefined ? `${address}&from=${encodeURIComponent(recorded.source ?? "")}` : source.address,
+    tag: source.tag,
+    says: `${NOT_THE_MODEL}${why === undefined ? " yet" : `: ${why}`}`,
+  };
+}
+
+export const pinsOfAsset = (entries: QueueEntry[], asset: string): PinnedInputs[] =>
+  entries.flatMap(({ batch }) => batch.assets.flatMap(({ id, inputs }) => (id === asset && inputs ? [inputs] : [])));
+
+export function previewsOf(config: Config, manifest: Manifest, entries: QueueEntry[]): PreviewOf {
+  const models = modelsIn(manifest, pinsOfAsset(entries, manifest.id));
+  return (path) => previewOfModel(config, path, models.get(path));
+}
+
+function manifestOf(store: string, asset: string): Manifest | undefined {
+  try {
+    return loadManifest(store, asset);
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) return undefined;
+    throw error;
+  }
+}
+
+export function previewsInStore(config: Config, entries: QueueEntry[]): PreviewOf {
+  const byAsset = new Map<string, PreviewOf>();
+  return (path) => {
+    const [asset = ""] = path.split("/");
+    let known = byAsset.get(asset);
+    if (!known) {
+      const manifest = manifestOf(config.store, asset);
+      known = manifest ? previewsOf(config, manifest, entries) : (model) => previewOfModel(config, model, undefined);
+      byAsset.set(asset, known);
+    }
+    return known(path);
+  };
+}
+
+export function recordedModel({ store }: Config, path: string): RecordedModel | undefined {
+  const manifest = manifestOf(store, path.split("/")[0] ?? "");
+  return manifest && modelsIn(manifest).get(path);
+}
+
+export const stillsMark = (): string =>
+  String(statSync(stillFolder(), { throwIfNoEntry: false, bigint: true })?.mtimeNs ?? "");

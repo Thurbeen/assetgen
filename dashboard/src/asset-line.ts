@@ -18,31 +18,30 @@ import { hasManifest } from "./asset-versions.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
-import { storedPicture, pictureTag, versionOf } from "./small-pictures.ts";
+import { type ModelPreview, previewsOf, type SmallPreview, smallOf } from "./model-previews.ts";
 
-const PREVIEW_WIDTH = 160;
-
-export type SmallPreview = { address: string; tag: string };
-export type PlacedTry = Try & { place: Place; small: SmallPreview | null };
+type ShownPreview = SmallPreview & Partial<Pick<ModelPreview, "shows">>;
+export type PlacedTry = Try & { place: Place; small: ShownPreview | null; says?: string };
 export type PlacedEntry = Omit<LineEntry, "results"> & {
   results: (Omit<VersionResult, "tries"> & { tries: PlacedTry[] })[];
 };
 export type AssetLine = Omit<VersionLine, "versions"> & { versions: PlacedEntry[] };
 
-function smallPreview({ id, store }: Config, preview: string | null): SmallPreview | null {
-  const picture = preview === null ? undefined : storedPicture(store, preview);
-  if (preview === null || !picture) return null;
-  const path = preview.split("/").map(encodeURIComponent).join("/");
+type Placing = { config: Config; previewOf: (path: string) => ModelPreview };
+
+function smallPreview({ config, previewOf }: Placing, kind: VersionResult["kind"], file: ResultFile) {
+  if (kind === "picture") return { small: (file.preview !== null && smallOf(config, file.preview)) || null };
+  const { shows, address, tag, says } = previewOf(file.path);
   return {
-    address: `/p/${encodeURIComponent(id)}/thumb/${path}?w=${PREVIEW_WIDTH}`,
-    tag: pictureTag(versionOf(picture, PREVIEW_WIDTH)),
+    small: address === null || tag === null ? null : { address, tag, shows },
+    ...(says === null ? {} : { says }),
   };
 }
 
-const placed = <File extends ResultFile>(config: Config, file: File) => ({
+const placed = (placing: Placing, kind: VersionResult["kind"], file: Try): PlacedTry => ({
   ...file,
-  place: placeOf(config.store, file.path),
-  small: smallPreview(config, file.preview),
+  place: placeOf(placing.config.store, file.path),
+  ...smallPreview(placing, kind, file),
 });
 
 function neverRan(asset: string, entries: QueueEntry[]): Manifest | undefined {
@@ -51,7 +50,7 @@ function neverRan(asset: string, entries: QueueEntry[]): Manifest | undefined {
   return batch && kind !== undefined ? { version: 2, project: batch.project, id: asset, kind, rounds: {} } : undefined;
 }
 
-function readLine(scope: Scope, asset: string): VersionLine {
+function readLine(scope: Scope, asset: string): { line: VersionLine; placing: Placing } {
   const store = storeOf(scope);
   const entries = readQueue(store).filter(({ batch }) => batch.assets.some(({ id }) => id === asset));
   const stored = hasManifest(store, asset) ? loadManifest(store, asset) : neverRan(asset, entries);
@@ -60,19 +59,21 @@ function readLine(scope: Scope, asset: string): VersionLine {
   const reviews = readReviews(store);
   const manifest = withItsOwnRecords(stored);
   const { decisions } = applyReviews(store, new Map([[asset, manifest]]), reviews, asRecorded);
-  return versionLine({ ...withQueuedWork(store, manifest, decisions, entries), id: asset }, reviews);
+  const line = versionLine({ ...withQueuedWork(store, manifest, decisions, entries), id: asset }, reviews);
+  return { line, placing: { config: scope.config, previewOf: previewsOf(scope.config, stored, entries) } };
 }
 
 export function assetLine(scope: Scope, asset: string): AssetLine {
   try {
-    const { versions, ...line } = readLine(scope, asset);
+    const { line: read, placing } = readLine(scope, asset);
+    const { versions, ...line } = read;
     return {
       ...line,
       versions: versions.map((entry) => ({
         ...entry,
         results: entry.results.map((result) => ({
           ...result,
-          tries: result.tries.map((each) => placed(scope.config, each)),
+          tries: result.tries.map((each) => placed(placing, result.kind, each)),
         })),
       })),
     };

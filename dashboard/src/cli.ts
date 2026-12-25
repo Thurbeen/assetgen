@@ -104,6 +104,7 @@ export const OPTIONS = {
   "new-seed": { type: "boolean" },
   request: { type: "string" },
   sheet: { type: "boolean" },
+  again: { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
@@ -137,6 +138,7 @@ const TAKEN_BY: Record<string, string[]> = {
   input: ["step run"],
   placement: ["step run"],
   sheet: ["asset compare"],
+  again: ["asset stills"],
 };
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];

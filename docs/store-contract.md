@@ -85,6 +85,16 @@ Two optional fields hold the names a person reads; a document without them stays
 
 An earlier version of thurcast refuses a manifest or a queue entry that holds one of them, since both schemas are closed.
 
+## Derived files
+
+Some pictures are made from the store and kept outside it, in `~/.cache/thurcast` (under `$XDG_CACHE_HOME` when it is set). No manifest, job key or review names them. Deleting these folders is safe: each file is made again when it is asked for.
+
+| Folder | Holds |
+| --- | --- |
+| `thumbnails/` | the small sizes of pictures |
+| `model-stills/` | `<sha256 of the model file>.png`, the [preview](dashboard.md#preview-of-a-3d-model) of a model that has no recorded render, or `<sha256>.json` with the reason it could not be drawn |
+| `model-still-jobs/` | the work folder of the still being drawn, removed when it ends |
+
 ## Layout
 
 A project is one store. The contract has no document that spans projects; the list of projects lives in the dashboard's private config (see [several projects](dashboard.md#several-projects)).
