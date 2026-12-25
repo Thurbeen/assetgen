@@ -201,19 +201,19 @@ test("a store that another program writes lists its decided and failed images to
 test("a picture in image review stays listed while the model of its asset waits", () => {
   const world = makeWorld();
   const drawn = stage("concept", { params: { files: ["concept.png"] } });
-  addBatch(world, batch(world, "icons-1", ["lamp"], [drawn]));
-  addBatch(world, batch(world, "models-1", ["lamp"], [stage("game", { gate: "owner", params: { files: ["m.glb"] } })]));
+  const game = stage("game", { gate: "owner", params: { files: ["m.glb"] } });
+  addBatch(world, batch(world, "models-1", ["lamp"], [drawn, game]));
   assert.equal(cli(world, "run").code, 0);
   const row = { id: "lamp", kind: "prop", status: "covered", round: "r1", present: ["front"] };
   writeFileSync(join(world.store, "_pipeline", "coverage.json"), JSON.stringify({ rows: [row] }));
   const reviewed = join(tempDir("reviewed"), "index-1.json");
   writeFileSync(reviewed, JSON.stringify([{ asset: "lamp", view: "front", round: "r1" }]));
-  const more = { progress: { coverage: "_pipeline/coverage.json" }, qa: { reviewed } };
+  const more = { id: "lamps", progress: { coverage: "_pipeline/coverage.json" }, qa: { reviewed } };
   const { waiting, total } = inboxOf(world.store, more);
   assert.deepEqual(waiting, ["lamp game", "lamp image review"]);
   assert.equal(total, 2);
   const file = join(tempDir("status-config"), "dashboard.json");
-  writeFileSync(file, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store, ...more }] }));
+  writeFileSync(file, JSON.stringify({ projects: [{ name: "Demo", store: world.store, ...more }] }));
   const told = status(loadDashboard(file, undefined).projects[0] as Parameters<typeof status>[0]);
   assert.equal(told.waiting.filter(({ asset }) => asset === "lamp").length, 2);
 });
