@@ -385,10 +385,9 @@ type Step = {
   checks: { name: string; passed: boolean; value: number | null; limit: number; message: string }[];
   findings: { id: string; source: string; severity: string; status: string; what: string }[];
   decisions: { decision: string; by: string; at: string; comment: string }[];
-  run?: { seconds?: number };
   error?: string;
   log?: string;
-  run?: { cost?: { price_per_hour?: number; basis?: string } };
+  run?: { seconds?: number; cost?: { price_per_hour?: number; basis?: string } };
   placement?: string;
   rental?: {
     name: string;
