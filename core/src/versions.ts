@@ -140,6 +140,31 @@ export function placementOf(placed: PlacedStep[], job: StepToPlace): Placement {
   return { version: newest + 1, from: madeFrom };
 }
 
+export type StepToRegenerate = { producers: PlacedStep[]; batch: string; from: number };
+
+export function regeneratedPlacement(placed: PlacedStep[], { producers, batch, from }: StepToRegenerate): Placement {
+  const mine = placed.filter(({ record }) => record.run?.batch === batch);
+  const madeFrom = producers.filter((step) => mine.includes(step)).map(({ version }) => version);
+  const [first] = mine;
+  if (first) return { version: madeFrom.length ? Math.max(...madeFrom) : first.version, from };
+  return { version: Math.max(0, ...placed.map(({ version }) => version)) + 1, from };
+}
+
+export function roundToRedraw(placed: PlacedStep[], version: number, stage: string): string | undefined {
+  const own = placed.filter((step) => step.version === version);
+  return (own.findLast((step) => step.stage === stage) ?? own[0])?.round;
+}
+
+export function lastOfEachStage(steps: VersionStep[]): Map<string, VersionStep> {
+  const last = new Map<string, VersionStep>();
+  for (const step of steps) {
+    const before = last.get(step.stage);
+    const isUnfinishedRepeat = before && Object.keys(step.record.outputs).length === 0;
+    if (!isUnfinishedRepeat) last.set(step.stage, step);
+  }
+  return last;
+}
+
 const isSameRunAs =
   ({ round, record }: Recorded) =>
   (other: PlacedStep) =>
@@ -159,13 +184,15 @@ export function placedSteps(manifest: Manifest | undefined): PlacedStep[] {
   const placed: PlacedStep[] = [];
   for (const step of inNeedsThenTimeOrder(steps)) {
     const redone = placed.find(({ round, stage }) => round === step.redoOf && stage === step.stage);
-    const { version, from } = placementOf(placed, {
+    const redrawn = redone ? undefined : placed.find(({ round }) => round === step.redoOf)?.version;
+    const { version, from: madeFrom } = placementOf(placed, {
       stage: step.stage,
       producers: placed.filter((other) => step.producers.includes(other)),
       ...(redone ? { redone } : {}),
       isSameRun: isSameRunAs(step),
     });
     const number = step.writtenVersion ?? version;
+    const from = redrawn ?? madeFrom;
     placed.push(
       Object.assign(step, { version: number, ...(from !== undefined && from < number ? { from } : {}) }) as PlacedStep,
     );

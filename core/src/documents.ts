@@ -8,6 +8,7 @@ import * as StoreV2 from "./schema/store-v2.ts";
 import { ProjectConfig } from "./project/schema.ts";
 import { Directions, Proposals, References } from "./schema/references.ts";
 import { PipelineVersions } from "./schema/pipeline.ts";
+import { RegenerateRequests } from "./schema/regenerate.ts";
 import { DenseParams } from "./workers/dense/schema.ts";
 import { KleinParams } from "./workers/klein/schema.ts";
 
@@ -56,6 +57,7 @@ export const SCHEMAS = {
   references: References,
   direction: Directions,
   proposals: Proposals,
+  "regenerate-requests": RegenerateRequests,
 } satisfies Record<string, TSchema>;
 
 const parser =

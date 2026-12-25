@@ -85,6 +85,13 @@ export const StorageRoot = Type.Enum(["store", "bulk"], {
     "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set",
 });
 
+export const INPUT_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$";
+
+const InputNames = Type.Record(Type.String({ pattern: INPUT_PATTERN }), Type.String(), {
+  additionalProperties: false,
+  minProperties: 1,
+});
+
 const BatchStage = Type.Object(
   {
     stage: Name,
@@ -92,9 +99,9 @@ const BatchStage = Type.Object(
     worker: Type.String(),
     needs: Type.Array(Name, { description: "the earlier stages whose outputs are this stage's inputs" }),
     takes: Type.Optional(
-      MapOf(Type.Array(Type.String(), { minItems: 1 }), {
+      MapOf(Type.Union([Type.Array(Type.String(), { minItems: 1 }), InputNames]), {
         description:
-          "the outputs taken from a stage named in needs, by that stage; every output of a stage it does not name",
+          "the outputs taken from a stage named in needs, by that stage: a list of outputs, or the output each input name stands for; every output of a stage it does not name",
       }),
     ),
     params: FreeForm,
@@ -117,8 +124,6 @@ const PinnedInput = Type.Object(
   },
   { ...closed, description: "a file of the asset's folder, pinned by the sha256 it had when it was chosen" },
 );
-
-export const INPUT_PATTERN = "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$";
 
 const PinnedInputs = Type.Record(Type.String({ pattern: INPUT_PATTERN }), PinnedInput, {
   additionalProperties: false,
@@ -191,6 +196,16 @@ export const Batch = Type.Object(
     stages: Type.Array(BatchStage, { minItems: 1 }),
     assets: Type.Array(BatchAsset, { minItems: 1 }),
     stop_after: Type.Optional(Name),
+    regenerates: Type.Optional(
+      Type.Object(
+        { comment: Type.String({ minLength: 1 }), from: MapOf(Type.Integer({ minimum: 1 })) },
+        {
+          ...closed,
+          description:
+            "the batch makes a new version of its assets: what was wrong, and by asset the version it starts from",
+        },
+      ),
+    ),
   },
   { ...closed, title: "Batch", description: "the stages to run for a list of assets, with the workers that run them" },
 );
@@ -279,7 +294,7 @@ const AdapterRound = Type.Object(
 const AdapterLoop = Type.Object(
   {
     every: Type.Integer({ minimum: 1, description: "new approvals that queue the next round" }),
-    template: Type.Omit(Batch, ["round", "assets"], {
+    template: Type.Omit(Batch, ["round", "assets", "regenerates"], {
       description:
         "the round's batch without round and assets; round N runs as batch adapters-<loop>-N; its stage that writes a .safetensors trains",
     }),

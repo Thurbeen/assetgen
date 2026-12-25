@@ -113,6 +113,31 @@ function couldHaveMade(batch: Batch, { asset, stage }: StageOnly, { tool, image,
   );
 }
 
+export function batchThatRan(
+  queue: QueueEntry[],
+  request: StageOnly,
+  { round, record }: { round: string; record: StageRecord },
+): Batch | undefined {
+  const { asset, stage } = request;
+  const batches = queue
+    .map(({ batch }) => batch)
+    .filter((batch) => {
+      const definition = batch.stages.find((candidate) => candidate.stage === stage);
+      const worker = own(batch.workers, definition?.worker ?? "");
+      return (
+        batch.assets.some(({ id }) => id === asset) &&
+        worker?.image === record.image &&
+        canonicalJson(worker.tool) === canonicalJson(record.tool)
+      );
+    });
+  const makers = () => batches.filter((batch) => couldHaveMade(batch, request, record));
+  return (
+    batches.find(({ name }) => name === record.run?.batch) ??
+    makers().findLast((batch) => startedRound(batch, round)) ??
+    makers().at(-1)
+  );
+}
+
 const startedRound = (batch: Batch, round: string) => round === batch.round || round.startsWith(`${batch.round}-`);
 
 function sourceBatch(queue: QueueEntry[], request: StageOnly, made?: { round: string; record: StageRecord }): Batch {

@@ -31,6 +31,7 @@ import {
   uploadEntry,
 } from "./references.ts";
 import { commandIn } from "./scope.ts";
+import { regeneratePlan, regenerateRequests } from "./regenerate.ts";
 import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
 import { paths, status } from "./status.ts";
@@ -219,6 +220,8 @@ export const ROUTES = {
     assetSteps(scope, String(asset ?? ""), versionNumber(version)),
   "GET /api/asset-compare": (scope: Scope, { asset, a, b }: Input) =>
     compareVersions(scope, String(asset ?? ""), { a: versionNumber(a), b: versionNumber(b) }),
+  "GET /api/regenerate/plan": regeneratePlan,
+  "GET /api/regenerate/requests": regenerateRequests,
   "GET /api/proposals": (scope: Scope) => proposals(scope),
   "GET /api/asset/origin": ({ config }: Scope, input: Input) => origin({ config }, String(input.id ?? "")),
   "GET /api/settings": ({ dashboard, config, env }: Scope) => settingsState(dashboard, config, env),

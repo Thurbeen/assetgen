@@ -102,19 +102,29 @@ function stagesToStart(batch: Batch, plans: StagePlan[], labels: Labels): StageT
   });
 }
 
-function rentalsOf(store: string, name: string): { rentals: PlannedRental[]; unpriced?: string } {
+function rentalsOf(
+  store: string,
+  name: string,
+  notQueuedYet: QueueEntry[],
+): { rentals: PlannedRental[]; unpriced?: string } {
   try {
-    return { rentals: dryRun(store, name).report.rentals };
+    return { rentals: dryRun(store, name, notQueuedYet).report.rentals };
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof ContractError)) throw error;
     return { rentals: [], unpriced: error.message };
   }
 }
 
-function planOf(store: string, spending: Spending, entry: QueueEntry, labels: Labels): BatchPlan {
+function planOf(
+  store: string,
+  spending: Spending,
+  entry: QueueEntry,
+  labels: Labels,
+  notQueuedYet: QueueEntry[],
+): BatchPlan {
   const { batch } = entry;
   const refusals = entryProblems(store, batch);
-  const { rentals: wholeRentals, unpriced } = rentalsOf(store, batch.name);
+  const { rentals: wholeRentals, unpriced } = rentalsOf(store, batch.name, notQueuedYet);
   if (refusals.length)
     return {
       stages: [],
@@ -148,8 +158,8 @@ function planOf(store: string, spending: Spending, entry: QueueEntry, labels: La
   };
 }
 
-function entriesOf(scope: Scope, store: string, only: string | undefined): QueueEntry[] {
-  const entries = queueAsRun(store);
+function entriesOf(scope: Scope, store: string, only: string | undefined, notQueuedYet: QueueEntry[]): QueueEntry[] {
+  const entries = queueAsRun(store, undefined, notQueuedYet);
   if (only === undefined) return entries.filter(({ state }) => state !== "stopped");
   const named = entries.filter(({ batch }) => batch.name === only);
   if (named.length === 0)
@@ -166,12 +176,12 @@ const RUNNER_WORKS = "another runner is working on this store: wait for it to en
 
 const sumOf = (rentals: PlannedRental[]) => rentals.reduce((sum, rental) => sum + rental.projected_cost, 0);
 
-export function dryRunOf(scope: Scope, only?: string): DryRunReport {
+export function dryRunOf(scope: Scope, only?: string, notQueuedYet: QueueEntry[] = []): DryRunReport {
   const store = storeOf(scope);
   assertRunnerStore(store);
-  const entries = entriesOf(scope, store, only);
+  const entries = entriesOf(scope, store, only, notQueuedYet);
   const spending = spendingOf(store);
-  const plans = entries.map((entry) => planOf(store, spending, entry, scope.config.steps.labels));
+  const plans = entries.map((entry) => planOf(store, spending, entry, scope.config.steps.labels, notQueuedYet));
   const stopped = entries.filter(({ state }) => state === "stopped").map((entry) => stoppedText(scope, entry));
   const stages = stopped.length ? [] : plans.flatMap((plan) => plan.stages);
   const rentals = plans.flatMap((plan) => plan.rentals);
@@ -238,9 +248,8 @@ const rentalRow = (rental: PlannedRental, titleOf: TitleOf) => {
   );
 };
 
-export function dryRunLines(plan: DryRunReport, titleOf: TitleOf): string[] {
+export function costLines(plan: DryRunReport, titleOf: TitleOf): string[] {
   return [
-    ...plan.stages.map(({ label, assets, where }) => row("would start", `${label}: ${assets.join(", ")}, ${where}`)),
     ...plan.rentals.map((rental) => rentalRow(rental, titleOf)),
     row(
       "spend",
@@ -248,6 +257,13 @@ export function dryRunLines(plan: DryRunReport, titleOf: TitleOf): string[] {
     ),
     ...(plan.would_refuse ? [row("would refuse", plan.would_refuse)] : []),
     ...plan.problems.filter((problem) => problem !== plan.would_refuse).map((problem) => row("problem", problem)),
+  ];
+}
+
+export function dryRunLines(plan: DryRunReport, titleOf: TitleOf): string[] {
+  return [
+    ...plan.stages.map(({ label, assets, where }) => row("would start", `${label}: ${assets.join(", ")}, ${where}`)),
+    ...costLines(plan, titleOf),
     "dry run: nothing was rented, started or written",
   ];
 }

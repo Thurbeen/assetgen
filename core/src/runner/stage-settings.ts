@@ -71,9 +71,16 @@ export function batchAsRun(
   return { ...batch, stages: batch.stages.map((definition) => resolveStage(batch.name, definition, pipeline, warn)) };
 }
 
-export function queueAsRun(store: string, warn: (message: string) => void = () => {}): QueueEntry[] {
+export function queueAsRun(
+  store: string,
+  warn: (message: string) => void = () => {},
+  notQueuedYet: QueueEntry[] = [],
+): QueueEntry[] {
   const pipeline = savedPipeline(store);
-  return readQueue(store).map((entry) => ({ ...entry, batch: batchAsRun(entry.batch, pipeline, warn) }));
+  return [...readQueue(store), ...notQueuedYet].map((entry) => ({
+    ...entry,
+    batch: batchAsRun(entry.batch, pipeline, warn),
+  }));
 }
 
 export const executorOf = (definition: BatchStage): Executor => ({

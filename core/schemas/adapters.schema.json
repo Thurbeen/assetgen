@@ -312,13 +312,27 @@
                     "takes": {
                       "type": "object",
                       "additionalProperties": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        },
-                        "minItems": 1
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 1
+                          },
+                          {
+                            "type": "object",
+                            "patternProperties": {
+                              "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false,
+                            "minProperties": 1
+                          }
+                        ]
                       },
-                      "description": "the outputs taken from a stage named in needs, by that stage; every output of a stage it does not name"
+                      "description": "the outputs taken from a stage named in needs, by that stage: a list of outputs, or the output each input name stands for; every output of a stage it does not name"
                     },
                     "params": {
                       "type": "object",

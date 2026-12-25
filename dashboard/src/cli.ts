@@ -35,6 +35,7 @@ import { Refused } from "./review.ts";
 import { gateLines, gatesWaiting, locatedSteps, locatedTimeline, stepLines, timelineLines } from "./pictures.ts";
 import { commandIn, missingStore } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
+import { REGENERATE_COMMANDS } from "./regenerate-commands.ts";
 import { STEP_COMMANDS } from "./step-commands.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
 import { recordStated } from "./stated.ts";
@@ -99,6 +100,8 @@ export const OPTIONS = {
   from: { type: "string" },
   input: { type: "string", multiple: true },
   placement: { type: "string" },
+  "new-seed": { type: "boolean" },
+  request: { type: "string" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
@@ -107,7 +110,7 @@ export const OPTIONS = {
 
 const TAKEN_BY: Record<string, string[]> = {
   all: ["asset create-listed"],
-  "dry-run": ["batch run"],
+  "dry-run": ["batch run", "asset regenerate"],
   hold: ["batch add", "final queue"],
   list: ["final queue"],
   asset: ["final queue"],
@@ -122,10 +125,12 @@ const TAKEN_BY: Record<string, string[]> = {
   licence: ["asset add-model"],
   hours: ["rental grant"],
   revision: ["final queue"],
-  version: ["asset steps"],
+  version: ["asset steps", "asset regenerate"],
   "as-written": ["final queue"],
   tool: ["step run"],
-  from: ["step run"],
+  from: ["step run", "asset regenerate"],
+  "new-seed": ["asset regenerate"],
+  request: ["asset regenerate"],
   input: ["step run"],
   placement: ["step run"],
 };
@@ -851,7 +856,15 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
-Object.assign(COMMANDS, CORE_COMMANDS, ASSET_COMMANDS, STEP_COMMANDS, PERSON_COMMANDS, LINK_COMMANDS);
+Object.assign(
+  COMMANDS,
+  CORE_COMMANDS,
+  ASSET_COMMANDS,
+  STEP_COMMANDS,
+  REGENERATE_COMMANDS,
+  PERSON_COMMANDS,
+  LINK_COMMANDS,
+);
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
 

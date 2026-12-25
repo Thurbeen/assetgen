@@ -68,6 +68,9 @@ APP_ASSET_VERBS = (
     "steps",
     "compare",
     "add-model",
+    "regenerate",
+    "requests",
+    "request-dismiss",
     "create",
     "proposals",
     "propose",
@@ -94,6 +97,7 @@ APP_SWITCHES = (
     "--any-gpu",
     "--as-written",
     "--all",
+    "--new-seed",
 )
 APP_CRASHED = 3
 

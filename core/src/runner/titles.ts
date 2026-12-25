@@ -25,8 +25,17 @@ const and = (names: string[]) => [names.slice(0, -1).join(", "), ...names.slice(
 
 export function madeTitle(batch: Batch): string {
   const steps = [...new Set(stagesItIsFor(batch).map(({ stage, origin }) => stepLabel(stage, origin)))];
-  const names = batch.assets.map(({ id }) => id);
-  return `${steps.join(", ")} for ${names.length > MOST_NAMED ? `${names.length} assets` : and(names)}`;
+  return `${steps.join(", ")} for ${named(batch.assets.map(({ id }) => id))}`;
+}
+
+const LONGEST_TITLE = 120;
+
+const named = (assets: string[]) => (assets.length > MOST_NAMED ? `${assets.length} assets` : and(assets));
+
+export function regenerateTitle(assets: string[], comment: string): string {
+  const said = named(assets);
+  const title = `${said.charAt(0).toUpperCase()}${said.slice(1)}: ${comment.trim().replaceAll(/\s+/g, " ")}`;
+  return title.length > LONGEST_TITLE ? `${title.slice(0, LONGEST_TITLE - 1).trimEnd()}…` : title;
 }
 
 function* tellingApart(title: string, addedAt: string) {

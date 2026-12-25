@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { queueRerun, queueStageOnly } from "../../src/runner/local.ts";
 import type { Batch, QueueEntry } from "../../src/runner/schema.ts";
-import { batchTitles } from "../../src/runner/titles.ts";
+import { batchTitles, regenerateTitle } from "../../src/runner/titles.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, stage } from "./support.ts";
 
 const world = makeWorld();
@@ -100,4 +100,11 @@ test("a title changes no job key and names no file", () => {
   });
   assert.ok(plain);
   assert.equal(plain, titled);
+});
+
+test("a new version is titled by its assets and what was wrong, on one short line", () => {
+  assert.equal(regenerateTitle(["lantern", "anvil"], " too\n dark "), "Lantern and anvil: too dark");
+  assert.equal(regenerateTitle(many, "flat"), "28 assets: flat");
+  const long = regenerateTitle(["lantern"], "dark ".repeat(100));
+  assert.ok(long.length <= 120 && long.endsWith("…"), long);
 });
