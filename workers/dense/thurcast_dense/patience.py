@@ -4,6 +4,11 @@ FIRST_SECONDS = 600
 SHORTEST_SECONDS = 300
 LONGEST_SECONDS = 900
 TIMES_THE_MEDIAN = 3
+MOST_SECONDS_OF_A_JOB = 1100
+
+
+def within_the_job(limit: float, elapsed: float) -> float:
+    return min(limit, max(MOST_SECONDS_OF_A_JOB - elapsed, 1))
 
 
 class Patience:

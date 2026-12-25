@@ -47,9 +47,9 @@ Each piece has a time limit for its drawing, counted from the moment ComfyUI has
 | a later one | three times the median of those made before it, from 300 s to 900 s |
 | one whose picture has `"longest_seconds": 750` in the list | that, from 60 to 900 |
 
-Past its limit the piece fails and says at which step it was, its ComfyUI is ended, and the next piece is made on the same machine. After two such pieces in a row the machine is deleted, and the rest waits for the next `run`.
+Past its limit the piece fails and says at which step it was, its ComfyUI is ended, and the next piece is made on the same machine. After two such pieces in a row the machine is deleted, and the rest waits for the next `run`. A `run` makes the pieces that failed before after all others, so they do not hold up the rest.
 
-A solid subject that fills the volume, such as a block of rock, can be more than 20 times slower per step than a figure and be given up without having hung. `longest_seconds` gives it more time. It is not part of what the piece is made from, so a change of it alone does not make a finished piece again. It needs a `--revision` that knows it; an older one refuses the job.
+A solid subject that fills the volume, such as a block of rock, can be more than 20 times slower per step than a figure and be given up without having hung. `longest_seconds` gives it more time, but some subjects will not fit in 900 s either: use a faster card with `--gpu`, or make them with the local pipeline. It is not part of what the piece is made from, so a change of it alone does not make a finished piece again. It needs a `--revision` that knows it; an older one refuses the job. A runner older than this limit cannot read the result of a piece that was given up, so update it before you use a newer `--revision`.
 
 The 1200 s one job may take on the machine, below, stay as the last guard.
 

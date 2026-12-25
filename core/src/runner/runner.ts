@@ -681,6 +681,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           overdueInARow.set(group.batch.name, overdue);
           if (overdue >= MOST_OVERDUE_IN_A_ROW) {
             await othersEnded;
+            rentals.observe(group, reply.gpu_samples ?? []);
             await rentals.giveUp(group, TWO_OVERDUE);
           }
           computed();
@@ -746,13 +747,26 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   const isSameGroup = (one: RentedGroup, other: RentedGroup) =>
     one.batch === other.batch && one.worker === other.worker;
 
-  const nextBeside = (group: RentedGroup, startable: StagePlan[], heldKeys: ReadonlySet<string>) => {
-    if (underway.size >= MOST_PIECES_ON_A_MACHINE || !rentals.hasRoomFor(group, underway.size + 1)) return undefined;
+  const failedBefore = (plan: StagePlan) =>
+    plan.kind === "runnable" && plan.previous?.state === "failed" && plan.previous.job_key === plan.key;
+
+  const nextForTheMachine = (group: RentedGroup, startable: StagePlan[], heldKeys: ReadonlySet<string>) => {
     const ofTheMachine = startable.filter((plan) => {
       const own = rentedGroupOf(plan.batch, plan.stage);
       return own !== undefined && isSameGroup(own, group);
     });
-    return nextJob(ofTheMachine, new Set([...heldKeys, ...underway.keys()]));
+    const taken = new Set([...heldKeys, ...underway.keys()]);
+    return (
+      nextJob(
+        ofTheMachine.filter((plan) => !failedBefore(plan)),
+        taken,
+      ) ?? nextJob(ofTheMachine, taken)
+    );
+  };
+
+  const nextBeside = (group: RentedGroup, startable: StagePlan[], heldKeys: ReadonlySet<string>) => {
+    if (underway.size >= MOST_PIECES_ON_A_MACHINE || !rentals.hasRoomFor(group, underway.size + 1)) return undefined;
+    return nextForTheMachine(group, startable, heldKeys);
   };
 
   const isFileSystemError = (error: unknown): error is NodeJS.ErrnoException =>
@@ -920,9 +934,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       await rentals.settle(plans, heldKeys, working?.group);
       const deferred = deferredStages(plans);
       const startable = plans.filter((plan) => !deferred.has(stageOf(plan)));
-      const job = working
+      const planned = working
         ? nextBeside(working.group, startable, heldKeys)
         : (nextJob(startable.filter(onALiveInstance), heldKeys) ?? nextJob(startable, heldKeys));
+      const rentedBy = planned && rentedGroupOf(planned.batch, planned.stage);
+      const job = rentedBy && !working ? nextForTheMachine(rentedBy, startable, heldKeys) : planned;
       if (!job && working) {
         await Promise.race([...underway.values()].map(({ ended }) => ended));
         continue;

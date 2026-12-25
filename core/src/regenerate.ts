@@ -375,7 +375,7 @@ function partOf(manifest: Manifest, asset: string, steps: Step[]): Part {
     return stageOf(asset, step, added, gateOf(asset, step, running));
   });
   const pins = running.map((step) => [step.id, pinsOf(step)] as const).filter(([, each]) => Object.keys(each).length);
-  const brief = running[0]?.source?.assets.find(({ id }) => id === asset)?.brief;
+  const { brief, longest_seconds: longest } = running[0]?.source?.assets.find(({ id }) => id === asset) ?? {};
   return {
     project: manifest.project,
     workers,
@@ -387,6 +387,7 @@ function partOf(manifest: Manifest, asset: string, steps: Step[]): Part {
       ...(pins.length ? { inputs: Object.fromEntries(pins) } : {}),
       ...(kept.length ? { approved: kept } : {}),
       ...(brief ? { brief } : {}),
+      ...(longest === undefined ? {} : { longest_seconds: longest }),
     },
   };
 }

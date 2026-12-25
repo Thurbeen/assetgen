@@ -78,7 +78,14 @@ type FakeJob = {
   stage: string;
   output_dir: string;
   inputs: Record<string, { path: string; sha256: string }>;
-  params: { sleep_ms?: number; samples?: unknown[]; fail?: string; device?: object; draws?: { output: string }[] };
+  params: {
+    sleep_ms?: number;
+    samples?: unknown[];
+    fail?: string;
+    overdue?: boolean;
+    device?: object;
+    draws?: { output: string }[];
+  };
 };
 
 type Pod = FakePodView & {
@@ -239,7 +246,14 @@ function finishJob(pod: Pod, job: FakeJob): object {
   };
   if (behaviour.tell_secrets)
     return { ...common, status: "failed", outputs: {}, error: `the machine said ${pod.environment?.["HF_TOKEN"]}` };
-  if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
+  if (job.params.fail)
+    return {
+      ...common,
+      status: "failed",
+      outputs: {},
+      error: job.params.fail,
+      ...(job.params.overdue ? { overdue: true } : {}),
+    };
   const missing = Object.entries(job.inputs ?? {}).find(
     ([name, input]) => sha256(pod.inputs.get(`${job.job_key}/${name}`) ?? Buffer.alloc(0)) !== input.sha256,
   );

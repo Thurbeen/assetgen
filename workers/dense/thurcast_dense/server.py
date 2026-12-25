@@ -17,7 +17,7 @@ from .contract.job import Job
 from .contract.job_result import GpuSample, JobResult
 from .job import Machine, folders_of, run_job
 from .models import ModelStore
-from .patience import Patience
+from .patience import Patience, within_the_job
 from .room import MOST_AT_ONCE, UNREADABLE, Memory, Room, last_seconds, ram_of_the_container
 
 COMFYUI = "comfyui"
@@ -50,18 +50,21 @@ class DenseWorker(Worker):
 
     def draw(self, jobs: list[Job]) -> None:
         for job in jobs:
+            began = time.monotonic()
             try:
-                result = self._made(job, alone=False)
+                result = self._made(job, alone=False, began=began)
             except OutOfMemory:
-                result = self._made(job, alone=True)
+                result = self._made(job, alone=True, began=began)
             self.keep(job, result)
 
-    def _made(self, job: Job, alone: bool) -> JobResult:
+    def _made(self, job: Job, alone: bool, began: float) -> JobResult:
         key = job["job_key"]
         folder = self._jobs_dir / key
         kind = f"{job['params'].get('model')} at {job['params'].get('resolution')}"
         with self._room.held(key, kind, alone) as stay:
-            limit_seconds = job.get("longest_seconds", self._patience.limit_of(kind))
+            limit_seconds = within_the_job(
+                job.get("longest_seconds", self._patience.limit_of(kind)), time.monotonic() - began if alone else 0
+            )
             self._began[key] = time.monotonic()
             sampler = Sampler(self._note_memory, self._sample_seconds)
             activity = Activity(key, folders_of(folder).log)

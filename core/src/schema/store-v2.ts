@@ -274,7 +274,8 @@ export const Job = Type.Object(
     longest_seconds: Type.Optional(
       Type.Integer({
         minimum: 1,
-        description: "how long the worker may draw this job before it gives it up",
+        description:
+          "how long the worker may draw this job before it gives it up; only the dense worker has such a limit",
       }),
     ),
     output_dir: Type.Unsafe<string>({
