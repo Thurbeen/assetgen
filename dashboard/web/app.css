@@ -6510,7 +6510,7 @@ body:has(.rv-bar) .toasts {
 .segmented.asset-types a {
   gap: 8px;
   min-width: 84px;
-  min-height: 40px;
+  min-height: 44px;
   text-decoration: none;
   font-size: 15px;
 }
