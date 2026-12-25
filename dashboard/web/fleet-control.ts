@@ -722,7 +722,9 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     show();
   };
 
+  let snapshotOnItsWayToTheScreen = false;
   const drawAt = (size: Size, px: number) => {
+    if (snapshotOnItsWayToTheScreen) return;
     if (term.options.fontSize !== px) term.options.fontSize = px;
     if (term.cols !== size.cols || term.rows !== size.rows) term.resize(size.cols, size.rows);
   };
@@ -953,8 +955,13 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
         become("read-only", "Read-only: terminal_input is off in the dashboard's config, so only the app may type");
       if (focusNext) term.focus();
       focusNext = false;
-    } else if (event === "snapshot") writeSnapshot(term, data, sizeShown);
-    else if (event === "output") term.write(bytes(data));
+    } else if (event === "snapshot") {
+      snapshotOnItsWayToTheScreen = true;
+      writeSnapshot(term, data, (size) => {
+        snapshotOnItsWayToTheScreen = false;
+        sizeShown(size);
+      });
+    } else if (event === "output") term.write(bytes(data));
     else if (event === "resized") term.write("", () => sizeChanged(JSON.parse(data) as Size));
     else if (event === "elsewhere") {
       if (!(JSON.parse(data) as { elsewhere: boolean }).elsewhere) takeSizeBack();
