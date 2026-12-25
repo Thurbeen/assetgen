@@ -91,6 +91,30 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
     assert.equal(thurcast(at, "store", "verify").code, 0);
   });
 
+  test("an added model is recorded as made outside, with what the person said and nothing else about its making", () => {
+    type Shown = { runs: { batch: string; steps: { run?: { origin?: object; model?: object } }[] }[] };
+    const runOf = (asset: string, batch: string) =>
+      answer<Shown>(at, "run", "show", asset).runs.find((run) => run.batch === batch)?.steps[0]?.run;
+    const plain = answer<Added>(at, ...add("glass-teapot", "--kind", KIND));
+    assert.deepEqual(runOf("glass-teapot", plain.batch)?.origin, { made: "outside" });
+    assert.match(
+      lines(at, "run", "show", "glass-teapot"),
+      /made outside Thurcast, what made it not recorded \(licence not recorded\)/,
+    );
+
+    const said = ["--made-with", "a sculpting program", "--licence", "CC0-1.0"];
+    const told = answer<Added>(at, ...add("iron-anvil", "--kind", KIND, ...said));
+    const run = runOf("iron-anvil", told.batch);
+    assert.deepEqual(run?.origin, { made: "outside", with: "a sculpting program", licence: "CC0-1.0" });
+    assert.equal(run?.model, undefined);
+    assert.match(
+      lines(at, "run", "show", "iron-anvil"),
+      /made outside Thurcast, with a sculpting program \(CC0-1\.0\)/,
+    );
+    assert.match(refusal(at, "asset", "list", "--licence", "MIT").error, /--licence/);
+    for (const { asset, batch: name } of [plain, told]) assert.ok(runOf(asset, name));
+  });
+
   test("the model keeps the picture it was made from", () => {
     type Runs = { runs: { batch: string; steps: { inputs: { name: string; file?: string }[] }[] }[] };
     const { runs } = answer<Runs>(at, "run", "show", MODELLED);
@@ -112,7 +136,7 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
   });
 
   test("the kind filters both sides", () => {
-    assert.equal(listed(at, "--kind", KIND).length, 3);
+    assert.equal(listed(at, "--kind", KIND).length, 5);
     assert.deepEqual(listed(at, "--kind", "hero"), []);
     assert.equal(refusal(at, "asset", "list", "--type", "4d").code, 2);
   });

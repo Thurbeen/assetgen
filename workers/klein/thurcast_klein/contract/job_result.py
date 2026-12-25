@@ -13,6 +13,11 @@ class Check(TypedDict):
     message: str
 
 
+class Device(TypedDict):
+    name: str
+    memory_mib: int
+
+
 class GpuSample(TypedDict):
     seconds: float
     util: float
@@ -53,4 +58,5 @@ class JobResult(TypedDict):
     model_revision: str | None
     tool_versions: dict[str, str]
     error: NotRequired[str]
+    device: NotRequired[Device]
     gpu_samples: NotRequired[list[GpuSample]]

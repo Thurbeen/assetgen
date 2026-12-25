@@ -1010,6 +1010,8 @@ export function openRentals({
 
     isLive: (group: RentedGroup) => sessions.has(idOf(group)),
 
+    machineOf: (group: RentedGroup): RentalInstance | undefined => sessions.get(idOf(group))?.record,
+
     hasOpenRecords: (): boolean => readInstances(store).some((record) => record.deleted_at === null || record.secrets),
 
     deferredStages(group: RentedGroup, plans: StagePlan[]): Map<string, string> {

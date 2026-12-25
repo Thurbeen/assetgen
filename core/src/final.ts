@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { designFile, pickedBy, PREVIEW_STAGE } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
 import { specOf } from "./gate-1.ts";
+import { FLUX_3_IMAGE_KLEIN } from "./models.ts";
 import { finalPrompt, type ProjectConfig, usualPose } from "./project/index.ts";
 import { costOf, readInstances } from "./rental/ledger.ts";
 import type { RentalSpec } from "./rental/schema.ts";
@@ -59,12 +60,12 @@ type FinalModelPin = {
 
 export const FINAL_MODELS: Record<FinalModel, FinalModelPin> = {
   "flux-3-image-klein": {
-    repo: "black-forest-labs/flux-3-image-klein",
-    revision: "3b767ff9b5261d71645e2ec49d87d298d955238d",
+    repo: FLUX_3_IMAGE_KLEIN.repository,
+    revision: FLUX_3_IMAGE_KLEIN.revision,
     variant: "large",
     steps: 16,
     licence: {
-      name: "FLUX Kommunity License v1.0",
+      name: FLUX_3_IMAGE_KLEIN.licence,
       url: "https://huggingface.co/black-forest-labs/flux-3-image-klein/blob/main/LICENSE.md",
       duties: [
         "commercial use only while the user and its affiliates together earn less than US$5,000,000 a year",

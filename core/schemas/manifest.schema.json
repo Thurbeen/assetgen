@@ -164,6 +164,150 @@
                   },
                   "additionalProperties": false
                 },
+                "run": {
+                  "type": "object",
+                  "properties": {
+                    "batch": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                      "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                    },
+                    "started_at": {
+                      "$ref": "common.schema.json#/$defs/timestamp"
+                    },
+                    "ended_at": {
+                      "$ref": "common.schema.json#/$defs/timestamp"
+                    },
+                    "seconds": {
+                      "type": "number",
+                      "description": "from started_at to ended_at, of the last attempt"
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "how often this job was started"
+                    },
+                    "started_by": {
+                      "type": "object",
+                      "required": ["kind", "name"],
+                      "properties": {
+                        "kind": {
+                          "enum": ["person", "agent"]
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "where": {
+                      "type": "object",
+                      "properties": {
+                        "place": {
+                          "enum": ["this-computer", "rented"]
+                        },
+                        "placement": {
+                          "enum": ["local", "cpu", "rented"],
+                          "description": "the placement it ran with"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "account": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                          "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                        },
+                        "machine": {
+                          "type": "string",
+                          "description": "the record's name in _pipeline/rentals/instances of the rented machine"
+                        },
+                        "gpu": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "memory_mib": {
+                              "type": "integer",
+                              "description": "the card's total memory, not what the step used"
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 1
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "cpu": {
+                          "type": "boolean",
+                          "const": true,
+                          "description": "the step used no GPU"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "model": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "repository": {
+                          "type": "string"
+                        },
+                        "revision": {
+                          "type": "string"
+                        },
+                        "licence": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "the model the worker reported; name and licence come from core/src/models.ts"
+                    },
+                    "cost": {
+                      "type": "object",
+                      "properties": {
+                        "usd": {
+                          "type": "number"
+                        },
+                        "price_per_hour": {
+                          "type": "number",
+                          "description": "of the whole rented machine, in USD"
+                        },
+                        "basis": {
+                          "type": "string",
+                          "description": "what usd counts"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "origin": {
+                      "type": "object",
+                      "required": ["made"],
+                      "properties": {
+                        "made": {
+                          "enum": ["outside"]
+                        },
+                        "with": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "what made it, as the person who added it says"
+                        },
+                        "licence": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "as the person who added it says"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "description": "the stage took in a file that was made outside the pipeline"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "what ran the job, written by the runner alone and no part of the job key; a fact the runner does not know is absent, never guessed"
+                },
                 "error": {
                   "type": "string",
                   "description": "why the job failed; present when the state is failed"

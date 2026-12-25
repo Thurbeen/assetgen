@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "klein"))
 
 from PIL import Image
+from thurcast_klein.contract_check import Contract
+from thurcast_klein.gpu import no_gpu, nvidia_smi
+from thurcast_klein.server import SCHEMAS, Worker
 
 from thurcast_dense import comfy
 from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, fetch_source, started
@@ -49,6 +53,27 @@ class Jobs(unittest.TestCase):
         with started(late, Folders(self.folder)) as running, ThreadPoolExecutor() as pool:
             ran = pool.submit(running.run, workflow_of(Asked("trellis-2", 1, 1024, 10, True)))
             self.assertIn("mesh.glb", ran.result(timeout=10).files)
+
+    def test_a_result_names_the_card_of_a_worker_that_uses_one(self) -> None:
+        def device_of(cards: str, probe: Any) -> Any:
+            smi = self.folder / "nvidia-smi"
+            smi.write_text(f"#!/bin/sh\nprintf '{cards}'\n")
+            smi.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": f"{self.folder}:{os.environ['PATH']}"}):
+                worker = Worker(self.folder, Contract(SCHEMAS), probe, 1)
+            job = cast(Any, {"job_key": "0" * 64})
+            worker._latest[job["job_key"]] = job
+            result = {"version": 2, "job_key": job["job_key"], "status": "ok", "outputs": {}, "metrics": {}}
+            worker.keep(job, cast(Any, {**result, "model_revision": None, "tool_versions": {}}))
+            kept = cast(Any, worker._results[job["job_key"]])
+            self.assertEqual(kept["status"], "ok")
+            return kept.get("device")
+
+        a40 = {"name": "NVIDIA A40", "memory_mib": 46068}
+        self.assertEqual(device_of("46068, NVIDIA A40\\n", nvidia_smi), a40)
+        self.assertEqual(device_of("46068, NVIDIA A40\\n46068, NVIDIA A40\\n", nvidia_smi), a40)
+        self.assertIsNone(device_of("46068, NVIDIA A40\\n8192, NVIDIA T1000\\n", nvidia_smi))
+        self.assertIsNone(device_of("46068, NVIDIA A40\\n", no_gpu))
 
     def test_a_mesh_that_came_out_empty_says_so(self) -> None:
         process = cast(subprocess.Popen[bytes], None)

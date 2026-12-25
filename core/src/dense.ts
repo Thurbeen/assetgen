@@ -1,5 +1,6 @@
 import { parseBatch } from "./documents.ts";
 import { DEFAULT_GPU, DEFAULT_MAX_COST } from "./final.ts";
+import { DIRECT3D_V3, type ModelPin, TRELLIS_2 } from "./models.ts";
 import { projectedSeconds } from "./rental/budget.ts";
 import { costOfSeconds } from "./rental/ledger.ts";
 import type { RentalSpec } from "./rental/schema.ts";
@@ -35,19 +36,11 @@ const LARGEST_OUTPUT_MB_PER_JOB = 400;
 const SLOWEST_MB_PER_SECOND_HOME = 8;
 const SECONDS_PER_JOB = DRAW_SECONDS_PER_JOB + LARGEST_OUTPUT_MB_PER_JOB / SLOWEST_MB_PER_SECOND_HOME;
 
-const LICENCE = "MIT; its DINOv3 image encoder: DINOv3 License";
+const pinned = ({ repository, revision, licence }: ModelPin) => ({ repository, revision, licence });
 
 export const DENSE_MODELS: Record<DenseModel, Pick<DenseParams, "repository" | "revision" | "licence">> = {
-  "trellis-2": {
-    repository: "Comfy-Org/TRELLIS.2",
-    revision: "430a9d09b2416687018c8fe8edced2ad4858a439",
-    licence: LICENCE,
-  },
-  "direct3d-v3": {
-    repository: "Comfy-Org/Direct3D-v3",
-    revision: "d6b7eb5bc6ca5909b14d58597931144b80558d91",
-    licence: LICENCE,
-  },
+  "trellis-2": pinned(TRELLIS_2),
+  "direct3d-v3": pinned(DIRECT3D_V3),
 };
 
 export type Shape = Pick<DenseParams, "resolution" | "triangles">;

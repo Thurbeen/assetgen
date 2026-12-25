@@ -17,7 +17,7 @@ from .batch import TOOL_NAME, TOOL_VERSION, run_batch
 from .contract.job import Job
 from .contract.job_result import JobResult
 from .contract_check import Contract
-from .gpu import Probe, Sampler, no_gpu, nvidia_smi
+from .gpu import Probe, Sampler, no_gpu, nvidia_smi, only_kind_of_card
 from .model import VARIANTS, Loads, Model
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "core" / "schemas"
@@ -47,6 +47,7 @@ class Worker:
         self._jobs_dir = jobs_dir
         self._contract = contract
         self._probe = probe
+        self._device = None if probe is no_gpu else only_kind_of_card()
         self._sample_seconds = sample_seconds
         self._guard = threading.Lock()
         self._results: dict[str, JobResult | None] = {}
@@ -134,6 +135,8 @@ class Worker:
         raise NotImplementedError
 
     def keep(self, job: Job, result: JobResult) -> None:
+        if self._device is not None:
+            result = {**result, "device": self._device}
         problems = self._contract.problems("job-result", result)
         if problems:
             result = {
