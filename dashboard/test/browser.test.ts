@@ -597,6 +597,23 @@ describe("thurcast dashboard in a browser", {
     assert.equal(await browser.evaluate(asset), first);
   });
 
+  test("a swipe still counts when the page redraws under the finger", async () => {
+    await at(phones[0], "/review?gate=images");
+    const view = "document.querySelector('.view[aria-pressed=true]').dataset.view";
+    const { x, y } = await browser.evaluate<{ x: number; y: number }>(
+      "(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()",
+    );
+    const touch = (type: string, touchPoints: { x: number; y: number }[]) =>
+      browser.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", [{ x: x + 100, y }]);
+    await browser.evaluate(
+      "(() => { const main = document.getElementById('main'); main.innerHTML = main.innerHTML; })()",
+    );
+    await touch("touchMove", [{ x: x - 100, y }]);
+    await touch("touchEnd", []);
+    await browser.until(`${view} === "back"`, "the swipe to show the back view");
+  });
+
   test("a decision leaves the keyboard on the page, not on the next asset's Approve button", async () => {
     await at(desktop, "/review?gate=images");
     await browser.evaluate(

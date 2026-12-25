@@ -3876,31 +3876,32 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
 
 const SWIPE_MIN_PX = 50;
 const SWIPE_SIDEWAYS_RATIO = 1.5;
-let swipe: { x: number; y: number; target: string } | undefined;
+type Point = { x: number; y: number };
+const pointOf = ({ clientX, clientY }: Touch): Point => ({ x: clientX, y: clientY });
+
+function finishSwipe(zone: string, from: Point, to: Point) {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SIDEWAYS_RATIO) return;
+  const step = dx < 0 ? 1 : -1;
+  if (zone === "inbox") stepInboxView(step);
+  else if (zone !== "lightbox") stepView(step);
+  else if (!state.lightbox?.zoomed) stepLightbox(step);
+}
+
+let forgetSwipe = new AbortController();
 document.addEventListener(
   "touchstart",
-  (event) => {
-    const zone = (event.target as HTMLElement).closest<HTMLElement>("[data-swipe]");
-    swipe =
-      zone && event.touches.length === 1
-        ? { x: event.touches[0].clientX, y: event.touches[0].clientY, target: zone.dataset.swipe ?? "" }
-        : undefined;
-  },
-  { passive: true },
-);
-document.addEventListener(
-  "touchend",
-  (event) => {
-    if (!swipe) return;
-    const dx = event.changedTouches[0].clientX - swipe.x;
-    const dy = event.changedTouches[0].clientY - swipe.y;
-    const target = swipe.target;
-    swipe = undefined;
-    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(dy) * SWIPE_SIDEWAYS_RATIO) return;
-    if (target === "lightbox") {
-      if (!state.lightbox?.zoomed) stepLightbox(dx < 0 ? 1 : -1);
-    } else if (target === "inbox") stepInboxView(dx < 0 ? 1 : -1);
-    else stepView(dx < 0 ? 1 : -1);
+  ({ target, touches }) => {
+    forgetSwipe.abort();
+    const zone = (target as HTMLElement).closest<HTMLElement>("[data-swipe]")?.dataset.swipe;
+    if (zone === undefined || touches.length !== 1) return;
+    const from = pointOf(touches[0]);
+    forgetSwipe = new AbortController();
+    target?.addEventListener(
+      "touchend",
+      (event) => finishSwipe(zone, from, pointOf((event as TouchEvent).changedTouches[0])),
+      { passive: true, once: true, signal: forgetSwipe.signal },
+    );
   },
   { passive: true },
 );
