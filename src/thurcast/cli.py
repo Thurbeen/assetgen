@@ -54,7 +54,7 @@ APP_COMMANDS = {
     "gate": ("list", "pick", "repick", "restore"),
     "review": ("approve", "redo", "pass"),
     "estimate": ("pick", "redo", "only"),
-    "sheet": ("previews", "compare", "asset"),
+    "sheet": ("previews", "compare", "asset", "versions"),
     "settings": ("get", "set"),
     "idea": ("list", "add", "add-asset", "edit", "remove", "group", "ready", "unready", "pin", "unpin"),
     "direction": ("show", "draft", "propose", "confirm", "dismiss"),
@@ -66,6 +66,7 @@ APP_RUN_VERBS = ("list", "show")
 APP_ASSET_VERBS = (
     "list",
     "steps",
+    "versions",
     "compare",
     "add-model",
     "regenerate",
@@ -99,6 +100,7 @@ APP_SWITCHES = (
     "--as-written",
     "--all",
     "--new-seed",
+    "--sheet",
 )
 APP_CRASHED = 3
 

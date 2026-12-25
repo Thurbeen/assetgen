@@ -175,11 +175,21 @@ export const CAPABILITIES: Capability[] = [
     commands: ["gate list"],
     routes: ["GET /api/inbox", "GET /api/review"],
   }),
-  entry("review.sheet", "review", "See designs, two rounds or one asset's pictures as one image to show in a chat", {
-    pages: ["/review", "/assets"],
-    file: "sheets/ in the tool's cache folder, never the store",
-    commands: ["sheet previews [ASSET...] [--round ROUND]", "sheet compare ASSET ROUND ROUND", "sheet asset ASSET"],
-  }),
+  entry(
+    "review.sheet",
+    "review",
+    "See designs, two rounds, one asset's pictures or its versions as one image to show in a chat",
+    {
+      pages: ["/review", "/assets"],
+      file: "sheets/ in the tool's cache folder, never the store",
+      commands: [
+        "sheet previews [ASSET...] [--round ROUND]",
+        "sheet compare ASSET ROUND ROUND",
+        "sheet asset ASSET",
+        "sheet versions ASSET",
+      ],
+    },
+  ),
   entry("review.pick", "review", "Pick a design at gate 1, pick again or restore an earlier pick", {
     pages: ["/review"],
     file: REVIEWS_FILE,
@@ -358,10 +368,17 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/asset-steps?asset=ASSET&version=N"],
     limit: "a fact a record does not hold reads not recorded",
   }),
+  entry("assets.versions", "assets", "See every version of an asset on one line: what changed, why, and its result", {
+    file: "ASSET/manifest.json",
+    commands: ["asset versions ASSET"],
+    routes: ["GET /api/asset-versions?asset=ASSET"],
+    limit:
+      "it reads that asset's manifest, the queue and the reviews, and hashes no file: store verify checks the files",
+  }),
   entry("assets.compare", "assets", "Compare two versions of an asset step by step, with one sheet of their pictures", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",
-    commands: ["asset compare ASSET [N] [M]"],
+    commands: ["asset compare ASSET [N] [M] [--sheet]"],
     routes: ["GET /api/asset-compare?asset=ASSET&a=N&b=M"],
     limit: "the route gives the comparison without the sheet, which only the command draws",
   }),

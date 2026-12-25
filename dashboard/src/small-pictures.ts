@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
 import { Worker } from "node:worker_threads";
+import { rootHolding } from "../../core/src/bulk.ts";
 import { cacheRoot } from "../../core/src/compat.ts";
 
 export type Shrinking = { source: string; width: number; kept: string };
@@ -57,3 +58,17 @@ export async function smallPicture(source: string, width: number, version: strin
   const known = await readFile(kept).catch(() => undefined);
   return known ?? (await shrunk({ source, width, kept })) ?? (await readFile(source));
 }
+
+export function storedPicture(store: string, relativePath: string): string | undefined {
+  const root = realpathSync(rootHolding(store, relativePath));
+  const path = resolve(root, relativePath);
+  const inStore =
+    extname(path) === ".png" &&
+    path.startsWith(root + sep) &&
+    existsSync(path) &&
+    statSync(path).isFile() &&
+    realpathSync(path).startsWith(root + sep);
+  return inStore ? path : undefined;
+}
+
+export const pictureTag = (version: string) => `"${version}"`;

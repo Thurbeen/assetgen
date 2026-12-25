@@ -5,6 +5,7 @@ A gate stops an asset until a person decides. `thurcast status --text` lists eac
 1. Show what is to be judged: `thurcast sheet asset ASSET` writes one PNG of its concept, views and renders and prints its absolute path. `thurcast run list` and `thurcast gate list` give the files of a stage with their absolute paths; `thurcast run show ASSET` gives the asset's stages and earlier reviews, and `thurcast asset steps ASSET --text` what made it.
    To judge a redo, run `thurcast asset compare ASSET --text`: it says what changed since the version before, step by step, and prints the path of one sheet with the pictures of both. Show that sheet.
    A redo runs one stage again from the person's note. When what is wrong comes from an earlier step or from a setting, make a new version of the asset instead ([regenerate.md](regenerate.md)).
+   To show how an asset evolved, run `thurcast asset versions ASSET --text`, then `thurcast sheet versions ASSET` and show the sheet: every version in a row, with its number. `thurcast asset compare ASSET N M --sheet` shows only two of them.
    Say "Version 2" and the title of a batch to the person. ROUND in the commands below is for you: read it from the JSON, never aloud.
 2. Before a redo, read what it would run again and cost: `thurcast estimate redo ASSET STAGE`. An approval with `--seed` or `--try` queues the next stages, which may rent, and has no estimate command: say so before you record it.
 3. Record what the person said:

@@ -92,7 +92,7 @@ export function entryProblems(
 const mapValues = <Value, Mapped>(map: Record<string, Value>, mapped: (value: Value) => Mapped) =>
   Object.fromEntries(Object.entries(map).map(([name, value]) => [name, mapped(value)]));
 
-const withItsOwnRecords = (manifest: Manifest): Manifest => ({
+export const withItsOwnRecords = (manifest: Manifest): Manifest => ({
   ...manifest,
   rounds: mapValues(manifest.rounds, (round) => ({
     ...round,
@@ -122,9 +122,13 @@ export function reviewedManifest(store: string, asset: string): Manifest | undef
   return manifest;
 }
 
+export type HashOf = (path: string, recorded: string) => string | undefined;
+
+export const asRecorded: HashOf = (_path, recorded) => recorded;
+
 export type Decision = { state: StageState; comment: string; note?: string; requestedAt?: string; answeredBy?: string };
 
-function decide(store: string, asset: string, record: StageRecord, entries: Review[]): Decision {
+function decide(store: string, asset: string, record: StageRecord, entries: Review[], hashOf: HashOf): Decision {
   const decisions: (Review["decision"] | undefined)[] = [];
   const comments = new Set<string>();
   const notes: string[] = [];
@@ -134,7 +138,7 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     const voided = (why: string) =>
       notes.push(`${latest?.decision === "approved" ? "approval" : "review"} void: ${path} ${why}`);
     if (latest && latest.outputs[path] !== produced) voided("is not the file that was reviewed");
-    else if (latest && sha256OfFileSync(fileIn(store, `${asset}/${path}`)) !== produced) voided("changed");
+    else if (latest && hashOf(fileIn(store, `${asset}/${path}`), produced) !== produced) voided("changed");
     else if (latest) {
       decisions.push(latest.decision);
       if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
@@ -156,7 +160,12 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
 
 export type Reviewed = { changed: Set<string>; decisions: Map<StageRecord, Decision> };
 
-export function applyReviews(store: string, manifests: Manifests, reviews: Review[]): Reviewed {
+export function applyReviews(
+  store: string,
+  manifests: Manifests,
+  reviews: Review[],
+  hashOf: HashOf = sha256OfFileSync,
+): Reviewed {
   const reviewed: Reviewed = { changed: new Set(), decisions: new Map() };
   for (const [asset, manifest] of manifests) {
     for (const [round, { stages }] of Object.entries(manifest.rounds)) {
@@ -167,6 +176,7 @@ export function applyReviews(store: string, manifests: Manifests, reviews: Revie
           asset,
           record,
           reviews.filter((entry) => entry.asset === asset && entry.round === round && entry.stage === stage),
+          hashOf,
         );
         reviewed.decisions.set(record, decision);
         if (decision.state === record.state) continue;
@@ -283,9 +293,9 @@ function takenFrom({ takes }: Batch["stages"][number], need: string): Taken[] | 
 
 type Pin = [name: string, pinned: { file: string; sha256: string }];
 
-function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefined {
+function stalePinOf(store: string, asset: string, pins: Pin[], hashOf: HashOf): string | undefined {
   for (const [, pinned] of pins) {
-    const onDisk = sha256OfFileSync(fileIn(store, `${asset}/${pinned.file}`));
+    const onDisk = hashOf(fileIn(store, `${asset}/${pinned.file}`), pinned.sha256);
     if (onDisk !== pinned.sha256)
       return `${pinned.file} changed after it was pinned: it is ${onDisk ?? "missing"}, the batch pins ${pinned.sha256}`;
   }
@@ -320,6 +330,7 @@ function planAsset(
   manifest: Manifest | undefined,
   decisions: Reviewed["decisions"],
   failed: FailedInThisRun,
+  hashOf: HashOf,
 ): StagePlan[] {
   const plans = new Map<string, StagePlan>();
   const claimed = new Map<string, number>();
@@ -405,7 +416,7 @@ function planAsset(
     }
     const key = jobKey(identity);
     const done = found !== undefined && isProduced(found.record);
-    const stalePin = done ? undefined : stalePinOf(store, spec.id, pins);
+    const stalePin = done ? undefined : stalePinOf(store, spec.id, pins, hashOf);
     const unapproved = done ? undefined : unapprovedOf(manifest, spec.approved ?? []);
     const answeredBy = found ? undefined : redone && decisions.get(redone.record)?.answeredBy;
     if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });
@@ -482,8 +493,11 @@ export function planBatch(
   manifests: Manifests,
   decisions: Reviewed["decisions"],
   failed: FailedInThisRun = new Map(),
+  hashOf: HashOf = sha256OfFileSync,
 ): StagePlan[] {
-  return batch.assets.flatMap((spec) => planAsset(store, batch, spec, manifests.get(spec.id), decisions, failed));
+  return batch.assets.flatMap((spec) =>
+    planAsset(store, batch, spec, manifests.get(spec.id), decisions, failed, hashOf),
+  );
 }
 
 export function nextJob(plans: StagePlan[], held: ReadonlySet<string>): (StagePlan & Todo) | undefined {

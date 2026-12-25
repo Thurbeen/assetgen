@@ -164,7 +164,8 @@ export function lastOfEachStage(steps: VersionStep[]): Map<string, VersionStep> 
   const last = new Map<string, VersionStep>();
   for (const step of steps) {
     const before = last.get(step.stage);
-    const isUnfinishedRepeat = before && Object.keys(step.record.outputs).length === 0;
+    const isUnfinishedRepeat =
+      before && Object.keys(before.record.outputs).length > 0 && Object.keys(step.record.outputs).length === 0;
     if (!isUnfinishedRepeat) last.set(step.stage, step);
   }
   return last;
@@ -207,7 +208,7 @@ export function placedSteps(manifest: Manifest | undefined): PlacedStep[] {
 
 const sum = (values: (number | undefined)[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
 
-function totalsOf(steps: PlacedStep[]): VersionTotals {
+export function totalsOf(steps: Pick<PlacedStep, "record">[]): VersionTotals {
   const seconds = steps.map(({ record }) => record.run?.seconds);
   const costs = steps.map(({ record }) => record.run?.cost?.usd);
   const missing = (values: unknown[]) => values.filter((value) => value === undefined).length;

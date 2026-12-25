@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { addedModelBatch } from "../../core/src/added-model.ts";
-import { fileIn } from "../../core/src/bulk.ts";
+import { fileIn, placeOf } from "../../core/src/bulk.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { kindOf } from "../../core/src/project/index.ts";
 import { refusingInWords } from "../../core/src/references/create.ts";
@@ -12,7 +12,9 @@ import { agentNamed, COMMAND_LINE_AGENT } from "../../core/src/run-starter.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { ROUTES, type Scope } from "./api.ts";
-import type { StepFacts } from "./asset-versions.ts";
+import { type AssetLine, assetLine, type PlacedTry } from "./asset-line.ts";
+import { assetLineText } from "./asset-line-text.ts";
+import type { Comparison, StepFacts } from "./asset-versions.ts";
 import { assetList, type ListedAsset } from "./asset-list.ts";
 import type { Command } from "./cli.ts";
 import type { Config } from "./config.ts";
@@ -20,7 +22,7 @@ import { wrongUsage } from "./input.ts";
 import { absolute, located } from "./pictures.ts";
 import { newestPicture } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
-import { type PicturePair, type VersionPictures, versionSheet } from "./sheet.ts";
+import { lineSheet, type PicturePair, type Sheet, type VersionPictures, versionSheet } from "./sheet.ts";
 import { assetStepsLines, type ComparisonWithSheet, comparisonLines } from "./version-lines.ts";
 
 type Row = {
@@ -103,11 +105,46 @@ const picturesOf = (step: StepFacts, version: number): VersionPictures => ({
   files: step.files.map(({ path }) => path),
 });
 
-async function compareWithSheet(scope: Scope, asset: string, a?: string, b?: string): Promise<ComparisonWithSheet> {
+const fileAt = (config: Config, path: string | null) =>
+  path !== null && placeOf(config.store, path) !== "missing" ? absolute(config, path) : undefined;
+
+function withTryPaths(config: Config, each: PlacedTry) {
+  const [file, preview_file] = [each.path, each.preview].map((path) => fileAt(config, path));
+  return { ...each, ...(file ? { file } : {}), ...(preview_file ? { preview_file } : {}) };
+}
+
+const withLinePaths = (config: Config, { versions, ...line }: AssetLine) => ({
+  ...line,
+  versions: versions.map((entry) => ({
+    ...entry,
+    results: entry.results.map((result) => ({
+      ...result,
+      tries: result.tries.map((each) => withTryPaths(config, each)),
+    })),
+  })),
+});
+
+const withPreviewPath = (config: Config, side: Comparison["a"]) => {
+  const preview_file = fileAt(config, side.preview);
+  return { ...side, ...(preview_file ? { preview_file } : {}) };
+};
+
+function sheetOfBoth(scope: Scope, asset: string, a: number, b: number): Promise<Sheet> {
+  const both = assetLine(scope, asset).versions.filter(({ version }) => version === a || version === b);
+  if (both.every(({ preview }) => preview === null))
+    throw new Refusal(`neither Version ${a} nor Version ${b} of ${asset} has a preview`);
+  return lineSheet(scope.config, asset, both);
+}
+
+type Asked = { asset: string; a?: string | undefined; b?: string | undefined; previewsOnly: boolean };
+
+async function compareWithSheet(scope: Scope, { asset, a, b, previewsOnly }: Asked): Promise<ComparisonWithSheet> {
   const { config } = scope;
   const found = ROUTES["GET /api/asset-compare"](scope, { asset, a, b });
   const compared = {
     ...found,
+    a: withPreviewPath(config, found.a),
+    b: withPreviewPath(config, found.b),
     steps: found.steps.map((pair) => ({
       ...pair,
       a: pair.a && withPaths(config, pair.a),
@@ -117,8 +154,10 @@ async function compareWithSheet(scope: Scope, asset: string, a?: string, b?: str
   const pairs = found.steps.flatMap(({ a: left, b: right, same_record }): PicturePair[] =>
     left && right && !same_record ? [[picturesOf(left, found.a.version), picturesOf(right, found.b.version)]] : [],
   );
+  const drawn = () =>
+    previewsOnly ? sheetOfBoth(scope, asset, found.a.version, found.b.version) : versionSheet(config, asset, pairs);
   try {
-    return { ...compared, sheet: await versionSheet(config, asset, pairs) };
+    return { ...compared, sheet: await drawn() };
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     return { ...compared, sheet: null, no_sheet: error.message };
@@ -191,10 +230,20 @@ export const ASSET_COMMANDS: Record<string, Command> = {
     },
     line: assetStepsLines,
   },
+  "asset versions": {
+    usage: "asset versions ASSET",
+    help: "every version of ASSET, oldest first: its date, its state, which one is current, why it was made and where that was said, what changed since the version it started from, its fault, what made it, and each result with the path of its file and of its preview; what no record says is null, or not recorded with --text",
+    run: ({ args: [asset], scope }) => ({
+      ...withLinePaths(scope().config, ROUTES["GET /api/asset-versions"](scope(), { asset })),
+      sheet: commandIn(scope(), `sheet versions ${asset}`),
+    }),
+    line: assetLineText,
+  },
   "asset compare": {
     usage: "asset compare ASSET [N] [M]",
-    help: "two versions of ASSET, by default the two newest, step under step: what differs in the settings, the model, the place, the time and the cost, which steps were kept, and one PNG of the pictures of both versions",
-    run: ({ args: [asset, a, b], scope }) => compareWithSheet(scope(), asset as string, a, b),
+    help: "two versions of ASSET, by default the two newest, step under step: what differs in the settings, the model, the place, the time and the cost, which steps were kept, the preview of each version, and one PNG of the pictures of the steps that ran again; with --sheet that PNG shows the two previews instead",
+    run: ({ args: [asset, a, b], values, scope }) =>
+      compareWithSheet(scope(), { asset: asset as string, a, b, previewsOnly: values.sheet ?? false }),
     line: comparisonLines,
   },
   "asset add-model": {
