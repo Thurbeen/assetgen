@@ -182,8 +182,7 @@ describe("Regenerate, on the asset page and on the list", {
     await confirmSays(page, "Regenerate now");
     await confirm(page);
     await closed(page);
-    await browser.until(`${TOASTS}`, "what happened");
-    assert.match(await browser.evaluate(TOASTS), /Version 2 of kettle: running/);
+    await browser.until(`/Version 2 of kettle: running/.test(${TOASTS})`, "what happened", RUN_ENDS_MS);
     await browser.until(`${VERSIONS}.includes('Version 2')`, "the new version", RUN_ENDS_MS);
     assert.ok(queuedIn(at).some(({ name }) => name.startsWith("regenerate-")));
   });
