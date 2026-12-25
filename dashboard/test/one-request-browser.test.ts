@@ -94,6 +94,18 @@ describe("an open page asks for no more than it needs", {
       );
     });
 
+  test("a read after a live update that brought a change does not wait for one sent before it", async () => {
+    await browser.open(`${project}/activity`, "document.querySelector('main h1')");
+    await until(() => streams.size === 1, "the event stream");
+    held.add("/api/steps");
+    await browser.evaluate(COUNT_WHAT_THE_PAGE_ASKS);
+    const asks = "window.asks.filter((path) => path.endsWith('/api/steps')).length";
+    await browser.until(`${asks} === 1`, "the next refresh", GIVE_UP_MS);
+    answer(store, "batch", "add", fileOf("cups.json", batch(store.world, "cups", ["cup"], [stage("concept")])));
+    await browser.until(`${asks} > 1`, "a read sent after the change", GIVE_UP_MS);
+    release("/api/steps");
+  });
+
   test("a hidden tab closes its event stream and asks nothing, and catches up when it is shown", async () => {
     const shown = "document.querySelector('main').textContent";
     await browser.open(`${project}/activity`, `${shown}.includes("mug")`);
@@ -109,5 +121,32 @@ describe("an open page asks for no more than it needs", {
     await browser.until(`${shown}.includes("jug")`, "the asset added meanwhile", GIVE_UP_MS);
     assert.equal(timesAsked("/events"), 1);
     assert.equal(streams.size, 1);
+  });
+
+  test("a tab shown again reads its page once more, also when the counts are the ones it left with", async () => {
+    await browser.open(`${project}/review`, "document.querySelector('main h1')");
+    await until(() => streams.size === 1, "the event stream");
+    await sleep(1500);
+    await turn("hidden");
+    await until(() => streams.size === 0, "the event stream to close");
+    asked.length = 0;
+    await turn("visible");
+    await until(() => timesAsked("/api/review") > 0, "the page to be read again");
+    await sleep(1500);
+    assert.equal(timesAsked("/api/review"), 1);
+    assert.equal(timesAsked("/events"), 1);
+  });
+
+  test("a page opened in a hidden tab opens its event stream when it is shown", async () => {
+    await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });`,
+    });
+    await browser.open(`${project}/review`, "document.querySelector('main h1')");
+    await sleep(1500);
+    assert.equal(timesAsked("/events"), 0);
+    await turn("visible");
+    await until(() => streams.size === 1, "the event stream");
+    assert.equal(timesAsked("/events"), 1);
   });
 });

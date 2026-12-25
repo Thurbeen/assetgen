@@ -244,7 +244,7 @@ async function check() {
   if (!draft) return;
   const ticket = ++checking;
   try {
-    const res = await post(`${base}/api/pipeline/check`, {
+    const res = await fetch(`${base}/api/pipeline/check`, {
       method: "POST",
       headers,
       body: JSON.stringify({ pipeline: draft }),

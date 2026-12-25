@@ -3421,7 +3421,7 @@ async function redoSelected() {
 }
 
 async function confirmRedo(images: Listed[], comment: string): Promise<boolean> {
-  const res = await post(`${BASE}/api/stage-reviews/bulk/estimate`, {
+  const res = await fetch(`${BASE}/api/stage-reviews/bulk/estimate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: bulkBody(
@@ -4167,13 +4167,17 @@ window.addEventListener("pagehide", flushPending);
 window.addEventListener("pagehide", () => void writeHeld());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void writeHeld();
-  if (document.hidden) disconnect();
-  else if (!liveSource) connect();
+  if (!document.hidden && isAway && !liveSource) connect();
+  if (document.hidden && liveSource) {
+    disconnect();
+    isAway = true;
+  }
 });
 
 const whatIsCounted = ({ counts, reviewDigest }: Summary) => JSON.stringify([counts, reviewDigest]);
 
 let liveSource: EventSource | undefined;
+let isAway = false;
 window.addEventListener("pagehide", disconnect);
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
@@ -4188,7 +4192,10 @@ function disconnect() {
 
 function connect() {
   disconnect();
-  if (document.hidden) return;
+  if (document.hidden) {
+    isAway = true;
+    return;
+  }
   const source = new EventSource(`${BASE}/events`);
   liveSource = source;
   source.addEventListener("update", (event) => {
@@ -4208,7 +4215,10 @@ function connect() {
     state.monitor = monitor;
     state.live = true;
     state.lastUpdate = Date.now();
-    const changed = before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0;
+    const changed =
+      isAway ||
+      (before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0);
+    isAway = false;
     if (changed && route() !== "workflow") {
       const r = route();
       const composing = document.activeElement instanceof HTMLTextAreaElement;

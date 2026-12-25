@@ -114,7 +114,7 @@ describe("the For agents folds", {
           if (!String(asked[0]).endsWith("/api/direction")) return res;
           const answer = await res.json();
           await new Promise((resolve) => { window.answerNow = resolve; });
-          return { ok: res.ok, status: res.status, json: async () => answer };
+          return Response.json(answer, { status: res.status });
         };
       })()`,
     });
