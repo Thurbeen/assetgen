@@ -218,8 +218,12 @@ function putFullIdInAddress() {
 }
 
 export async function loadIdeasPage(): Promise<boolean> {
-  if (tabNow() === "board") void loadAssetStates().catch(() => undefined);
-  const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
+  const loads = await Promise.allSettled([
+    loadIdeas(),
+    loadDirection(),
+    loadList(),
+    tabNow() === "board" ? loadAssetStates() : false,
+  ]);
   putFullIdInAddress();
   if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
   const failed = loads.find((load) => load.status === "rejected");

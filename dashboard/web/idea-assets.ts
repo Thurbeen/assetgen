@@ -41,15 +41,14 @@ export function initIdeaAssets(options: { base: string; thumbnailOf: (path: stri
   phone.addEventListener("change", redraw);
 }
 
-export async function loadAssetStates() {
-  const res = await fetch(`${base}/api/board`);
-  if (!res.ok) return;
-  const text = await res.text();
-  if (text === boardText) return;
+export async function loadAssetStates(): Promise<boolean> {
+  const res = await fetch(`${base}/api/board`).catch(() => undefined);
+  const text = res?.ok ? await res.text() : boardText;
+  if (text === boardText) return false;
   boardText = text;
   const { assets } = JSON.parse(text) as { assets: BoardRow[] };
   boardRows = new Map(assets.map((row) => [row.asset, row]));
-  redraw();
+  return true;
 }
 
 function existingTile(asset: string, by: string | undefined): Tile {
