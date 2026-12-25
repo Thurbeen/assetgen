@@ -53,12 +53,16 @@ describe("a test dashboard server", () => {
     const dashboard = await startDashboard([], { env: env() });
     started.push(dashboard);
     const ask = async () => {
-      const res = await fetch(`${dashboard.base}/manifest.webmanifest`);
+      const res = await fetch(`${dashboard.base}/`);
       await res.arrayBuffer();
       return res.status;
     };
-    const askedTwice = [await ask(), await ask()];
+    const leaveAReusedConnectionIdle = async () => {
+      await ask();
+      await ask();
+    };
+    await leaveAReusedConnectionIdle();
     blockThisProcess(LONGER_THAN_THE_SERVER_KEEPS_AN_IDLE_CONNECTION_MS);
-    assert.equal(await ask(), askedTwice[1]);
+    assert.equal(await ask(), 200);
   });
 });
