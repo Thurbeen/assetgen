@@ -79,11 +79,16 @@ export const CAPABILITIES: Capability[] = [
       limit: "refused on a store the runner does not own, and when base is not the newest version",
     },
   ),
-  entry("pipeline.board", "pipeline", "See every stage with its counts and where each asset is", {
-    pages: ["/pipeline", "/assets"],
-    commands: ["board show"],
-    routes: ["GET /api/board", "GET /api/workflow/graph"],
-  }),
+  entry(
+    "pipeline.board",
+    "pipeline",
+    "See the paths the batches make: each step with its counts, and each batch with where it stands",
+    {
+      pages: ["/pipeline", "/assets"],
+      commands: ["board show"],
+      routes: ["GET /api/paths", "GET /api/board", "GET /api/workflow/graph"],
+    },
+  ),
   entry(
     "pipeline.status",
     "pipeline",

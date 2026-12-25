@@ -158,6 +158,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     assert.deepEqual(standingOf(status, "shapes"), {
       name: "shapes",
       stages: { done: 0, failed: 1, total: 1 },
+      approval: "none asked",
       standing: "failed",
     });
   });
@@ -168,7 +169,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     assert.match(lines, /waiting for you\s+kettle\s+pick a design: thurcast gate pick kettle r1 DESIGN/);
     assert.match(
       lines,
-      /failed\s+shapes {2}0 of 1 stages done, 1 failed\n\s+anvil concept: .*the model ran out of memory\n\s+next: thurcast batch run shapes/,
+      /failed\s+shapes {2}0 of 1 stages done, 1 failed {2}no approval asked\n\s+anvil concept: .*the model ran out of memory\n\s+next: thurcast batch run shapes/,
     );
     assert.match(lines, /spend\s+rentals off, \$0\.00 spent, no ceiling, agent cap \$0\.00 per machine/);
   });
@@ -204,6 +205,7 @@ describe("thurcast status names every standing a batch can have", () => {
     assert.deepEqual(standingOf(status, "halted"), {
       name: "halted",
       stages: { done: 0, failed: 0, total: 1 },
+      approval: "none asked",
       standing: "stopped",
       reason: "wrong prompt",
       next: "thurcast batch resume halted",
@@ -297,7 +299,10 @@ describe("thurcast status names every standing a batch can have", () => {
       assert.match(other?.reason ?? "", /another run is working/);
       const lines = linesOf(at);
       assert.match(lines, /running\s+slow {2}anvil concept, on this machine/);
-      assert.match(lines, /running\s+slow {2}0 of 2 stages done, 1 failed\n\s+crate concept: .*the disk is full/);
+      assert.match(
+        lines,
+        /running\s+slow {2}0 of 2 stages done, 1 failed {2}no approval asked\n\s+crate concept: .*the disk is full/,
+      );
     } finally {
       writeFileSync(release, "");
       await runner.exited;

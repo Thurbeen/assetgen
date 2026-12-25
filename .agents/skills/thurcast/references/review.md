@@ -1,6 +1,6 @@
 # Gates and reviews
 
-A gate stops an asset until a person decides. `thurcast status --text` lists each waiting decision with its command, and `thurcast gate list` lists every gate with the assets waiting at it.
+A gate stops an asset until a person decides. `thurcast status --text` lists each waiting decision with its command, and `thurcast gate list` lists every gate with the assets waiting at it, also a step that the project's pipeline does not name. A batch whose line says `no approval asked` never waits for an approval, though it can still wait for a QA review: tell the person before you start it, when they expect to approve its result.
 
 1. Show what is to be judged: `thurcast sheet asset ASSET` writes one PNG of its concept, views and renders and prints its absolute path. `thurcast run list` and `thurcast gate list` give the files of a stage with their absolute paths; `thurcast run show ASSET` gives the asset's rounds, stages and earlier reviews.
 2. Before a redo, read what it would run again and cost: `thurcast estimate redo ASSET STAGE`. An approval with `--seed` or `--try` queues the next stages, which may rent, and has no estimate command: say so before you record it.

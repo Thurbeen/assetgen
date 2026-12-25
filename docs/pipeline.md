@@ -83,7 +83,35 @@ A save names its base, the version it was built on. When another tab, the stage 
 
 ## From the command line and the API
 
-`thurcast pipeline show`, `thurcast pipeline save FILE --base N` and `thurcast board show` do what the editor and the board do; `thurcast capabilities` gives each one's route and file. A save whose base is not the newest version answers 409 with `current`.
+`thurcast pipeline show` and `thurcast pipeline save FILE --base N` do what the editor does; `thurcast capabilities` gives each one's route and file. A save whose base is not the newest version answers 409 with `current`.
+
+### What the commands print
+
+| Command | Prints |
+| --- | --- |
+| `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, its batches in the words of `thurcast status`, and the step the pipeline suggests next. |
+| `thurcast gate list` | Each gate of the pipeline, then each other step that waits for a decision, under the step's own name. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, as the Review queue counts it. |
+| `thurcast status` | `no approval asked` on the line of a batch when none of its steps has an owner gate (`"approval": "none asked"` in the JSON). |
+
+```console
+$ thurcast board show --text
+weave, dye
+  steps
+    weave  1 waiting for you, 2 done, local
+    dye  2 queued, 1 blocked, rented
+  batches
+    rugs-1  waiting for you, 3 of 6 jobs done, $0.40
+```
+
+### Paths
+
+`pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. The pipeline only gives a path the label of the stage that covers its first step, the step to suggest next, and which gates an agent decides; it never hides a batch.
+
+A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, an owner gate that an agent decides counts as waiting for you, and a job whose runner ended counts as running until the next run. The line of the batch says who it really waits for.
+
+The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
+
+`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, the first batch that waits, and the spend against the ceiling.
 
 ## Steps
 

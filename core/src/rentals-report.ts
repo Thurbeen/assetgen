@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { legacyAccountId, orderedAccounts } from "./rental/accounts.ts";
+import type { Starter } from "./rental/allowance.ts";
 import { billedSeconds, costOfSeconds } from "./rental/ledger.ts";
 import { readSettings as readRentalSettings } from "./rental/settings.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
@@ -29,6 +30,7 @@ export type RentalInstance = {
   jobs: number;
   forgotten: boolean;
   transfers: { files: number; bytes: number; retries: number };
+  started_by?: Starter;
 };
 
 export type AccountSpend = {
@@ -73,6 +75,13 @@ function transfersOf(raw: unknown): RentalInstance["transfers"] {
   };
 }
 
+function starterOf(raw: unknown): Starter | undefined {
+  if (!isRecord(raw)) return undefined;
+  const [who, name] = [text(raw.who), text(raw.name)];
+  if (raw.kind === "person" && who) return { kind: "person", who };
+  return raw.kind === "agent" && name ? { kind: "agent", name } : undefined;
+}
+
 function readInstance(raw: unknown, runningBatches: Set<string>, now: number): RentalInstance | undefined {
   if (!isRecord(raw)) return undefined;
   const name = text(raw.name);
@@ -87,6 +96,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
   if ([createdAt, runningAt, deletedAt, stopAt ?? null].some((at) => at !== null && Number.isNaN(Date.parse(at))))
     return undefined;
   const seconds = billedSeconds({ created_at: createdAt, deleted_at: deletedAt, stop_at: stopAt }, now);
+  const startedBy = starterOf(raw.started_by);
   const state: RentalState = deletedAt !== null ? "deleted" : runningAt === null ? "starting" : "running";
   return {
     name,
@@ -108,6 +118,7 @@ function readInstance(raw: unknown, runningBatches: Set<string>, now: number): R
     jobs: number(raw.jobs) ?? 0,
     forgotten: state !== "deleted" && !runningBatches.has(batch),
     transfers: transfersOf(raw.transfers),
+    ...(startedBy ? { started_by: startedBy } : {}),
   };
 }
 

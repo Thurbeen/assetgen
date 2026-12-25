@@ -20,7 +20,7 @@
 | `gpu` | this machine's GPU is busy with something else | wait before a run on this machine |
 | `spend` | rentals on or off, spent, ceiling, agent cap | quote it when asked what it cost |
 
-Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`. `--json` gives the same facts with every field: `project`, `store`, `runner`, `batches`, `running`, `waiting`, `failed`, `spend`, `problems`.
+Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`, and says `no approval asked` when none of its stages waits for the person's approval. `--json` gives the same facts with every field: `project`, `store`, `runner`, `batches`, `running`, `waiting`, `failed`, `spend`, `problems`.
 
 ## Try again
 
@@ -33,5 +33,5 @@ Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`. 
 
 - `thurcast run list` lists every asset with its runs, steps, preview rounds and designs.
 - `thurcast run show ASSET` gives one asset's runs with the state of each step, its rounds, designs and reviews, also before its first run.
-- `thurcast board show --text` gives the count per stage and where each asset is.
+- `thurcast board show --text` prints one block per path, the batches that share a step: its steps with their counts and where they run, its batches and where each stands, and the step the pipeline suggests next. `thurcast run list --text` says where each asset is.
 - `thurcast batch list --text` lists the queue.

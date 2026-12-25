@@ -8,7 +8,7 @@
 - `thurcast batch stop-after BATCH [STAGE]` ends the run once that stage (default `shape`) is done; later stages stay on hold until `thurcast batch resume BATCH`.
 - One stage of one asset alone: `thurcast estimate only ASSET STAGE`, then `thurcast batch only ASSET STAGE`. It is refused, naming the missing input, when an earlier stage is not produced.
 - A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
-- `thurcast board show --text` says where each asset is.
+- `thurcast board show --text` shows the steps of each path with their counts and batches; `thurcast run list --text` says where each asset is.
 
 ## Dense shapes on a rented GPU
 

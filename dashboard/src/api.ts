@@ -31,7 +31,7 @@ import {
 import { commandIn } from "./scope.ts";
 import { rentalState } from "./rental.ts";
 import { settingsState } from "./settings.ts";
-import { status } from "./status.ts";
+import { paths, status } from "./status.ts";
 import {
   designPick,
   forgottenRentals,
@@ -210,6 +210,7 @@ export const ROUTES = {
   "POST /api/pipeline": ({ config }: Scope, body: unknown) => savePipelineFor(config, body),
   "POST /api/pipeline/check": (_scope: Scope, body: unknown) => checkDraft(body),
   "GET /api/board": ({ config }: Scope) => board(config),
+  "GET /api/paths": ({ config }: Scope) => paths(config),
   "GET /api/steps": ({ config }: Scope) => stepsAndBatches(config),
   "GET /api/asset": timeline,
   "GET /api/proposals": (scope: Scope) => proposals(scope),

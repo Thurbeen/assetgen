@@ -1,0 +1,284 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { before, describe, test } from "node:test";
+import { pathsOf } from "../src/paths.ts";
+import type { Pipeline } from "../src/pipeline.ts";
+import { HELD_FOR_RELEASE, queueOnHold } from "../src/runner/hold.ts";
+import { stepsReport } from "../src/steps.ts";
+import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
+
+const add = (world: World, ...[name, assets, stages, more]: [string, string[], ReturnType<typeof stage>[], object?]) =>
+  assert.equal(addBatch(world, batch(world, name, assets, stages, more)).code, 0);
+
+const RECIPE: Pipeline = {
+  stages: [
+    { id: "draw", label: "Draw the pictures", kind: "run", steps: ["draw", "cut"] },
+    { id: "look", label: "Look at them", kind: "gate", steps: ["draw"], decides: "owner" },
+    { id: "model", label: "Make the model", kind: "run", steps: ["mesh"] },
+  ],
+};
+
+const UNRELATED: Pipeline = { stages: [{ id: "other", label: "Something else", kind: "run", steps: ["weave"] }] };
+
+const noJobs = { queued: 0, running: 0, "waiting-for-you": 0, blocked: 0, done: 0, failed: 0 };
+
+describe("batches that share a step name are one path", () => {
+  let world: World;
+  const report = () => stepsReport(world.store);
+
+  before(() => {
+    world = makeWorld();
+    for (const n of [1, 2, 3, 4, 5, 6])
+      add(world, `final-${n}`, [`lantern-${n}`], [stage("final", { gate: "owner", params: { files: ["a.png"] } })]);
+    assert.equal(cli(world, "run", "--batch", "final-1").code, 0);
+    add(world, "polish", ["kettle"], [stage("polish")]);
+  });
+
+  test("six final batches make one path, and a batch of another step makes its own", () => {
+    const { paths } = pathsOf(report());
+    assert.deepEqual(
+      paths.map(({ id, label, batches }) => [id, label, batches.length]),
+      [
+        ["final", "final", 6],
+        ["polish", "polish", 1],
+      ],
+    );
+  });
+
+  test("the counts are the jobs of the step, and each batch has its standing word", () => {
+    const [final] = pathsOf(report()).paths;
+    assert.deepEqual(final?.steps, [
+      {
+        name: "final",
+        needs: [],
+        counts: { ...noJobs, "waiting-for-you": 1, queued: 5 },
+        gate: "owner",
+        where: ["local"],
+      },
+    ]);
+    assert.deepEqual(
+      final?.batches.map(({ name, standing, done, total }) => [name, standing, done, total]),
+      [["final-1", "waiting for you", 1, 1], ...[2, 3, 4, 5, 6].map((n) => [`final-${n}`, "ready to start", 0, 1])],
+    );
+  });
+
+  test("a path asks the person when a step has an owner gate, and nobody when it has only checks", () => {
+    assert.deepEqual(
+      pathsOf(report()).paths.map(({ approval }) => approval),
+      ["by you", "none asked"],
+    );
+  });
+
+  test("the answers count what waits and name the batch that comes first", () => {
+    assert.deepEqual(pathsOf(report()).answers, {
+      running: { jobs: 0, places: [] },
+      waitingForYou: 1,
+      failed: 0,
+      next: { batch: "final-1", standing: "waiting for you" },
+      cost: { spent: 0, ceiling: null },
+    });
+  });
+});
+
+describe("the steps of a path follow their needs", () => {
+  let world: World;
+  const report = () => stepsReport(world.store);
+
+  before(() => {
+    world = makeWorld();
+    add(
+      world,
+      "seeds",
+      ["kettle", "crate"],
+      [
+        stage("draw", { params: { files: ["a.png"] } }),
+        stage("mesh", { needs: ["draw"], placement: "cpu", params: { fail: "no mesh" } }),
+        stage("draw-seed-2", { params: { files: ["a.png"] } }),
+        stage("mesh-seed-2", { needs: ["draw-seed-2"], gate: "owner" }),
+      ],
+    );
+    cli(world, "run");
+    add(world, "more", ["stool"], [stage("mesh-seed-2", { needs: [] })]);
+  });
+
+  test("a stage, what needs it and a second seed pair are one path of four steps in needs order", () => {
+    const { paths } = pathsOf(report());
+    assert.equal(paths.length, 1);
+    assert.deepEqual(
+      paths[0]?.steps.map(({ name, needs, where, gate }) => [name, needs, where, gate]),
+      [
+        ["draw", [], ["local"], "checks"],
+        ["draw-seed-2", [], ["local"], "checks"],
+        ["mesh", ["draw"], ["cpu"], "checks"],
+        ["mesh-seed-2", ["draw-seed-2"], ["local"], "owner"],
+      ],
+    );
+    assert.deepEqual(
+      paths[0]?.batches.map(({ name }) => name),
+      ["seeds", "more"],
+    );
+  });
+
+  test("the counts of each step match the jobs", () => {
+    const { paths, answers } = pathsOf(report());
+    assert.deepEqual(
+      paths[0]?.steps.map(({ counts }) => counts),
+      [
+        { ...noJobs, done: 2 },
+        { ...noJobs, done: 2 },
+        { ...noJobs, failed: 2 },
+        { ...noJobs, "waiting-for-you": 2, queued: 1 },
+      ],
+    );
+    assert.equal(answers.failed, 2);
+    assert.equal(answers.waitingForYou, 2);
+    assert.equal(paths[0]?.batches[0]?.failed, 2);
+  });
+
+  test("the recipe that covers a step gives the label and the step that comes next", () => {
+    const only = makeWorld();
+    add(only, "pictures", ["kettle"], [stage("draw")]);
+    const [path] = pathsOf(stepsReport(only.store), RECIPE).paths;
+    assert.equal(path?.label, "Draw the pictures");
+    assert.deepEqual(path?.next, { step: "cut", label: "Draw the pictures" });
+    add(only, "cutouts", ["crate"], [stage("draw"), stage("cut", { needs: ["draw"] })]);
+    assert.deepEqual(pathsOf(stepsReport(only.store), RECIPE).paths[0]?.next, {
+      step: "mesh",
+      label: "Make the model",
+    });
+  });
+
+  test("nothing comes next after the last step of the recipe", () => {
+    const [path] = pathsOf(report(), RECIPE).paths;
+    assert.equal(path?.next, undefined);
+  });
+
+  test("a recipe that covers nothing changes nothing", () => {
+    assert.deepEqual(pathsOf(report(), UNRELATED), pathsOf(report()));
+  });
+});
+
+describe("a path keeps every batch", () => {
+  test("a refused batch has no steps and is still a path of its own", () => {
+    const world = makeWorld();
+    add(world, "needs-bulk", ["urn"], [stage("draw", { storage: "bulk" })]);
+    const [path] = pathsOf(stepsReport(world.store)).paths;
+    assert.equal(path?.label, "needs-bulk");
+    assert.deepEqual(path?.steps, []);
+    assert.equal(path?.approval, undefined);
+    assert.equal(path?.batches[0]?.standing, "refused");
+  });
+
+  test("a job whose runner ended does not count as running in its batch", () => {
+    const world = makeWorld();
+    add(world, "cut-short", ["urn"], [stage("draw")]);
+    const report = stepsReport(world.store);
+    const step = report.assets[0]?.runs[0]?.steps[0];
+    assert.ok(step);
+    step.state = "running";
+    const batchWhen = (runnerWorks: boolean) =>
+      pathsOf(report, undefined, { runnerWorks, held: new Set() }).paths[0]?.batches[0];
+    assert.equal(batchWhen(true)?.running, 1);
+    assert.equal(batchWhen(false)?.running, 0);
+    assert.equal(batchWhen(false)?.standing, "ready to start");
+  });
+
+  test("a batch of which a later batch redoes one asset still says what it waits for", () => {
+    const world = makeWorld();
+    const draws = (file: string) => stage("draw", { gate: "owner", params: { files: [file] } });
+    add(world, "pair", ["urn", "crate"], [draws("a.png")]);
+    cli(world, "run");
+    const outputs = readManifestJson(world, "crate").rounds.r1?.stages["draw"]?.outputs ?? {};
+    review(world, [{ asset: "crate", stage: "draw", decision: "approved", outputs }]);
+    add(world, "redraw", ["urn"], [draws("b.png")], { round: "r2" });
+    const { paths, answers } = pathsOf(stepsReport(world.store));
+    assert.deepEqual(
+      paths[0]?.batches.map(({ name, standing, done, total, redone }) => [name, standing, done, total, redone]),
+      [
+        ["pair", "waiting for you", 2, 2, 1],
+        ["redraw", "ready to start", 0, 1, undefined],
+      ],
+    );
+    assert.deepEqual(answers.next, { batch: "pair", standing: "waiting for you" });
+  });
+
+  test("a redo queued behind the running job is ready to start", () => {
+    const world = makeWorld();
+    add(world, "works", ["urn"], [stage("draw")]);
+    add(world, "behind", ["urn"], [stage("draw", { params: { files: ["b.png"] } })], { round: "r2" });
+    const report = stepsReport(world.store);
+    const step = report.assets[0]?.runs[0]?.steps[0];
+    assert.ok(step);
+    step.state = "running";
+    assert.deepEqual(
+      pathsOf(report).paths[0]?.batches.map(({ name, standing, total }) => [name, standing, total]),
+      [
+        ["works", "running", 1],
+        ["behind", "ready to start", 1],
+      ],
+    );
+  });
+
+  test("a batch held for release is on hold", () => {
+    const world = makeWorld();
+    queueOnHold(world.store, batch(world, "later", ["urn"], [stage("draw")]), "later.json");
+    const { paths, answers } = pathsOf(stepsReport(world.store), undefined, {
+      runnerWorks: false,
+      held: new Set(["later"]),
+    });
+    assert.equal(paths[0]?.batches[0]?.standing, "on hold");
+    assert.equal(paths[0]?.batches[0]?.reason, HELD_FOR_RELEASE);
+    assert.deepEqual(answers.next, { batch: "later", standing: "on hold" });
+  });
+
+  test("a job that a later batch did again counts once, at the later batch", () => {
+    const world = makeWorld();
+    add(world, "first", ["urn"], [stage("draw", { params: { fail: "out of memory" } })]);
+    cli(world, "run");
+    add(world, "again", ["urn"], [stage("draw", { params: { files: ["a.png"] } })], { round: "r2" });
+    cli(world, "run", "--batch", "again");
+    const { paths, answers } = pathsOf(stepsReport(world.store));
+    assert.deepEqual(paths[0]?.steps[0]?.counts, { ...noJobs, done: 1 });
+    assert.equal(answers.failed, 0);
+    assert.deepEqual(
+      paths[0]?.batches.map(({ name, standing, done, total, redone }) => [name, standing, done, total, redone]),
+      [
+        ["first", "failed", 0, 1, 1],
+        ["again", "done", 1, 1, undefined],
+      ],
+    );
+  });
+
+  test("the cost of a batch counts once however many assets it has, with who started its machine", () => {
+    const world = makeWorld();
+    add(world, "shapes", ["urn", "crate"], [stage("draw")]);
+    const folder = join(world.store, "_pipeline", "rentals", "instances");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, "one.json"),
+      JSON.stringify({
+        name: "one",
+        batch: "shapes",
+        stages: ["draw"],
+        gpu_type: "Example GPU",
+        price_per_hour: 2,
+        created_at: "2026-01-01T10:00:00.000Z",
+        running_at: "2026-01-01T10:00:00.000Z",
+        deleted_at: "2026-01-01T11:00:00.000Z",
+        started_by: { kind: "agent", name: "session shapes" },
+      }),
+    );
+    const { paths, answers } = pathsOf(stepsReport(world.store));
+    assert.equal(paths[0]?.cost, 2);
+    assert.equal(paths[0]?.batches[0]?.cost, 2);
+    assert.deepEqual(paths[0]?.batches[0]?.started_by, { kind: "agent", name: "session shapes" });
+    assert.equal(answers.cost.spent, 2);
+  });
+
+  test("an empty store has no path and nothing comes next", () => {
+    const { paths, answers } = pathsOf(stepsReport(makeWorld().store), RECIPE);
+    assert.deepEqual(paths, []);
+    assert.equal(answers.next, null);
+  });
+});

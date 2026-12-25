@@ -1,4 +1,6 @@
 import { envVar, NAME } from "../../core/src/compat.ts";
+import { type BatchPath, type PathBatch, type PathsReport, type PathStep, pathsOf } from "../../core/src/paths.ts";
+import { pipelineOf } from "../../core/src/pipeline.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
 import { type GrantState, grantState } from "../../core/src/rental/allowance.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
@@ -9,7 +11,7 @@ import {
   type BatchStanding,
   batchStandings,
   heldIn,
-  decisionsIn,
+  decisionsInEveryRun,
   isFailed,
   isFailedCheck,
   type Placed,
@@ -18,7 +20,7 @@ import {
   startOf,
   type Waiting,
 } from "./standing.ts";
-import { steps } from "./steps.ts";
+import { reportOf, steps } from "./steps.ts";
 
 export type RunningStage = {
   batch: string;
@@ -130,13 +132,14 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const report = steps(config);
   const runnerWorks = isHeld(runnerLockName(config.store));
   const rows = rowsOf(report);
-  const decisions = decisionsIn(rows);
+  const decisions = decisionsInEveryRun(report);
   const waiting = [...decisions, ...imagesToReview(config, decisions), ...directionToConfirm(config.store)];
   const batches = batchStandings(report, runnerWorks, heldIn(report, config.store)).map(
-    ({ name, standing, stages, reason, next }): BatchStanding => ({
+    ({ name, standing, stages, approval, reason, next }): BatchStanding => ({
       name,
       standing,
       stages,
+      ...(approval === undefined ? {} : { approval }),
       ...(reason === undefined ? {} : { reason }),
       ...(next === undefined ? {} : { next }),
     }),
@@ -186,14 +189,16 @@ function clock(at: string, now: Date): string {
   return time.toDateString() === now.toDateString() ? hours : `${time.toISOString().slice(0, 10)} ${hours}`;
 }
 
+const NO_APPROVAL = "no approval asked";
+
 const countsOf = ({ done, failed, total }: StageCounts) =>
   `${done} of ${total} stages done${failed ? `, ${failed} failed` : ""}`;
 
-function batchRows(found: Status, { name, standing, stages, reason, next }: BatchStanding): string[] {
+function batchRows(found: Status, { name, standing, stages, approval, reason, next }: BatchStanding): string[] {
   const failures = found.failed.filter((each) => each.batch === name);
   const nexts = [...new Set([...failures.map((each) => each.next), ...(next ? [next] : [])])];
   return [
-    row(standing, [name, countsOf(stages), reason].filter(Boolean).join("  ")),
+    row(standing, [name, countsOf(stages), approval && NO_APPROVAL, reason].filter(Boolean).join("  ")),
     ...failures.map((each) => row("", `${each.asset} ${each.stage}: ${firstLine(each.error)}`)),
     ...nexts.map((each) => row("", `next: ${each}`)),
   ];
@@ -241,3 +246,59 @@ export function statusLines(found: Status, now = new Date()): string[] {
   if (spend.grant) lines.push(row("budget", budgetLine(spend.grant)));
   return lines;
 }
+
+export function paths(config: Config): PathsReport {
+  const report = reportOf(config);
+  const { pipeline } = pipelineOf(config.store, config.project);
+  const found = pathsOf(report, pipeline, {
+    runnerWorks: isHeld(runnerLockName(config.store)),
+    held: heldIn(report, config.store),
+  });
+  return { ...found, answers: { ...found.answers, waitingForYou: inbox(config).total } };
+}
+
+const listed = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(", ");
+
+function stepLine({ name, counts, where }: PathStep): string {
+  const states = Object.entries(counts)
+    .filter(([, jobs]) => jobs > 0)
+    .map(([state, jobs]) => `${jobs} ${state.replaceAll("-", " ")}`);
+  return `    ${name}  ${listed(...states, ...where)}`;
+}
+
+function batchLine({
+  name,
+  standing,
+  done,
+  total,
+  running,
+  failed,
+  cost,
+  started_by,
+  reason,
+  redone,
+}: PathBatch): string {
+  const starter = started_by && (started_by.kind === "person" ? started_by.who : started_by.name);
+  return `    ${name}  ${listed(
+    standing,
+    total > 0 && `${done} of ${total} jobs done`,
+    running > 0 && `${running} running`,
+    failed > 0 && `${failed} failed`,
+    cost > 0 && usd(cost),
+    starter && `started by ${starter}`,
+    reason,
+    redone !== undefined && `${redone} taken over by a later batch`,
+  )}`;
+}
+
+const pathLinesOf = ({ label, steps, batches, approval, next }: BatchPath): string[] => [
+  label,
+  ...(approval === "none asked" ? [`  ${NO_APPROVAL}`] : []),
+  ...(steps.length ? ["  steps", ...steps.map(stepLine)] : []),
+  "  batches",
+  ...batches.map(batchLine),
+  ...(next ? [`  next in the pipeline: ${next.step}`] : []),
+];
+
+export const pathLines = ({ paths: found }: PathsReport): string =>
+  found.map((path) => pathLinesOf(path).join("\n")).join("\n\n") || "no batch yet";

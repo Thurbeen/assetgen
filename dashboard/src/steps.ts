@@ -43,7 +43,7 @@ import {
   noStates,
   stepChip,
 } from "../../core/src/workflow-graph.ts";
-import { batchStandings, heldIn } from "./standing.ts";
+import { batchStandings, heldIn, stagesAnAgentDecides } from "./standing.ts";
 import type { Config } from "./config.ts";
 import { fleetTasks } from "./fleet.ts";
 import { newestPicture, Refused } from "./review.ts";
@@ -138,11 +138,7 @@ function stepsOf(config: Config, report: StepsReport) {
     report.assets.flatMap((asset) => asset.runs.flatMap((run) => run.steps)),
     Date.now(),
   );
-  const agentGated = new Set(
-    pipelineOf(config.store, config.project)
-      .pipeline.stages.filter((stage) => stage.kind === "gate" && stage.decides === "agent")
-      .flatMap((stage) => stage.steps),
-  );
+  const agentGated = stagesAnAgentDecides(pipelineOf(config.store, config.project).pipeline);
   const decidedBy = (step: Step) => (step.kind === "gate" && agentGated.has(step.stage) ? { decides: "agent" } : {});
   const startsIn = (step: Step) => {
     const seconds = step.ahead === undefined ? undefined : starts.get(step.ahead);

@@ -433,6 +433,7 @@ describe("batch add --hold queues a batch that only a release starts", () => {
       {
         name: "props",
         stages: { done: 0, failed: 0, total: 1 },
+        approval: "none asked",
         standing: "on hold",
         reason: "queued on hold until it is released",
         next: "thurcast batch resume props",
