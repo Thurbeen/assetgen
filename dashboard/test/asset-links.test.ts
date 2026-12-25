@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { readProposals } from "../../core/src/references/proposals-file.ts";
+import { ROUTES, type Scope } from "../src/api.ts";
+import { loadDashboard } from "../src/config.ts";
+import { answer, emptyProject, fileOf, lines, refusal, type Side, snapshot, thurcast } from "./command-support.ts";
+
+const SESSION = ["--session", "evening chat"];
+const AGENT = "evening chat";
+
+type Idea = { id: string; used_by: { assets: string[]; links: { asset: string; by: string }[] } };
+type Row = { id: string; name: string; state: string; entries: string[]; ends_as?: string; family?: string };
+
+const addIdea = (at: Side, title: string) => answer<Idea>(at, "idea", "add", "--title", title, "--note", title).id;
+
+function drawnByHand(at: Side, asset: string) {
+  mkdirSync(join(at.world.store, asset), { recursive: true });
+  writeFileSync(join(at.world.store, asset, "manifest.json"), JSON.stringify({ id: asset, kind: "prop", rounds: {} }));
+}
+
+function harbour() {
+  const at = emptyProject();
+  for (const asset of ["lantern", "rope-coil"]) drawnByHand(at, asset);
+  return { at, glass: addIdea(at, "Glass"), rope: addIdea(at, "Rope") };
+}
+
+const scopeOf = (at: Side) => {
+  const dashboard = loadDashboard(at.config, undefined);
+  return { dashboard, config: dashboard.projects[0], env: at.world.env } as Scope;
+};
+const originOf = async (at: Side, id: string) => (await ROUTES["GET /api/asset/origin"](scopeOf(at), { id })).origin;
+const usedBy = (at: Side, id: string) =>
+  answer<{ entries: Idea[] }>(at, "idea", "list").entries.find((idea) => idea.id === id)?.used_by;
+const queueOf = (at: Side) => {
+  const folder = join(at.world.store, "_pipeline", "queue");
+  return existsSync(folder) ? snapshot(folder) : {};
+};
+const linksIn = (at: Side) => readProposals(at.world.store).map(({ state, asset, entries }) => [state, asset, entries]);
+
+describe("links from existing assets to ideas", () => {
+  test("a link to draft ideas queues nothing, shows on the idea and the asset, and is replaced by the next", async () => {
+    const { at, glass, rope } = harbour();
+    const queue = queueOf(at);
+    answer(at, "asset", "link", "lantern", "--use", glass, "--use", rope, ...SESSION);
+    assert.deepEqual(linksIn(at), [["created", "lantern", [glass, rope]]]);
+    const [{ proposed_by: by } = {}] = readProposals(at.world.store);
+    assert.match(by ?? "", new RegExp(AGENT));
+    assert.deepEqual(usedBy(at, rope), { directions: [], assets: ["lantern"], links: [{ asset: "lantern", by }] });
+    assert.deepEqual(await originOf(at, "lantern"), {
+      drawn: false,
+      direction: null,
+      subject: null,
+      pose: null,
+      entries: [
+        { id: glass, title: "Glass", linked_by: by },
+        { id: rope, title: "Rope", linked_by: by },
+      ],
+    });
+
+    answer(at, "asset", "link", "lantern", "--use", rope);
+    assert.deepEqual(linksIn(at), [["created", "lantern", [rope]]]);
+    assert.deepEqual(usedBy(at, glass)?.assets, []);
+    assert.deepEqual(queueOf(at), queue);
+    assert.deepEqual(answer<{ proposals: Row[] }>(at, "asset", "proposals").proposals, [], "a link is no wanted asset");
+    assert.match(lines(at, "asset", "link", "--help"), /draft/);
+  });
+
+  test("a file links many assets, and one refused row leaves the store as it was", () => {
+    const { at, glass, rope } = harbour();
+    const before = snapshot(at.world.store);
+    const good = { asset: "lantern", entries: [glass] };
+    for (const [row, named] of [
+      [{ asset: "no-such-crate", entries: [glass] }, /no-such-crate/],
+      [{ asset: "rope-coil", entries: ["no-such-idea"] }, /no-such-idea/],
+      [{ asset: "rope-coil", entries: [] }, /entries/],
+      [good, /lantern/],
+    ] as const) {
+      assert.match(refusal(at, "asset", "link", fileOf("links.json", [good, row])).error, named);
+      assert.deepEqual(snapshot(at.world.store), before);
+    }
+    assert.match(refusal(at, "asset", "link", "lantern").error, /--use/);
+
+    const file = fileOf("links.json", [good, { asset: "rope-coil", entries: [glass, rope] }]);
+    assert.match(lines(at, "asset", "link", file), /rope-coil/);
+    assert.deepEqual(usedBy(at, glass)?.assets, ["lantern", "rope-coil"]);
+  });
+
+  test("unlink takes away the named ideas, or all of them, and refuses one that is not linked", async () => {
+    const { at, glass, rope } = harbour();
+    answer(at, "asset", "link", "lantern", glass, rope);
+    answer(at, "asset", "unlink", "lantern", glass);
+    assert.deepEqual(linksIn(at), [["created", "lantern", [rope]]]);
+    assert.match(refusal(at, "asset", "unlink", "lantern", glass).error, new RegExp(glass));
+    answer(at, "asset", "unlink", "lantern");
+    assert.deepEqual(linksIn(at), []);
+    assert.equal(await originOf(at, "lantern"), null);
+    assert.match(refusal(at, "asset", "unlink", "lantern").error, /lantern/);
+  });
+});
+
+describe("the list of wanted assets", () => {
+  test("creating every wanted asset at once needs --all, and the refusal counts them", () => {
+    const { at } = harbour();
+    const rows = ["bell", "crate"].map((name) => ({ name, kind: "prop", prompt: `A ${name}`, entries: [] }));
+    answer(at, "asset", "propose", fileOf("rows.json", rows));
+    const queue = queueOf(at);
+    assert.match(refusal(at, "asset", "create-listed", ...SESSION).error, /2 .*--all/);
+    assert.equal(refusal(at, "asset", "create-listed", "some-id", "--all").code, 2);
+    assert.deepEqual(queueOf(at), queue);
+    assert.equal(answer<{ created: Row[] }>(at, "asset", "create-listed", "--all", ...SESSION).created.length, 2);
+  });
+
+  test("300 wanted assets, half with no idea, keep how they end and their family, and queue nothing", async () => {
+    const { at, glass } = harbour();
+    answer(at, "idea", "ready", glass);
+    const queue = queueOf(at);
+    const rows = Array.from({ length: 300 }, (_, n) => ({
+      name: `wanted-${n}`,
+      kind: "prop",
+      prompt: `Prop ${n}`,
+      entries: n % 2 ? [glass] : [],
+      ...(n % 2 ? {} : { ends_as: n % 4 ? "3d" : "2d", family: "Dock props", variant_of: "crate" }),
+      ...(n === 0 ? { needs_picture: true } : {}),
+    }));
+    const done = thurcast(at, "asset", "propose", fileOf("wanted.json", rows), "--json");
+    assert.equal(done.code, 0, done.stderr);
+    assert.equal((JSON.parse(done.stdout) as { added: Row[] }).added.length, 300);
+    assert.equal(done.stderr.trim().split("\n").length, 1);
+    assert.match(done.stderr, /ignored.*needs_picture, variant_of/);
+
+    const { proposals } = answer<{ proposals: Row[] }>(at, "asset", "proposals");
+    assert.ok(proposals.every(({ state }) => state === "proposed"));
+    assert.deepEqual(
+      proposals.slice(0, 3).map(({ ends_as, family }) => [ends_as, family]),
+      [
+        ["2d", "Dock props"],
+        [undefined, undefined],
+        ["3d", "Dock props"],
+      ],
+    );
+    assert.deepEqual((await ROUTES["GET /api/proposals"](scopeOf(at))).proposals, proposals);
+    assert.deepEqual(queueOf(at), queue);
+    assert.match(refusal(at, "asset", "propose", fileOf("more.json", rows)).error, /at most 500 assets that wait/);
+    const wrong = [{ ...rows[0], ends_as: "4d" }];
+    assert.match(refusal(at, "asset", "propose", fileOf("wrong.json", wrong)).error, /ends_as/);
+  });
+});

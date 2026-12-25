@@ -9,9 +9,8 @@ import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
 import { chosen, createWhileHeld, poseOf, refusingInWords, withSubject } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
 import { nameFrom, shortNameFrom } from "./names.ts";
-import { groupSource, readProposals, saveProposals } from "./proposals-file.ts";
+import { groupSource, isOnlyALink, PROPOSAL_ID_BYTES, readProposals, saveProposals } from "./proposals-file.ts";
 
-const ID_BYTES = 6;
 const USUAL_KIND = "prop";
 const UNNAMED = "asset";
 const PROPOSED_NAME = 24;
@@ -58,7 +57,7 @@ function namesIn(store: string, proposals: Proposal[]): Set<string> {
 }
 
 const proposed = (row: ProposedRow, by: string, from?: string): Proposal => ({
-  id: randomBytes(ID_BYTES).toString("hex"),
+  id: randomBytes(PROPOSAL_ID_BYTES).toString("hex"),
   state: "proposed",
   ...row,
   ...(from === undefined ? {} : { from }),
@@ -72,7 +71,13 @@ function checked(store: string, project: ProjectConfig, wanted: Proposal, edit: 
     ? { ...rest, subject, ...(pose ? { pose } : {}), entries: withSubject(rest.entries, subject) }
     : rest;
   const valid = parse(Proposal, row, "the proposed asset");
-  const clean = { ...valid, name: nameFrom(valid.name), prompt: tidied(valid.prompt) };
+  const { family, ...others } = valid;
+  const clean = {
+    ...others,
+    name: nameFrom(valid.name),
+    prompt: tidied(valid.prompt),
+    ...(family?.trim() ? { family: family.trim() } : {}),
+  };
   if (!clean.prompt) throw new Refusal("the proposed asset needs a prompt: say what it is");
   if (edit.kind !== undefined) refusingInWords(() => kindOf(project, clean.kind));
   if (edit.pose) poseOf(project, { ...clean, id: clean.name });
@@ -177,7 +182,7 @@ export const createProposed = (
     if (row.state !== "proposed" || !looksLike(row, shown))
       throw new Refusal(`${row.name} changed since it was shown: look at it again`, { code: "changed" });
     const { name, kind, prompt, entries, subject, pose } = row;
-    const isTwin = proposals.some(({ asset }) => asset === name);
+    const isTwin = proposals.some((other) => other.asset === name && !isOnlyALink(other));
     const batch =
       (isTwin ? undefined : queuedAs(store, row)) ??
       (

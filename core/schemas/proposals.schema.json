@@ -56,16 +56,26 @@
             "enum": ["two-legs", "four-legs", "as-drawn"],
             "description": "how an animated asset with a subject stands: a rest pose to rig from, on two or on four legs, or the pose its subject has"
           },
+          "ends_as": {
+            "enum": ["2d", "3d"],
+            "description": "whether the wanted asset ends as a 2D image or as a 3D model"
+          },
+          "family": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "what it belongs with, for a wanted asset that has no idea"
+          },
           "from": {
             "type": "string",
             "description": "the group or written idea it was proposed for, so it is not proposed twice"
           },
           "asset": {
             "type": "string",
-            "description": "the asset created from it"
+            "description": "the asset created from it; a created row with an empty prompt only links an existing asset to its ideas"
           },
           "proposed_by": {
-            "type": "string"
+            "type": "string",
+            "description": "who proposed the row, or who last linked its asset to these ideas"
           },
           "proposed_at": {
             "$ref": "common.schema.json#/$defs/timestamp"
@@ -77,5 +87,5 @@
   },
   "additionalProperties": false,
   "title": "Proposed assets",
-  "description": "_pipeline/proposals.json: the assets proposed from the ready ideas; only a person creates them"
+  "description": "_pipeline/proposals.json: the assets proposed from the ready ideas, which only a person creates, and the links from existing assets to ideas"
 }

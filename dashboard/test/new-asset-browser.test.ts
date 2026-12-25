@@ -7,9 +7,10 @@ import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
 import { createAsset } from "../../core/src/references/create.ts";
 import { DIRECTION_FILE, decideDirection, proposeDirection } from "../../core/src/references/direction.ts";
 import { addReference, readLibrary, removeReference } from "../../core/src/references/library.ts";
-import { MARKER, readQueue } from "../../core/src/runner/queue.ts";
+import { linkAssets } from "../../core/src/references/links.ts";
+import { addToQueue, MARKER, readQueue } from "../../core/src/runner/queue.ts";
 import { flatPng } from "../../core/test/references/pictures.ts";
-import { makeWorld, tempDir } from "../../core/test/runner/support.ts";
+import { batch, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -27,7 +28,8 @@ describe("a new asset from chosen ideas", {
   let browser: Browser;
   let server: ChildProcess;
   let base: string;
-  const { store } = makeWorld();
+  const world = makeWorld();
+  const { store } = world;
   const by = "owner";
   const queued = () => readQueue(store).flatMap(({ batch }) => batch.assets.map(({ id, brief }) => ({ id, brief })));
   const picture = async (title: string, hex: string, more: object = {}) =>
@@ -109,6 +111,16 @@ describe("a new asset from chosen ideas", {
     await removeReference(store, lead.id);
     await openPage("/gallery?asset=Rope-coil", "document.querySelector('.came-from')");
     assert.match(await browser.evaluate<string>("document.querySelector('.came-from').textContent"), /removed/);
+  });
+
+  test("an asset linked afterwards names its idea, and does not say it was drawn from it", async () => {
+    const idea = await picture("Harbour light", "#c8a028");
+    addToQueue(store, batch(world, "listed", ["lantern"], [stage("concept")]));
+    await linkAssets(store, [{ asset: "lantern", entries: [idea.id] }], "Fleet Task painter");
+    await openPage("/gallery?asset=lantern", "document.querySelector('.came-from')");
+    const text = await browser.evaluate<string>("document.querySelector('.came-from').textContent");
+    assert.match(text, /Harbour light\s*linked/);
+    assert.doesNotMatch(text, /Drawn with|copied into/);
   });
 
   test("one ticked picture can be the subject: it is saved with the asset and named in Came from", async () => {

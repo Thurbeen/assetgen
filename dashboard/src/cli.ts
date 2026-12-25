@@ -18,9 +18,10 @@ import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { savePipelineFor } from "./pipeline.ts";
-import { proposeReady, rowsIn } from "./proposing.ts";
+import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
+import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { jsonFile } from "./input.ts";
@@ -64,6 +65,7 @@ export const OPTIONS = {
   kind: { type: "string" },
   prompt: { type: "string" },
   use: { type: "string", multiple: true },
+  all: { type: "boolean" },
   subject: { type: "string" },
   pose: { type: "string" },
   designs: { type: "string" },
@@ -89,6 +91,7 @@ export const OPTIONS = {
 } as const;
 
 const TAKEN_BY: Record<string, string[]> = {
+  all: ["asset create-listed"],
   "dry-run": ["batch run"],
   hold: ["batch add", "final queue"],
   list: ["final queue"],
@@ -649,7 +652,8 @@ const statedDirection = (verb: "confirm" | "dismiss") => ({
   line: ({ version, state }: { version: number; state: string }) => `direction ${version} ${state}`,
 });
 
-async function createListed({ args, scope }: Call) {
+async function createListed({ args, values, scope }: Call) {
+  if (args.length && values.all) throw new Usage("asset create-listed takes IDs or --all, not both");
   const { proposals } = await ROUTES["GET /api/proposals"](scope());
   for (const id of args) {
     const named = proposals.find((proposal) => proposal.id === id);
@@ -658,6 +662,10 @@ async function createListed({ args, scope }: Call) {
   }
   const chosen = proposals.filter(({ id, state }) => (args.length ? args.includes(id) : state === "proposed"));
   if (!chosen.length) return { created: [], refused: [] };
+  if (!args.length && !values.all)
+    throw new Refusal(
+      `no ID named: this would create all ${chosen.length} proposed assets and queue designs for each; name the IDs, or add --all when the person said all of them`,
+    );
   const rows = chosen.map(({ id, name, kind, prompt, entries, subject, pose }) => ({
     id,
     name,
@@ -749,7 +757,7 @@ Object.assign(COMMANDS, {
   "direction dismiss": { ...statedDirection("dismiss") },
   "asset create-listed": {
     usage: "asset create-listed [ID...]",
-    help: `create the proposed assets the person chose from the list, or all that are still proposed, as they read now: each queues its first designs; ${AS_STATED}`,
+    help: `create the proposed assets the person chose from the list, or with --all every one still proposed, as they read now: each queues its first designs; ${AS_STATED}`,
     run: createListed,
     line: ({ created, refused }: Awaited<ReturnType<typeof createListed>>) =>
       [
@@ -785,9 +793,8 @@ Object.assign(COMMANDS, {
   },
   "asset propose": {
     usage: "asset propose [FILE]",
-    help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID,"pose":POSE}], subject and pose optional; only a person creates them, in the app',
-    run: ({ args: [file], scope }: Call) =>
-      file === undefined ? proposeReady(scope()) : ROUTES["POST /api/proposals"](scope(), { rows: rowsIn(file) }),
+    help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID,"pose":POSE,"ends_as":"2d"|"3d","family":TEXT}], the last four optional and "entries" [] for an asset with no idea; other keys are ignored and named; only a person creates them, in the app',
+    run: ({ args: [file], scope }: Call) => (file === undefined ? proposeReady(scope()) : proposeRows(scope(), file)),
     line: ({ added, reason }: Awaited<ReturnType<typeof proposeReady>>) =>
       reason ?? `proposed: ${added.map(({ name }) => name).join(", ")}`,
   },
@@ -808,7 +815,7 @@ Object.assign(COMMANDS, {
     line: ({ name }: { name: string }) => `${name} waits for a person`,
   },
 } satisfies Record<string, Command>);
-Object.assign(COMMANDS, CORE_COMMANDS, PERSON_COMMANDS);
+Object.assign(COMMANDS, CORE_COMMANDS, PERSON_COMMANDS, LINK_COMMANDS);
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
 

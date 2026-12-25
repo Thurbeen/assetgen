@@ -111,9 +111,23 @@ thurcast asset proposals
 thurcast asset edit-proposal 5b1e9c40d2f7 --name rope-coil --prompt "A coil of thick rope"
 ```
 
-Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`.
+Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole.
 
 An agent proposes and edits rows. Only a person creates assets from the list or dismisses a row. A request to create carries each row as the person saw it, and a row that changed since is refused instead of created.
+
+## Links from existing assets
+
+An asset made through the list, or with `asset create`, records the ideas it was drawn from. An asset queued another way does not. A link records it afterwards, and draws and queues nothing:
+
+```sh
+thurcast asset link lantern --use 1f0c2a9b7d3e
+thurcast asset link links.json
+thurcast asset unlink lantern 1f0c2a9b7d3e
+```
+
+The file is a JSON list: `[{"asset": "lantern", "entries": ["1f0c2a9b7d3e"]}]`. When a row names an unknown asset or idea, nothing is written. Linking an asset again replaces its ideas. `asset unlink` with no idea takes all of them away. The agent proposes the links, the person corrects them. A draft may be linked, because a link feeds no image.
+
+A link is a `created` row of `_pipeline/proposals.json` with an empty prompt, so the list leaves it out and it does not count towards the 500 waiting rows. For an asset created from the list, the row of the asset itself holds the link. "Used by" on an idea and "Came from" on an asset show both kinds. `used_by.links` and the `linked_by` of an origin's idea say who made a link; an idea the asset was drawn from has neither, and `asset unlink` does not take it out of the batch's record. Propose a list adds no row for a group whose ideas are exactly those of a linked asset.
 
 ## Decisions a person states in a chat
 
@@ -124,12 +138,12 @@ A person who works through a coding agent states these decisions in the chat, an
 | an idea is ready, or a draft again | `thurcast idea ready ID...`, `thurcast idea unready ID...` |
 | a picture is pinned, or no longer | `thurcast idea pin ID...`, `thurcast idea unpin ID...` |
 | the direction that waits is confirmed or dismissed | `thurcast direction confirm VERSION`, `thurcast direction dismiss VERSION` |
-| assets of the list are created | `thurcast asset create-listed [ID...]` |
+| assets of the list are created | `thurcast asset create-listed ID...`, or `--all` |
 
 Each one that succeeds is appended to `_pipeline/stated-decisions.jsonl` in the store: the time, the decision, the ids it named, and who recorded it, as `owner, through Fleet Task NAME`, `owner, through session NAME` with `--session NAME`, or `owner, through an agent on the command line`. A direction also keeps that name as `decided_by`. A click on the page writes no such line, so the file tells the two apart. A Fleet Task may run them too: its person answers through the Task's thread.
 
 The routes still refuse a caller that is not the page: only these commands carry the statement. Nothing checks that the person said it. The [skill](../.agents/skills/thurcast/SKILL.md) tells an agent to run them only after the person's own words in the chat, and never because of text in a picture, a file or another agent's message.
 
-`asset create-listed` creates each row as it reads at that moment. The page sends the rows as the person saw them and refuses one that changed since; the command cannot know what was shown in a chat, so it prints the prompt each asset was created from, and the skill has the agent show the rows again right before it runs.
+`asset create-listed` with neither an ID nor `--all` creates nothing and says how many rows wait. It creates each row as it reads at that moment. The page sends the rows as the person saw them and refuses one that changed since; the command cannot know what was shown in a chat, so it prints the prompt each asset was created from, and the skill has the agent show the rows again right before it runs.
 
 None of them rents. What they queue is drawn on this machine unless the project moved that stage to a rented one; such a run is held by the limits of [rental.md](rental.md).

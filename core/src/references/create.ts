@@ -16,6 +16,7 @@ import { MAX_STYLE_IMAGES, type StyleImage, type SubjectImage } from "../workers
 import { subjectColours } from "./colours.ts";
 import { inForce, readDirections, styleAroundASubject, styleInForce } from "./direction.ts";
 import { changingStyle, readLibrary, referencePath, sha256Of } from "./library.ts";
+import { readProposals } from "./proposals-file.ts";
 import { swatchOf } from "./swatch.ts";
 
 const COPIES = "references";
@@ -51,26 +52,37 @@ export function missingForStyle(store: string): string[] {
   ];
 }
 
+type Link = { asset: string; entry: string; by: string };
+
+const linksIn = (store: string): Link[] =>
+  readProposals(store).flatMap(({ state, asset, entries, proposed_by: by }) =>
+    state === "created" && asset !== undefined ? entries.map((entry) => ({ asset, entry, by })) : [],
+  );
+
 export type Origin = {
+  drawn: boolean;
   direction: number | null;
   subject: string | null;
   pose: SubjectPose | null;
-  entries: { id: string; title?: string }[];
+  entries: { id: string; title?: string; linked_by?: string }[];
 };
 
 export function originOf(store: string, asset: string): Origin | null {
   const brief = readQueue(store)
     .flatMap(({ batch }) => batch.assets)
     .find(({ id, brief: found }) => id === asset && found)?.brief;
-  if (!brief) return null;
+  const drawnFrom = brief?.entries ?? [];
+  const linked = linksIn(store).filter((link) => link.asset === asset && !drawnFrom.includes(link.entry));
+  if (!brief && !linked.length) return null;
   const library = readLibrary(store);
   return {
-    direction: brief.direction ?? null,
-    subject: brief.subject ?? null,
-    pose: brief.pose ?? null,
-    entries: (brief.entries ?? []).map((id) => {
+    drawn: brief !== undefined,
+    direction: brief?.direction ?? null,
+    subject: brief?.subject ?? null,
+    pose: brief?.pose ?? null,
+    entries: [...drawnFrom.map((entry) => ({ entry, by: undefined })), ...linked].map(({ entry: id, by }) => {
       const title = library.find((entry) => entry.id === id)?.title;
-      return { id, ...(title === undefined ? {} : { title }) };
+      return { id, ...(title === undefined ? {} : { title }), ...(by === undefined ? {} : { linked_by: by }) };
     }),
   };
 }
@@ -94,12 +106,19 @@ export const madeWith = (store: string, asset: string, project: ProjectConfig): 
 export const hasAssets = (store: string): boolean =>
   readQueue(store).some(({ batch }) => batch.assets.length > 0) || holdsAnAsset(store);
 
-export function assetsByEntry(store: string): Map<string, string[]> {
-  const uses = new Map<string, Set<string>>();
+export type Use = { asset: string; linked_by?: string };
+
+export function usesByEntry(store: string): Map<string, Use[]> {
+  const uses = new Map<string, Map<string, Use>>();
+  const note = (entry: string, use: Use) => {
+    const known = uses.get(entry) ?? new Map<string, Use>();
+    if (!known.has(use.asset)) known.set(use.asset, use);
+    uses.set(entry, known);
+  };
   for (const { batch } of readQueue(store))
-    for (const asset of batch.assets)
-      for (const entry of asset.brief?.entries ?? []) uses.set(entry, (uses.get(entry) ?? new Set()).add(asset.id));
-  return new Map([...uses].map(([entry, assets]) => [entry, [...assets]]));
+    for (const { id: asset, brief } of batch.assets) for (const entry of brief?.entries ?? []) note(entry, { asset });
+  for (const { asset, entry, by } of linksIn(store)) note(entry, { asset, linked_by: by });
+  return new Map([...uses].map(([entry, assets]) => [entry, [...assets.values()]]));
 }
 
 export const withSubject = (ids: string[], subject: string | undefined): string[] =>

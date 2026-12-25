@@ -161,7 +161,7 @@ describe("the ideas of a project over the API and the command line", () => {
 
     const after = await library();
     const used = after.entries.find(({ id }) => id === picture.body.id);
-    assert.deepEqual(used?.used_by, { directions: [1], assets: ["kettle"] });
+    assert.deepEqual(used?.used_by, { directions: [1], assets: ["kettle"], links: [] });
     assert.deepEqual(after.groups, [
       { name: "Pottery", entries: 1 },
       { name: "Harbour", entries: 1 },
@@ -208,6 +208,8 @@ describe("the ideas of a project over the API and the command line", () => {
       ["/api/proposals", {}],
       ["/api/proposals/edit", {}],
       ["/api/proposals/create", {}],
+      ["/api/asset/link", {}],
+      ["/api/asset/unlink", {}],
     ] as const) {
       const locked = await send(path, body, noSecret);
       assert.deepEqual([locked.status, locked.body.code], [401, "secret-required"], path);

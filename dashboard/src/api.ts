@@ -22,6 +22,8 @@ import {
   proposeList,
   editProposed,
   createFromList,
+  linkToIdeas,
+  unlinkFromIdeas,
   origin,
   propose,
   removeEntry,
@@ -196,6 +198,8 @@ export const PERSONAL_WRITES = {
   "POST /api/proposals": (scope: Scope, body: unknown) => proposeList(scope, body),
   "POST /api/proposals/edit": (scope: Scope, body: unknown) => editProposed(scope, body),
   "POST /api/proposals/create": (scope: Scope, body: unknown) => createFromList(scope, body),
+  "POST /api/asset/link": (scope: Scope, body: unknown) => linkToIdeas(scope, body),
+  "POST /api/asset/unlink": (scope: Scope, body: unknown) => unlinkFromIdeas(scope, body),
 };
 
 export const ROUTES = {

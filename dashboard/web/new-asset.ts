@@ -9,10 +9,11 @@ type Asked = Drawn & { prompt: string };
 type Start = Partial<Asked> & { leftOut?: number };
 type Created = { asset: string; batch: string; direction: number | null };
 type Origin = {
+  drawn: boolean;
   direction: number | null;
   subject: string | null;
   pose: string | null;
-  entries: { id: string; title?: string }[];
+  entries: { id: string; title?: string; linked_by?: string }[];
 };
 
 const USUAL_KIND = "prop";
@@ -265,16 +266,30 @@ export async function loadOrigin(asset: string) {
   render();
 }
 
+function howItWasDrawn({ drawn, direction, entries }: Origin): string {
+  const linked = entries.some(({ linked_by }) => linked_by !== undefined);
+  const copied = entries.some(({ linked_by }) => linked_by === undefined);
+  return [
+    ...(drawn
+      ? [
+          `Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.`,
+        ]
+      : []),
+    ...(copied ? ["The pictures were copied into the asset, so a later change on the board does not alter it."] : []),
+    ...(linked ? ["A linked idea was recorded afterwards; the images were not drawn from it."] : []),
+  ].join(" ");
+}
+
 export function cameFrom(asset: string): string {
   const found = origin?.asset === asset ? origin.found : null;
   if (!found) return "";
-  const { direction, subject, pose, entries } = found;
-  const links = entries.map(({ id, title }) =>
+  const { subject, pose, entries } = found;
+  const links = entries.map(({ id, title, linked_by }) =>
     title === undefined
       ? `<li class="muted">An idea removed since</li>`
-      : `<li><a class="btn ghost" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}">${esc(title)}</a>${id === subject ? `<span class="muted">subject: its form and colours${pose ? `. ${poseName(pose)}` : ""}</span>` : ""}</li>`,
+      : `<li><a class="btn ghost" data-nav href="${base}/ideas?idea=${encodeURIComponent(id)}">${esc(title)}</a>${id === subject ? `<span class="muted">subject: its form and colours${pose ? `. ${poseName(pose)}` : ""}</span>` : ""}${linked_by === undefined ? "" : `<span class="muted">linked</span>`}</li>`,
   );
-  return `<section class="came-from" aria-label="Came from"><h2>Came from</h2>${links.length ? `<ul>${links.join("")}</ul>` : `<p class="muted">No idea: its description alone.</p>`}<p class="muted">Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.${links.length ? " The pictures were copied into the asset, so a later change on the board does not alter it." : ""}</p></section>`;
+  return `<section class="came-from" aria-label="Came from"><h2>Came from</h2>${links.length ? `<ul>${links.join("")}</ul>` : `<p class="muted">No idea: its description alone.</p>`}<p class="muted">${howItWasDrawn(found)}</p></section>`;
 }
 
 export function initNewAsset(options: {
