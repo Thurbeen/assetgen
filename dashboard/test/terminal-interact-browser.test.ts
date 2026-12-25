@@ -295,7 +295,10 @@ esac
     await browser.until(`${LINES}.some((line) => line.startsWith("row 1 "))`, "the agent's screen");
     assert.equal(await browser.evaluate(`${TERM}.buffer.active.type`), "alternate");
     await fitted("on opening");
-    assert.equal(await browser.evaluate(`${TERM}.buffer.active.length === ${TERM}.rows`), true, "no stray scrollback");
+    await browser.until(
+      `${TERM}.buffer.active.type === "alternate" && ${TERM}.buffer.active.length === ${TERM}.rows`,
+      "the alternate screen without scrollback, once the fit's redraw has arrived",
+    );
     await browser.wheel(PANE, -120);
     await eventually(
       () => typed().includes(WHEEL_UP),
