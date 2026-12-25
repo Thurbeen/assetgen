@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "klein"))
 
 from PIL import Image
 
+from thurcast_dense.activity import Activity
 from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, comfyui, fetch_source, started
 from thurcast_dense.graph import Asked, Workflow, workflow_of
 from thurcast_dense.interface import SNAPSHOT
@@ -38,9 +39,9 @@ def lay_out(folders: Folders) -> None:
     folders.coarse.write_bytes(glb(1))
 
 
-def check(comfy: Comfy, asked: Asked, flow: Workflow) -> None:
+def check(comfy: Comfy, folders: Folders, asked: Asked, flow: Workflow) -> None:
     try:
-        comfy.run(flow)
+        comfy.run(flow, Activity("check", folders.log))
     except ComfyFailed as stopped:
         if NO_WEIGHTS not in str(stopped):
             raise
@@ -63,7 +64,7 @@ def main() -> None:
         with started(comfyui(source, "--cpu"), folders) as comfy:
             workflows = every_workflow()
             for asked, flow in workflows:
-                check(comfy, asked, flow)
+                check(comfy, folders, asked, flow)
             nodes = comfy.ask("/object_info")
     used = sorted({node["class_type"] for _, flow in workflows for node in flow.graph.values()})
     kept = {name: {key: without_words(nodes[name][key]) for key in KEPT} for name in used}

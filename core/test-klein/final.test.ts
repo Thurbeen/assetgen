@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type FinalReport, FINAL_MODELS } from "../src/final.ts";
 import { pickDesign } from "../src/gate-1.ts";
 import { addReference } from "../src/references/library.ts";
@@ -23,7 +24,7 @@ import {
   startProvider,
   writeSettings,
 } from "../test/rental/support.ts";
-import { CLI, cli, cliJson, readManifestJson, type World } from "../test/runner/support.ts";
+import { CLI, cli, cliJson, cliStart, readManifestJson, type World } from "../test/runner/support.ts";
 import { PROFILE, PYTHON, run, WORKER_DIR, world as emptyWorld } from "./support.ts";
 
 const A40 = "NVIDIA A40";
@@ -281,6 +282,37 @@ test("the token reaches the machine as a secret of the provider and nothing else
   assert.match(ran.stdout, /failed .*the machine said \*\*\*/);
   for (const file of filesUnder(world.store)) assert.equal(readFileSync(file).includes(TOKEN), false, file);
   assert.doesNotMatch(ran.stdout + ran.stderr + JSON.stringify(queued), new RegExp(TOKEN));
+});
+
+test("a token the machine prints while it works is hidden in the progress and the log of its job", async (t) => {
+  const { world, project, provider } = await previewed(t);
+  const running = { step: `reading ${TOKEN}`, quiet_seconds: 0, log: `loaded with ${TOKEN}` };
+  await provider.behave({ running, never_finish: true });
+  pick(world, "walker");
+  queueFinal(world, project);
+  const runner = cliStart(world, "run");
+  const jobs = join(world.store, "_pipeline", "jobs");
+  const textsNamed = (name: string) =>
+    (existsSync(jobs) ? readdirSync(jobs) : [])
+      .map((job) => join(jobs, job, name))
+      .filter((file) => existsSync(file))
+      .map((file) => readFileSync(file, "utf8"));
+  const told = async (name: string, words: RegExp) => {
+    for (const giveUpAt = Date.now() + 15_000; Date.now() < giveUpAt; await sleep(20)) {
+      const text = textsNamed(name).find((each) => words.test(each));
+      if (text !== undefined) return text;
+    }
+    throw new Error(`${name} never said ${words}`);
+  };
+
+  const progress = await told("progress.json", /reading/);
+  const log = await told("worker.log", /loaded with/);
+  await provider.behave({ never_finish: false });
+  assert.equal(await runner.exited, 0);
+
+  assert.match(progress, /reading \*\*\*/);
+  assert.equal(log, "loaded with ***");
+  for (const file of filesUnder(world.store)) assert.equal(readFileSync(file).includes(TOKEN), false, file);
 });
 
 test("a secret the provider would not delete is deleted by the next run or watchdog", async (t) => {

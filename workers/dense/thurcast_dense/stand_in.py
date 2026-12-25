@@ -27,6 +27,7 @@ IMAGE_SIDE = 64
 TRIANGLE_BYTES = 12
 SMALL_FULL_MESH_TRIANGLES = 1000
 STALL_SECONDS = 3600
+SLOW_STEP_SECONDS = 0.2
 
 
 def stand_in(options: list[str]) -> Command:
@@ -100,6 +101,7 @@ class StandIn:
 
     def run(self, prompt: str, graph: Graph) -> None:
         self._prompt = prompt
+        print("got prompt", flush=True)
         self.tell("execution_start")
         for name, node in graph.items():
             self.tell("executing", node=name)
@@ -107,6 +109,8 @@ class StandIn:
                 return
             if node["class_type"] == SAMPLER_NODE:
                 for step in range(1, node["inputs"]["steps"] + 1):
+                    if (name, self._fault) == (self._faulty, "slow"):
+                        time.sleep(SLOW_STEP_SECONDS)
                     self.tell("progress", node=name, value=step, max=node["inputs"]["steps"])
             saved = self._saved(node, graph)
             if saved:

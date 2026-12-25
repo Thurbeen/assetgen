@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { readLogTail } from "../../src/runner/journal.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
 import { type StepProgress, stepsReport } from "../../src/steps.ts";
 import { addBatch, cliJson, cliStart, type World } from "../runner/support.ts";
@@ -13,6 +14,7 @@ import {
   instanceRecords,
   rentalWorld,
   rentedBatch,
+  rentedWorker,
   startProvider,
   writeSettings,
 } from "./support.ts";
@@ -34,13 +36,18 @@ function pinnedPicture(world: World, asset: string, bytes: number) {
 async function rentedPictures(
   t: TestContext,
   behaviour: Behaviour,
-  { limitMs = 300, bytes = SMALL, params = {} }: { limitMs?: number; bytes?: number; params?: object } = {},
+  {
+    limitMs = 300,
+    bytes = SMALL,
+    params = {},
+    rental = {},
+  }: { limitMs?: number; bytes?: number; params?: object; rental?: object } = {},
 ) {
   const world = rentalWorld();
   world.env["THURCAST_REQUEST_TIMEOUT_MS"] = String(limitMs);
   const provider = await startProvider(t, behaviour);
   writeSettings(world, enabled(provider));
-  const batch = rentedBatch("b1", ["anvil", "barrel"], { ...params });
+  const batch = rentedBatch("b1", ["anvil", "barrel"], { ...params }, { workers: { gpu: rentedWorker(rental) } });
   for (const asset of batch.assets) asset.inputs = { shape: { "picture.png": pinnedPicture(world, asset.id, bytes) } };
   addBatch(world, batch);
   return { world, provider };
@@ -202,17 +209,49 @@ test("an upload that still moves is not shown as a machine without an answer", a
 });
 
 test("after the upload the step says what the machine does and since when, with its files counted", async (t) => {
-  const { world, provider } = await rentedPictures(t, { phase: "load", never_finish: true }, { limitMs: 60_000 });
+  const { world, provider } = await rentedPictures(
+    t,
+    { running: { phase: "load" }, never_finish: true },
+    { limitMs: 60_000 },
+  );
   const running = cliStart(world, "run");
 
   const preparing = await progressThat(world, ({ message }) => message === "preparing the model on the machine");
   assert.ok(Date.parse(preparing.since ?? "") <= Date.now(), preparing.since);
   assert.equal(instanceRecords(world)[0]?.transfers?.files, 1);
 
-  await provider.behave({ phase: "compute" });
+  await provider.behave({ running: { phase: "compute" } });
   const drawing = await progressThat(world, ({ message }) => message === "drawing on the machine");
   assert.ok(Date.parse(drawing.since ?? "") > Date.parse(preparing.since ?? ""));
 
   await provider.behave({ never_finish: false });
   assert.equal(await running.exited, 0);
+});
+
+test("a job that fails before its machine works on it does not show the log of an earlier try", async (t) => {
+  const { world, provider } = await rentedPictures(
+    t,
+    { running: { phase: "compute", quiet_seconds: 0, log: "the first try" }, never_finish: true },
+    { limitMs: 3000, rental: { max_job_seconds: 0.5 } },
+  );
+  assert.match(run(world).report.failed[0]?.error ?? "", /did not end within 0\.5 s/);
+  const [log = ""] = readdirSync(join(world.store, "_pipeline", "logs"));
+  const jobKey = log.replace(/\.log$/, "");
+  assert.equal(readLogTail(world.store, jobKey), "the first try");
+
+  await provider.behave({ mute_worker: true });
+  const { report } = run({ ...world, env: { ...world.env, THURCAST_REQUEST_TIMEOUT_MS: "300" } });
+
+  assert.match(report.failed[0]?.error ?? "", /sending picture\.png to the machine stopped/);
+  assert.equal(readLogTail(world.store, jobKey), undefined);
+});
+
+test("a machine that reports an impossible time without a sign of life does not break the job", async (t) => {
+  const { world } = await rentedPictures(
+    t,
+    { running: { phase: "compute", quiet_seconds: 1e300 } },
+    { limitMs: 30_000, params: { sleep_ms: 1000 } },
+  );
+  const { code, stderr } = run(world);
+  assert.equal(code, 0, stderr);
 });

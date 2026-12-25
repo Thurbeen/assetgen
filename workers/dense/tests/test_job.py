@@ -16,6 +16,7 @@ from thurcast_klein.gpu import no_gpu, nvidia_smi
 from thurcast_klein.server import SCHEMAS, Worker
 
 from thurcast_dense import comfy
+from thurcast_dense.activity import LOG_TAIL_BYTES, Activity
 from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, fetch_source, started
 from thurcast_dense.graph import Asked, workflow_of
 from thurcast_dense.job import Planned, place_inputs
@@ -51,8 +52,23 @@ class Jobs(unittest.TestCase):
         registers_after_seconds = 0.5
         late = stand_in(["--listens-after", str(registers_after_seconds)])
         with started(late, Folders(self.folder)) as running, ThreadPoolExecutor() as pool:
-            ran = pool.submit(running.run, workflow_of(Asked("trellis-2", 1, 1024, 10, True)))
+            asked = Asked("trellis-2", 1, 1024, 10, True)
+            ran = pool.submit(running.run, workflow_of(asked), Activity("job", self.folder / "comfyui.log"))
             self.assertIn("mesh.glb", ran.result(timeout=10).files)
+
+    def test_a_long_log_is_told_from_the_start_of_a_line(self) -> None:
+        log = self.folder / "comfyui.log"
+        log.write_text("cut in the middle\n" + "x" * (LOG_TAIL_BYTES - 8) + "\n")
+        self.assertEqual(Activity("job", log).told()["log"], "x" * (LOG_TAIL_BYTES - 8) + "\n")
+
+        redraws = "".join(f"\r{at:05} of a long download" for at in range(1000))
+        log.write_text(f"got prompt\n{redraws}")
+        told = Activity("job", log).told()["log"]
+        self.assertRegex(told, r"\A\d{5} of a long download\r")
+        self.assertTrue(told.endswith("00999 of a long download"))
+
+        log.write_text("whole\n")
+        self.assertEqual(Activity("job", log).told()["log"], "whole\n")
 
     def test_a_result_names_the_card_of_a_worker_that_uses_one(self) -> None:
         def device_of(cards: str, probe: Any) -> Any:

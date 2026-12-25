@@ -379,6 +379,7 @@ type Step = {
     message?: string;
     since?: string;
     silent_since?: string;
+    last_sign_at?: string;
     gpu_memory_mib?: number;
     series: Record<string, [number, number][]>;
     samples: StepFile[];
@@ -4631,7 +4632,7 @@ function progressBlock(step: Step, group: string): string {
   const share = p.step !== undefined && p.total ? Math.min(100, (p.step / p.total) * 100) : undefined;
   return `<div class="progress-block">
     ${share !== undefined ? `<div class="bar" role="progressbar" aria-valuenow="${Math.round(share)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(step.label)} progress"><i style="width:${share}%;background:var(--arcane)"></i></div>` : ""}
-    <div class="mono note">${[p.step !== undefined ? `${p.unit ?? "step"} ${p.step}${p.total ? ` of ${p.total}` : ""}` : "", p.gpu_memory_mib !== undefined ? `GPU memory ${p.gpu_memory_mib} MiB` : "", p.message && (p.silent_since ?? p.since) ? `${p.message} since ${clock(p.silent_since ?? p.since)}` : (p.message ?? "")].filter(Boolean).map(esc).join(" · ")}</div>
+    <div class="mono note">${[p.step !== undefined ? `${p.unit ?? "step"} ${p.step}${p.total ? ` of ${p.total}` : ""}` : "", p.gpu_memory_mib !== undefined ? `GPU memory ${p.gpu_memory_mib} MiB` : "", p.message && (p.silent_since ?? p.since) ? `${p.message} since ${clock(p.silent_since ?? p.since)}` : (p.message ?? ""), p.last_sign_at ? `last sign of life ${clock(p.last_sign_at)}` : ""].filter(Boolean).map(esc).join(" · ")}</div>
     ${Object.entries(p.series)
       .map(([name, points]) => seriesChart(name, points))
       .join("")}
