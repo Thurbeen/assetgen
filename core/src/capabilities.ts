@@ -102,7 +102,7 @@ export const CAPABILITIES: Capability[] = [
   entry("pipeline.queue", "pipeline", "Queue a batch of assets, or list the queue", {
     pages: ["/pipeline"],
     file: "_pipeline/queue/BATCH.json",
-    commands: ["batch add FILE [--hold]", "batch list"],
+    commands: ["batch add FILE [--title TEXT] [--hold]", "batch list"],
     core: ["queue add FILE", "queue"],
   }),
   entry("pipeline.run", "pipeline", "Run every job of the queued batches that can start", {
@@ -342,6 +342,18 @@ export const CAPABILITIES: Capability[] = [
     file: "ASSET/manifest.json",
     commands: ["run show ASSET"],
     routes: ["GET /api/asset?id=ASSET"],
+  }),
+  entry("assets.steps", "assets", "See what made an asset: its versions, and each step of one with its facts", {
+    file: "ASSET/manifest.json",
+    commands: ["asset steps ASSET [--version N]"],
+    routes: ["GET /api/asset-steps?asset=ASSET&version=N"],
+    limit: "a fact a record does not hold reads not recorded; the page for it does not exist yet",
+  }),
+  entry("assets.compare", "assets", "Compare two versions of an asset step by step, with one sheet of their pictures", {
+    file: "ASSET/manifest.json",
+    commands: ["asset compare ASSET [N] [M]"],
+    routes: ["GET /api/asset-compare?asset=ASSET&a=N&b=M"],
+    limit: "the route gives the comparison without the sheet, which only the command draws",
   }),
   entry("assets.files", "assets", "Open a file, an image or a thumbnail from the store", {
     pages: ["/assets"],

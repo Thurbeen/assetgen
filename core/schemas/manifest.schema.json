@@ -37,6 +37,11 @@
             "type": "string",
             "description": "the redo comment this round answers"
           },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "the version of the asset the round belongs to, written when the round is created; absent in an older round, whose version is read from its inputs"
+          },
           "stages": {
             "type": "object",
             "additionalProperties": {

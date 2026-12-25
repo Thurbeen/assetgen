@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
-import type { AssetSteps, StepFile } from "../../core/src/steps.ts";
+import { type AssetSteps, inTheOrderTheyRan, type StepFile } from "../../core/src/steps.ts";
 import type { ROUTES } from "./api.ts";
 import type { Config } from "./config.ts";
 import { IMAGE_REVIEW } from "./inbox.ts";
@@ -14,9 +14,9 @@ export const absolute = (config: Config, path: string) => resolve(fileIn(config.
 
 type LocatedFile = StepFile & { file?: string };
 
-const located =
+export const located =
   (config: Config) =>
-  (output: StepFile): LocatedFile =>
+  <File extends StepFile>(output: File): File & LocatedFile =>
     output.path && placeOf(config.store, output.path) !== "missing"
       ? { ...output, file: absolute(config, output.path) }
       : output;
@@ -69,7 +69,7 @@ export function stepLines(
         .flatMap(({ file }) => file ?? []);
       return [
         `${asset.id}  ${asset.kind}`,
-        ...asset.runs.flatMap((run) => [`  ${run.batch}  ${run.round}  ${standingOf(run)}`, ...factsOf(run)]),
+        ...asset.runs.flatMap((run) => [`  ${run.title ?? run.batch}  ${standingOf(run)}`, ...factsOf(run)]),
         ...[...new Set(files)].map((file) => `  ${file}`),
       ];
     })
@@ -88,7 +88,7 @@ export function locatedTimeline(config: Config, timeline: Timeline, { assets }: 
   );
   return {
     ...timeline,
-    runs: drawn?.runs ?? [],
+    runs: (drawn?.runs ?? []).map((run) => ({ ...run, steps: inTheOrderTheyRan(run.steps) })),
     previews: drawn?.previews ?? [],
     rounds: timeline.rounds.map((round) => ({
       ...round,

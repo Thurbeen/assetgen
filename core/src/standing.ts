@@ -23,6 +23,7 @@ export type StageCounts = { done: number; failed: number; total: number };
 
 export type BatchStanding = {
   name: string;
+  title?: string;
   standing: Standing;
   stages: StageCounts;
   approval?: "none asked";
@@ -325,6 +326,7 @@ export function everyBatch(report: StandingReport, runnerWorks: boolean, held: S
       const batch = rowsIn.get(name) ?? [];
       return {
         name,
+        ...(run.title === undefined ? {} : { title: run.title }),
         stages: stageCounts(rows, batch),
         ...(asksNoApproval((runsOf.get(name) ?? []).flatMap((each) => each.steps)) ? { approval: "none asked" } : {}),
         ...standOf(name, run, batch, { rows, waiting, waits, machines: report.rentals.instances, held, runnerWorks }),

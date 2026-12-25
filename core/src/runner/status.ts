@@ -2,6 +2,7 @@ import { applyReviews, entryProblems, loadManifests, planBatch, readReviews, typ
 import { type RecordedEvent, ranByAnotherBatch, readEvents } from "./journal.ts";
 import { readQueue } from "./queue.ts";
 import type { BatchState, QueueEntry } from "./schema.ts";
+import { batchTitles } from "./titles.ts";
 
 export type StageStatus = {
   stage: string;
@@ -17,6 +18,7 @@ export type StatusReport = {
   store: string;
   batches: {
     name: string;
+    title: string;
     state: BatchState;
     refusal?: string;
     stop?: QueueEntry["stop"];
@@ -26,14 +28,17 @@ export type StatusReport = {
 
 export type QueueReport = {
   store: string;
-  batches: { name: string; state: BatchState; assets: number; stages: string[] }[];
+  batches: { name: string; title: string; state: BatchState; assets: number; stages: string[] }[];
 };
 
 export function queueReport(store: string): QueueReport {
+  const entries = readQueue(store);
+  const titles = batchTitles(entries);
   return {
     store,
-    batches: readQueue(store).map(({ state, batch }) => ({
+    batches: entries.map(({ state, batch }) => ({
       name: batch.name,
+      title: titles.get(batch.name) ?? batch.name,
       state,
       assets: batch.assets.length,
       stages: batch.stages.map((stage) => stage.stage),
@@ -99,6 +104,7 @@ export function statusReport(store: string): StatusReport {
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const noteOf = (plan: StagePlan) => (plan.kind === "done" ? decisions.get(plan.record)?.note : undefined);
   const events = readEvents(store);
+  const titles = batchTitles(entries);
   return {
     store,
     batches: entries.map((entry) => {
@@ -106,6 +112,7 @@ export function statusReport(store: string): StatusReport {
       const plans = refusal ? [] : planBatch(store, entry.batch, manifests, decisions);
       return {
         name: entry.batch.name,
+        title: titles.get(entry.batch.name) ?? entry.batch.name,
         state: refusal ? "refused" : entry.state,
         ...(refusal ? { refusal } : {}),
         ...(entry.stop ? { stop: entry.stop } : {}),
@@ -121,7 +128,7 @@ export function statusReport(store: string): StatusReport {
 export function statusLines(report: StatusReport): string[] {
   if (report.batches.length === 0) return [`no batch in the queue of ${report.store}`];
   return report.batches.flatMap((batch) => [
-    `batch ${batch.name}: ${batch.state}${batch.refusal ? ` (${batch.refusal})` : ""}${batch.stop ? ` (${batch.stop.reason}, at ${batch.stop.at})` : ""}`,
+    `batch ${batch.title}: ${batch.state}${batch.refusal ? ` (${batch.refusal})` : ""}${batch.stop ? ` (${batch.stop.reason}, at ${batch.stop.at})` : ""}`,
     ...batch.assets.flatMap((asset) =>
       asset.stages.map((s) =>
         `  ${asset.id}  ${s.stage}  ${s.state}  ${s.round ?? "-"}  ${s.error ?? s.waiting ?? s.note ?? ""}`.trimEnd(),
@@ -133,6 +140,6 @@ export function statusLines(report: StatusReport): string[] {
 export function queueLines(report: QueueReport): string[] {
   if (report.batches.length === 0) return [`no batch in the queue of ${report.store}`];
   return report.batches.map(
-    (batch) => `${batch.name}  ${batch.state}  ${batch.assets} assets  ${batch.stages.join(", ")}`,
+    (batch) => `${batch.title}  ${batch.state}  ${batch.assets} assets  ${batch.stages.join(", ")}`,
   );
 }

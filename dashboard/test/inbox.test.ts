@@ -156,7 +156,7 @@ test("the earlier round is the one the redo was asked on, for each stage that sh
   decide(world, "lamp", "redo", "larger letters", "poster");
   cli(world, "run");
   const { stage: at, round, earlier } = itemOf(world, "lamp");
-  assert.deepEqual([at, round], ["poster", "r1-2"]);
+  assert.deepEqual([at, round], ["poster", "r1-3"]);
   assert.deepEqual(earlier, { round: "r1", note: "larger letters", pictures: ["lamp/poster/r1/poster.png"] });
 });
 

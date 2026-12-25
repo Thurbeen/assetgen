@@ -12,6 +12,7 @@ import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 import { bulkRootOf, fileIn } from "../bulk.ts";
+import { type PlacedStep, type Placement, placedSteps, placementOf, producersOf } from "../versions.ts";
 import { type Executor, executorOf, storageProblems, writesTo } from "./stage-settings.ts";
 
 export const RANK: Record<StageState, number> = {
@@ -105,6 +106,14 @@ export function readReviews(store: string): Review[] {
   return existsSync(path) ? parseReviews(readJson(path), path).entries : [];
 }
 
+export function reviewedManifest(store: string, asset: string): Manifest | undefined {
+  const stored = loadManifest(store, asset);
+  if (!stored) return undefined;
+  const manifest = withItsOwnRecords(stored);
+  applyReviews(store, new Map([[asset, manifest]]), readReviews(store));
+  return manifest;
+}
+
 export type Decision = { state: StageState; comment: string; note?: string; requestedAt?: string; answeredBy?: string };
 
 const sha256OfFileSync = (path: string) =>
@@ -189,6 +198,7 @@ export type Todo = {
   identity: JobIdentity;
   inputs: JobInput[];
   round: string;
+  version: number;
   redo?: { of: string; comment: string };
   priority: number;
   previous?: StageRecord;
@@ -227,11 +237,31 @@ function ranWithAnotherAdapter(
   return undefined;
 }
 
-function freeRound(manifest: Manifest | undefined, stage: string, first: string): string {
+type RoundPlace = { round: string; version: number };
+
+function roundFor(
+  manifest: Manifest | undefined,
+  placed: PlacedStep[],
+  { stage, key, first }: { stage: string; key: string; first: string },
+  { version, from }: Placement,
+  claimed: Map<string, number>,
+): RoundPlace {
   for (let attempt = 1; ; attempt += 1) {
     const round = attempt === 1 ? first : `${first}-${attempt}`;
-    const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage);
-    if (!isProduced(record) && record?.state !== "redo") return round;
+    const made = own(manifest?.rounds ?? {}, round);
+    if (!made) {
+      if ((claimed.get(round) ?? version) !== version) continue;
+      claimed.set(round, version);
+      return { round, version };
+    }
+    const record = own(made.stages, stage);
+    if (isProduced(record) || record?.state === "redo") continue;
+    const inRound = placed.filter((step) => step.round === round);
+    const held = made.version ?? inRound[0]?.version ?? version;
+    const isThisVersion = held === version && inRound.every((step) => step.version === version);
+    const onlyTheUnfinishedStep = record !== undefined && inRound.length === 1;
+    const isAnUnfinishedRerun = onlyTheUnfinishedStep && from !== undefined && held > from;
+    if (record?.job_key === key || isThisVersion || isAnUnfinishedRerun) return { round, version: held };
   }
 }
 
@@ -274,6 +304,8 @@ function planAsset(
   failed: FailedInThisRun,
 ): StagePlan[] {
   const plans = new Map<string, StagePlan>();
+  const claimed = new Map<string, number>();
+  let placed: PlacedStep[] | undefined;
   const underWay = Object.values(manifest?.rounds ?? {}).some(({ stages }) =>
     Object.values(stages).some((record) => isProduced(record) || record.state === "redo"),
   );
@@ -362,13 +394,23 @@ function planAsset(
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
+      placed ??= placedSteps(manifest);
+      const answering = redo ? redoneStep(placed, definition.stage, decisions, redo.of) : undefined;
+      const place = placementOf(placed, {
+        stage: definition.stage,
+        producers: producersOf(placed, identity.inputs),
+        isSameRun: ({ record }) => record.run?.batch === batch.name,
+        ...answering,
+      });
+      const waiting = !redo && place.from !== undefined ? redoneStep(placed, definition.stage, decisions) : undefined;
+      if (waiting) redo = { of: waiting.redone.round, comment: waiting.comment };
       plans.set(definition.stage, {
         ...at,
         kind: "runnable",
         key,
         identity,
         inputs,
-        round: freeRound(manifest, definition.stage, batch.round),
+        ...roundFor(manifest, placed, { stage: definition.stage, key, first: batch.round }, place, claimed),
         priority,
         executor: executorOf(definition),
         writes_to: writesTo(store, definition.storage),
@@ -379,6 +421,14 @@ function planAsset(
     }
   }
   return [...plans.values()];
+}
+
+function redoneStep(placed: PlacedStep[], stage: string, decisions: Reviewed["decisions"], round?: string) {
+  const redone = placed.findLast((step) => step.stage === stage && (round === undefined || step.round === round));
+  const decision = redone && decisions.get(redone.record);
+  if (!decision || decision.state !== "redo" || (round === undefined && decision.answeredBy)) return undefined;
+  const { comment, requestedAt } = decision;
+  return { redone, comment, ...(requestedAt === undefined ? {} : { requestedAt }) };
 }
 
 function unpinnedTryOf(

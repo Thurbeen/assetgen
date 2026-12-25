@@ -21,6 +21,7 @@ export type PathStep = { name: string; needs: string[]; counts: NodeCounts; gate
 
 export type PathBatch = {
   name: string;
+  title?: string;
   standing: Standing;
   reason?: string;
   done: number;
@@ -159,13 +160,14 @@ function lineOf({ name, runs, jobs }: Batch, report: StandingReport, now: Runner
   const [row] = everyBatch(alone, now.runnerWorks, now.held);
   if (!row) return [];
   const redone = redoneJobs(jobs);
-  const { standing, reason, stages } = row;
+  const { standing, reason, stages, title } = row;
   const machines = report.rentals.instances;
   const startedBy = machines.findLast((machine) => machine.batch === name && machine.started_by)?.started_by;
   const running = stagesOf(runs).filter(({ state }) => state === "running").length;
   return [
     {
       name,
+      ...(title === undefined ? {} : { title }),
       standing,
       ...(reason === undefined ? {} : { reason }),
       ...stages,

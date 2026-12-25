@@ -11,13 +11,16 @@ import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { agentNamed, COMMAND_LINE_AGENT } from "../../core/src/run-starter.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
-import type { Scope } from "./api.ts";
+import { ROUTES, type Scope } from "./api.ts";
+import type { StepFacts } from "./asset-versions.ts";
 import { assetList, type ListedAsset } from "./asset-list.ts";
 import type { Command } from "./cli.ts";
 import type { Config } from "./config.ts";
-import { absolute } from "./pictures.ts";
+import { absolute, located } from "./pictures.ts";
 import { newestPicture, Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
+import { type PicturePair, type VersionPictures, versionSheet } from "./sheet.ts";
+import { assetStepsLines, type ComparisonWithSheet, comparisonLines } from "./version-lines.ts";
 
 const wrongUsage = (message: string): never => {
   throw new Refused(400, message);
@@ -94,6 +97,37 @@ function kindFor({ config }: Scope, asset: string, asked: string | undefined): s
   return kind;
 }
 
+const withPaths = (config: Config, step: StepFacts) => ({ ...step, files: step.files.map(located(config)) });
+
+const picturesOf = (step: StepFacts, version: number): VersionPictures => ({
+  label: `Version ${version}  ${step.label}`,
+  stage: step.step,
+  round: step.round,
+  files: step.files.map(({ path }) => path),
+});
+
+async function compareWithSheet(scope: Scope, asset: string, a?: string, b?: string): Promise<ComparisonWithSheet> {
+  const { config } = scope;
+  const found = ROUTES["GET /api/asset-compare"](scope, { asset, a, b });
+  const compared = {
+    ...found,
+    steps: found.steps.map((pair) => ({
+      ...pair,
+      a: pair.a && withPaths(config, pair.a),
+      b: pair.b && withPaths(config, pair.b),
+    })),
+  };
+  const pairs = found.steps.flatMap(({ a: left, b: right, same_record }): PicturePair[] =>
+    left && right && !same_record ? [[picturesOf(left, found.a.version), picturesOf(right, found.b.version)]] : [],
+  );
+  try {
+    return { ...compared, sheet: await versionSheet(config, asset, pairs) };
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return { ...compared, sheet: null, no_sheet: error.message };
+  }
+}
+
 type Added = {
   asset: string;
   batch: string;
@@ -150,11 +184,27 @@ export const ASSET_COMMANDS: Record<string, Command> = {
     run: ({ values, scope }) => listAssets(scope(), typeNamed(values.type), values.kind ?? null),
     line: listLines,
   },
+  "asset steps": {
+    usage: "asset steps ASSET",
+    help: "what made ASSET: its versions, each with its date and the comment that led to it, and the steps of the newest one, or of --version N, in the order they ran, with the model, its revision and licence, the settings, the place, the time and the cost of each; a fact no record holds is not recorded",
+    route: "GET /api/asset-steps",
+    run: ({ args: [asset], values, scope }) => {
+      const report = ROUTES["GET /api/asset-steps"](scope(), { asset, version: values.version });
+      return { ...report, steps: report.steps.map((step) => withPaths(scope().config, step)) };
+    },
+    line: assetStepsLines,
+  },
+  "asset compare": {
+    usage: "asset compare ASSET [N] [M]",
+    help: "two versions of ASSET, by default the two newest, step under step: what differs in the settings, the model, the place, the time and the cost, which steps were kept, and one PNG of the pictures of both versions",
+    run: ({ args: [asset, a, b], scope }) => compareWithSheet(scope(), asset as string, a, b),
+    line: comparisonLines,
+  },
   "asset add-model": {
     usage: "asset add-model ASSET MODEL.glb",
     help: "add a finished .glb made elsewhere as the 3D result of ASSET, to review like any other: --still RENDER.png is the render the lists show, --picture FILE the picture it was made from, by default the newest one the asset has, --kind KIND is needed for an asset that is not in the project yet, and --made-with TEXT and --licence TEXT record what made it and under which licence; the files are copied, and nothing is rented",
     run: addModel,
-    line: ({ asset, round, state, next, has_picture }: Added) =>
-      `${asset}: the model is round ${round}, ${state}${has_picture ? "" : ", with no picture linked"}\nnext: ${next}`,
+    line: ({ asset, state, next, has_picture }: Added) =>
+      `${asset}: the model is added, ${state}${has_picture ? "" : ", with no picture linked"}\nnext: ${next}`,
   },
 };

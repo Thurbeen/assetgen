@@ -132,6 +132,21 @@ Each stage of a run gives two steps: `<stage>`, done once its outputs are record
 
 A ready step's `ahead` counts the jobs the runner starts before it, from the runner's own `runOrder`. The runner plans again after every job, so a job a finishing stage unlocks can still go first, and a live rental session, which starts its own jobs first, is not reflected.
 
+### Versions of an asset
+
+An asset is the steps that were really run for it, read from its manifest alone: no saved pipeline and no list of stages orders or names them. `core/src/versions.ts` groups them in versions and orders the steps of each one by their needs, joined by the sha256 of their inputs and outputs, then by the time they started.
+
+- The first steps are Version 1. A redo, or a rerun of a step that its starting version already has, starts the next version. Any other step joins the version that made its inputs, or the newest version when nothing in the asset made them. The steps of one batch that run again together are one version.
+- A step made from an earlier version's result keeps the steps before it: the new version lists them as kept, and they point at the records of the earlier one.
+- A version carries the redo comment that led to it. Its time and cost count its own steps only, with the number of steps that recorded none.
+- A round written before versions gets its number by the same rule each time it is read, step by step: a step made after a redo could then land in the first round.
+
+`thurcast asset steps ASSET [--version N]` prints the versions and the steps of one, each with its model and revision, place and GPU, time and cost; a missing fact reads `not recorded`. `thurcast asset compare ASSET [N] [M]` puts two versions step under step, by default the two newest, and draws one sheet of the pictures of the steps that ran again. `GET /p/<project>/api/asset-steps?asset=ID&version=N` and `GET /p/<project>/api/asset-compare?asset=ID&a=N&b=M` serve the same answers to a page, without the sheet and without absolute paths.
+
+### Batch titles
+
+People read a batch by its title: the one given with `--title`, else one made from its steps and assets each time it is read, such as `Picture for 28 assets` or `Shape, Reduce for lantern`. Equal titles are told apart by the date, then by a number (`core/src/runner/titles.ts`). The JSON of the reports has `title` beside `name`, and every command that takes a batch accepts either.
+
 ### Plug in a new step
 
 Add the stage to a batch with its worker and its `gate`; the step then shows with its state, times, files, checks and log.

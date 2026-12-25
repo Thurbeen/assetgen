@@ -115,6 +115,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     assert.deepEqual(statusOf(at).batches, [
       {
         name: "previews-kettle",
+        title: "Preview for kettle",
         stages: { done: 0, failed: 0, total: 1 },
         standing: "ready to start",
         next: "thurcast batch run previews-kettle",
@@ -137,7 +138,12 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
       },
     ]);
     assert.deepEqual(status.batches, [
-      { name: "previews-kettle", stages: { done: 1, failed: 0, total: 1 }, standing: "waiting for you" },
+      {
+        name: "previews-kettle",
+        title: "Preview for kettle",
+        stages: { done: 1, failed: 0, total: 1 },
+        standing: "waiting for you",
+      },
     ]);
   });
 
@@ -157,6 +163,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     assert.match(failed?.error ?? "", /the model ran out of memory/);
     assert.deepEqual(standingOf(status, "shapes"), {
       name: "shapes",
+      title: "Concept for anvil",
       stages: { done: 0, failed: 1, total: 1 },
       approval: "none asked",
       standing: "failed",
@@ -169,7 +176,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
     assert.match(lines, /waiting for you\s+kettle\s+pick a design: thurcast gate pick kettle r1 DESIGN/);
     assert.match(
       lines,
-      /failed\s+shapes {2}0 of 1 stages done, 1 failed {2}no approval asked\n\s+anvil concept: .*the model ran out of memory\n\s+next: thurcast batch run shapes/,
+      /failed\s+Concept for anvil {2}0 of 1 stages done, 1 failed {2}no approval asked\n\s+anvil concept: .*the model ran out of memory\n\s+next: thurcast batch run shapes/,
     );
     assert.match(lines, /spend\s+rentals off, \$0\.00 spent, no ceiling, agent cap \$0\.00 per machine/);
   });
@@ -191,7 +198,7 @@ describe("thurcast status names every standing a batch can have", () => {
     const refused = standingOf(statusOf(at), "needs-bulk");
     assert.equal(refused?.standing, "refused");
     assert.match(refused?.reason ?? "", /bulk/);
-    assert.match(linesOf(at), /refused\s+needs-bulk .*bulk/);
+    assert.match(linesOf(at), /refused\s+Concept for urn .*bulk/);
   });
 
   test("a stopped batch and a batch held after a stage name the command that resumes them", () => {
@@ -204,6 +211,7 @@ describe("thurcast status names every standing a batch can have", () => {
     const status = statusOf(at);
     assert.deepEqual(standingOf(status, "halted"), {
       name: "halted",
+      title: "Concept for urn",
       stages: { done: 0, failed: 0, total: 1 },
       approval: "none asked",
       standing: "stopped",
@@ -298,10 +306,10 @@ describe("thurcast status names every standing a batch can have", () => {
       assert.equal(other?.next, undefined);
       assert.match(other?.reason ?? "", /another run is working/);
       const lines = linesOf(at);
-      assert.match(lines, /running\s+slow {2}anvil concept, on this machine/);
+      assert.match(lines, /running\s+Concept for crate and anvil {2}anvil concept, on this machine/);
       assert.match(
         lines,
-        /running\s+slow {2}0 of 2 stages done, 1 failed {2}no approval asked\n\s+crate concept: .*the disk is full/,
+        /running\s+Concept for crate and anvil {2}0 of 2 stages done, 1 failed {2}no approval asked\n\s+crate concept: .*the disk is full/,
       );
     } finally {
       writeFileSync(release, "");
@@ -327,8 +335,8 @@ describe("thurcast status names every standing a batch can have", () => {
         [["newer", "running"]],
       );
       const lines = linesOf(at);
-      assert.match(lines, /running\s+newer {2}anvil concept, on this machine/);
-      assert.doesNotMatch(lines, /running\s+older/);
+      assert.match(lines, /running\s+Concept for anvil and crate {2}anvil concept, on this machine/);
+      assert.equal(lines.match(/^running/gm)?.length, 2);
     } finally {
       writeFileSync(release, "");
       await runner.exited;
@@ -377,7 +385,7 @@ describe("thurcast status keeps what the provider answered", () => {
     assert.equal(refused?.standing, "refused");
     assert.match(refused?.reason ?? "", /insufficient balance/);
     assert.equal(refused?.next, "thurcast batch run b1");
-    assert.match(linesOf(at), /refused\s+b1 .*insufficient balance\n\s+next: thurcast batch run b1/);
+    assert.match(linesOf(at), /refused\s+Shape for anvil .*insufficient balance\n\s+next: thurcast batch run b1/);
 
     await provider.behave({ refuse_create: null });
     assert.equal(thurcast(at, "batch", "run", "b1", "--json").code, 0);

@@ -39,7 +39,10 @@ describe("a decision in a batch whose step a later batch does again", () => {
     assert.equal(answers.waitingForYou, 1);
     assert.equal(paths[0]?.batches.find(({ name }) => name === "old")?.standing, "waiting for you");
     assert.deepEqual(answers.next, { batch: "old", standing: "waiting for you" });
-    assert.match(lines(at, "board", "show"), /^ {4}old {2}waiting for you, .*1 taken over by a later batch$/m);
+    assert.match(
+      lines(at, "board", "show"),
+      /^ {4}Weave for lamp {2}waiting for you, .*1 taken over by a later batch$/m,
+    );
   });
 
   test("two batches that share one finished job ask for one decision", () => {
@@ -98,7 +101,7 @@ describe("batches of steps the pipeline does not name", () => {
     assert.match(shown, /^knit, knot\n {2}no approval asked\n/m);
     assert.match(shown, /^ {4}knit {2}1 queued, local$/m);
     assert.match(shown, /^ {4}knot {2}1 blocked, local$/m);
-    assert.match(shown, /^ {4}knit-1 {2}ready to start, 0 of 2 jobs done$/m);
+    assert.match(shown, /^ {4}Knit, Knot for scarf {2}ready to start, 0 of 2 jobs done$/m);
     assert.match(shown, /^ {4}weave {2}1 waiting for you, local$/m);
     assert.match(shown, /^Batch A: concept and views$/m);
     assert.match(shown, /^ {2}next in the pipeline: views$/m);
@@ -106,8 +109,8 @@ describe("batches of steps the pipeline does not name", () => {
 
   test("status says that a batch asks for no approval, and says nothing on one that does", () => {
     const shown = lines(at, "status");
-    assert.match(shown, /knit-1 .*no approval asked/);
-    assert.doesNotMatch(shown, /weave-1 .*no approval asked/);
+    assert.match(shown, /Knit, Knot for scarf .*no approval asked/);
+    assert.doesNotMatch(shown, /Weave for rug .*no approval asked/);
     const { batches } = answer<Status>(at, "status");
     assert.equal(batches.find(({ name }) => name === "knit-1")?.approval, "none asked");
     assert.equal(batches.find(({ name }) => name === "weave-1")?.approval, undefined);

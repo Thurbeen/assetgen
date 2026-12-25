@@ -1,3 +1,4 @@
+import type { TitleOf } from "../../core/src/runner/titles.ts";
 import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { machineRefusal, usd } from "../../core/src/estimate.ts";
@@ -228,19 +229,19 @@ const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}
 const namesOf = ({ gpu_type, gpu_count, fallback_gpus = [] }: PlannedRental) =>
   `${gpu_count > 1 ? `${gpu_count} × ` : ""}${[gpu_type, ...fallback_gpus].join(" or ")}`;
 
-const rentalRow = (rental: PlannedRental) => {
+const rentalRow = (rental: PlannedRental, titleOf: TitleOf) => {
   const { batch, jobs, stages, projected_cost, max_cost } = rental;
   const limit = max_cost === null ? "no batch limit" : `batch limit ${usd(max_cost)}`;
   return row(
     "would rent",
-    `${namesOf(rental)} for ${batch}: ${jobs} jobs of ${stages.join(", ")}, about ${usd(projected_cost)}, ${limit}`,
+    `${namesOf(rental)} for ${titleOf(batch)}: ${jobs} jobs of ${stages.join(", ")}, about ${usd(projected_cost)}, ${limit}`,
   );
 };
 
-export function dryRunLines(plan: DryRunReport): string[] {
+export function dryRunLines(plan: DryRunReport, titleOf: TitleOf): string[] {
   return [
     ...plan.stages.map(({ label, assets, where }) => row("would start", `${label}: ${assets.join(", ")}, ${where}`)),
-    ...plan.rentals.map(rentalRow),
+    ...plan.rentals.map((rental) => rentalRow(rental, titleOf)),
     row(
       "spend",
       `${usd(plan.spent)} spent, ${plan.ceiling === null ? "no ceiling" : `ceiling ${usd(plan.ceiling)}`}, agent cap ${usd(plan.agent_cap)} per machine, rentals ${plan.rentals_on ? "on" : "off"}`,

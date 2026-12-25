@@ -22,6 +22,7 @@ import { jobsToSendWith } from "./runner/runner.ts";
 import { jobsSentTogether } from "./runner/transport.ts";
 import { PIPELINE } from "./runner/queue.ts";
 import { queueAsRun } from "./runner/stage-settings.ts";
+import { batchTitles } from "./runner/titles.ts";
 import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
 import type { RentalWait } from "./rental/schema.ts";
 import { readWaits } from "./rental/waiting.ts";
@@ -84,6 +85,7 @@ export type Step = {
 
 export type Run = {
   batch: string;
+  title?: string;
   state: BatchState;
   round: string;
   refusal?: string;
@@ -357,6 +359,22 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
   return { ...shared, state: "queued", detail: withNote(GATE_WAITS[gate]) };
 }
 
+const startOf = ({ started_at }: Step) => (started_at ? Date.parse(started_at) : Number.POSITIVE_INFINITY);
+
+export function inTheOrderTheyRan<Each extends Step>(steps: Each[]): Each[] {
+  const waiting = steps.filter(({ kind }) => kind === "stage");
+  const ordered: Each[] = [];
+  while (waiting.length) {
+    const ready = waiting.filter(({ needs = [] }) => !waiting.some(({ stage }) => needs.includes(stage)));
+    const next = (ready.length ? ready : waiting).reduce((first, step) =>
+      startOf(step) < startOf(first) ? step : first,
+    );
+    waiting.splice(waiting.indexOf(next), 1);
+    ordered.push(next, ...steps.filter(({ kind, stage }) => kind !== "stage" && stage === next.stage));
+  }
+  return ordered;
+}
+
 const slotsOf = (batch: Batch, definition: Batch["stages"][number]) => {
   const worker = own(batch.workers, definition.worker);
   return definition.placement === "rented" || !worker ? {} : { slots: jobsSentTogether(worker) };
@@ -422,6 +440,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     rentals: rentals.instances,
     ahead: queuePositions(entries, plansByEntry),
   };
+  const titles = batchTitles(entries);
   const assets = new Map<string, AssetSteps>();
   for (const entry of entries) {
     const { batch } = entry;
@@ -449,6 +468,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
       const asset = assets.get(spec.id) ?? { id: spec.id, kind: spec.kind, runs: [] };
       asset.runs.push({
         batch: batch.name,
+        title: titles.get(batch.name) ?? batch.name,
         state: refusal ? "refused" : entry.state,
         round: batch.round,
         ...(refusal ? { refusal } : {}),

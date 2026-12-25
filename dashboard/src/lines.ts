@@ -3,6 +3,7 @@ import { NAME } from "../../core/src/compat.ts";
 import { usd } from "../../core/src/estimate.ts";
 import { runLines } from "../../core/src/runner/local.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
+import type { TitleOf } from "../../core/src/runner/titles.ts";
 import type { RunReport } from "../../core/src/runner/runner.ts";
 import type { Scope, summary } from "./api.ts";
 import { commandIn } from "./scope.ts";
@@ -79,7 +80,7 @@ export function withFixes(scope: Scope, report: RunReport): RunAnswer {
   return fixes.length ? { ...report, fixes: [...new Set(fixes)] } : report;
 }
 
-export const runAnswerLines = (report: RunAnswer): string[] => [
-  ...runLines(report),
+export const runAnswerLines = (report: RunAnswer, titleOf: TitleOf): string[] => [
+  ...runLines(report, titleOf),
   ...(report.fixes ?? []).map((fix) => `fix      ${fix}`),
 ];

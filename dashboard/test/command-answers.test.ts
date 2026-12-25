@@ -49,13 +49,13 @@ describe("an asset, a project and the settings are described in the lines for a 
       queued.runs.map(({ batch }) => batch),
       ["previews-lantern"],
     );
-    assert.match(lines(at, "run", "show", "lantern"), /previews-lantern\s+r1\s+preview queued/);
+    assert.match(lines(at, "run", "show", "lantern"), /Preview for lantern\s+preview queued/);
 
     answer(at, "batch", "run");
 
     const said = lines(at, "run", "show", "lantern");
     assert.match(said, /^lantern {2}hero$/m);
-    assert.match(said, /previews-lantern\s+r1\s+preview done, owner approval waiting for you/);
+    assert.match(said, /Preview for lantern\s+preview done, owner approval waiting for you/);
     assert.ok(said.includes(join(at.world.store, "lantern/preview/r1/design-1.png")), said);
     const unknown = refusal(at, "run", "show", "robot");
     assert.equal(unknown.code, 1);
@@ -79,7 +79,7 @@ describe("an asset, a project and the settings are described in the lines for a 
   test("run list says where each run stands", () => {
     const said = lines(at, "run", "list");
     assert.match(said, /^lantern {2}hero$/m);
-    assert.match(said, /previews-lantern\s+r1\s+preview done, owner approval waiting for you/);
+    assert.match(said, /Preview for lantern\s+preview done, owner approval waiting for you/);
   });
 
   test("project show gives the kinds, the assets by state and what waits", () => {
@@ -182,7 +182,7 @@ describe("errors name the fix", () => {
   test("run list says why a batch is stopped", () => {
     const at = withPreviews();
     answer(at, "batch", "stop", "previews-lantern", "--reason", "the lamp changes");
-    assert.match(lines(at, "run", "list"), /previews-lantern.*stopped: the lamp changes/);
+    assert.match(lines(at, "run", "list"), /Preview for lantern.*stopped: the lamp changes/);
   });
 
   test("a run whose image worker is not started names the worker and the page that starts it", () => {

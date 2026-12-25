@@ -1,3 +1,4 @@
+import type { TitleOf } from "../../core/src/runner/titles.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { usd } from "../../core/src/estimate.ts";
 import { queueFinalImages } from "../../core/src/final-cli.ts";
@@ -78,19 +79,22 @@ export const CORE_COMMANDS: Record<string, Command> = {
         ...(values.hold ? { release: commandIn(scope(), `batch resume ${queued.added}`) } : {}),
       };
     },
-    line: ({
-      added,
-      assets,
-      dry_run,
-      release,
-    }: {
-      added: string;
-      assets: string[];
-      dry_run: string;
-      release?: string;
-    }) =>
+    line: (
+      {
+        added,
+        assets,
+        dry_run,
+        release,
+      }: {
+        added: string;
+        assets: string[];
+        dry_run: string;
+        release?: string;
+      },
+      titleOf: TitleOf,
+    ) =>
       [
-        `batch ${added}: ${assets.length} final images${release ? `, on hold: ${release} releases it` : ""}`,
+        `batch ${titleOf(added)}: ${assets.length} final images${release ? `, on hold: ${release} releases it` : ""}`,
         `its cost: ${dry_run}`,
       ].join("\n"),
   },
