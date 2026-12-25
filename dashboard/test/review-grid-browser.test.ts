@@ -172,8 +172,9 @@ describe("Review decides many images at once in a grid", {
     assert.equal((await shown()).widths[1], 96, "the size is remembered");
   });
 
+  const ON_A_NEW_CONNECTION = { headers: { connection: "close" } };
   const listOf = async (asset: string) => {
-    const { groups } = (await (await fetch(page("/api/inbox"))).json()) as {
+    const { groups } = (await (await fetch(page("/api/inbox"), ON_A_NEW_CONNECTION)).json()) as {
       groups: { label: string; items: { asset: string }[] }[];
     };
     const label = groups.find(({ items }) => items.some((item) => item.asset === asset))?.label ?? "";
