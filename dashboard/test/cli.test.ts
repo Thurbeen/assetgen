@@ -98,10 +98,13 @@ function previewBatchFile(at: Side): string {
   return file;
 }
 
-type Gate = { id: string; waiting: { asset: string; pictures?: unknown }[] };
+type Gate = { id: string; waiting: { asset: string; batch: string; round: string; stage: string }[] };
 
-const withoutPictures = (gates: Gate[]) =>
-  gates.map((gate) => ({ ...gate, waiting: gate.waiting.map(({ pictures: _, ...position }) => position) }));
+const whatWaits = (gates: Gate[]) =>
+  gates.map((gate) => ({
+    ...gate,
+    waiting: gate.waiting.map(({ asset, batch, round, stage }) => ({ asset, batch, round, stage })),
+  }));
 
 describe("the command line does what the app does", () => {
   const cli = side();
@@ -150,7 +153,7 @@ describe("the command line does what the app does", () => {
       gates.find((gate) => gate.id === "gate-1")?.waiting.map((w) => w.asset),
       ["kettle"],
     );
-    assert.deepEqual(withoutPictures(gates), await gatesOfRoute());
+    assert.deepEqual(whatWaits(gates), whatWaits(await gatesOfRoute()));
   });
 
   test("gate pick, repick and restore answer as the pick route does", async () => {
@@ -159,7 +162,7 @@ describe("the command line does what the app does", () => {
     assert.deepEqual(json(cli, "gate", "pick", "kettle", "r1", "2"), await pick(2, false));
     assert.deepEqual(json(cli, "gate", "repick", "kettle", "r1", "3"), await pick(3, true));
     assert.deepEqual(json(cli, "gate", "restore", "kettle", "r1", "2"), await pick(2, true, true));
-    assert.deepEqual(withoutPictures(json(cli, "gate", "list") as Gate[]), await gatesOfRoute());
+    assert.deepEqual(whatWaits(json(cli, "gate", "list") as Gate[]), whatWaits(await gatesOfRoute()));
   });
 
   test("a refused pick exits 1 with the route's error as JSON on stderr", async () => {
@@ -255,7 +258,7 @@ describe("a command and its route share one function", () => {
       const route = command.route as string;
       const real = routes[route];
       assert.ok(real, `${name} names ${route}, which is not a route`);
-      const answer = { gates: [{ id: "gate-1", waiting: [] }], assets: [], route };
+      const answer = { assets: [], route };
       const calls: unknown[][] = [];
       routes[route] = (...args: unknown[]) => {
         calls.push(args);
@@ -276,7 +279,7 @@ describe("a command and its route share one function", () => {
           scope: () => ({}) as Scope,
         });
         assert.equal(calls.length, 1, `${name} did not call the ${route} operation`);
-        assert.deepEqual(result, name === "gate list" ? answer.gates : answer);
+        assert.deepEqual(result, answer);
       } finally {
         routes[route] = real;
       }

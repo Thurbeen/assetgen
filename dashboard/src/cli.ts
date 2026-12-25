@@ -27,12 +27,12 @@ import { jsonFile } from "./input.ts";
 import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
 import { isKnownPerson } from "./orchestrate.ts";
 import { Refused } from "./review.ts";
-import { gateLines, locatedSteps, locatedTimeline, picturedGates, stepLines, timelineLines } from "./pictures.ts";
+import { gateLines, gatesWaiting, locatedSteps, locatedTimeline, stepLines, timelineLines } from "./pictures.ts";
 import { commandIn, missingStore } from "./scope.ts";
 import { settingsAction } from "./settings.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
 import { recordStated } from "./stated.ts";
-import { type Status, statusLines } from "./status.ts";
+import { pathLines, type Status, statusLines } from "./status.ts";
 
 const EXIT_REFUSED = 1;
 const EXIT_USAGE = 2;
@@ -374,29 +374,14 @@ export const COMMANDS: Record<string, Command> = {
   },
   "board show": {
     usage: "board show",
-    help: "every stage with its counts per state, and where each asset is",
-    ...onRoute("GET /api/board", (operation, { scope }) => operation(scope())),
-    line: (result: {
-      columns: { label: string; counts: Record<string, number> }[];
-      assets: { asset: string; stage: string | null; state: string }[];
-    }) =>
-      [
-        ...result.columns.map(
-          (c) =>
-            `${c.label}: ${
-              Object.entries(c.counts)
-                .filter(([, n]) => n > 0)
-                .map(([state, n]) => `${n} ${state}`)
-                .join(", ") || "empty"
-            }`,
-        ),
-        ...result.assets.map((a) => `  ${a.asset}: ${a.state}${a.stage ? ` at ${a.stage}` : ""}`),
-      ].join("\n"),
+    help: "the paths the batches make: a block per path with its steps and their counts, its batches and where each stands, and the step the pipeline suggests next",
+    ...onRoute("GET /api/paths", (operation, { scope }) => operation(scope())),
+    line: pathLines,
   },
   "gate list": {
     usage: "gate list",
-    help: "every gate and the assets waiting at it, with the absolute path of each picture to judge",
-    ...onRoute("GET /api/workflow", (operation, { scope }) => picturedGates(scope().config, operation(scope()).gates)),
+    help: "every step that waits for a decision, named by the pipeline or not, with its assets and the absolute path of each picture to judge",
+    run: ({ scope }) => gatesWaiting(scope().config, ROUTES["GET /api/status"](scope())),
     line: gateLines,
   },
   "gate pick": {

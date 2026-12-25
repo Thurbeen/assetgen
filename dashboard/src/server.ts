@@ -679,6 +679,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/workflow") return await answer(res, () => ROUTES["GET /api/workflow"](scope));
       if (path === "/api/pipeline") return await answer(res, () => ROUTES["GET /api/pipeline"](scope));
       if (path === "/api/board") return await answer(res, () => ROUTES["GET /api/board"](scope));
+      if (path === "/api/paths") return await answer(res, () => ROUTES["GET /api/paths"](scope));
       if (path === "/api/provenance") {
         const found = provenanceOf(config.store, url.searchParams.get("path") ?? "");
         return found ? sendJson(res, 200, found) : send(res, 404, "text/plain", "not found");

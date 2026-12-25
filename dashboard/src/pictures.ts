@@ -1,9 +1,13 @@
 import { resolve } from "node:path";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
+import { pipelineOf } from "../../core/src/pipeline.ts";
 import type { AssetSteps, StepFile } from "../../core/src/steps.ts";
 import type { ROUTES } from "./api.ts";
 import type { Config } from "./config.ts";
-import { reportOf, type steps, type workflow } from "./steps.ts";
+import { IMAGE_REVIEW } from "./inbox.ts";
+import type { Waiting } from "./standing.ts";
+import type { Status } from "./status.ts";
+import { reportOf, type steps } from "./steps.ts";
 
 export const absolute = (config: Config, path: string) => resolve(fileIn(config.store, path));
 
@@ -92,27 +96,37 @@ export function timelineLines({ asset, kind, runs, previews, rounds }: ReturnTyp
   return [...new Set([...drawn, ...views])].join("\n");
 }
 
-type Gates = ReturnType<typeof workflow>["gates"];
-type Position = Gates[number]["waiting"][number];
+type WaitingAsset = Waiting & { asset: string };
 
-function picturesWaiting(config: Config, assets: AssetSteps[], { asset, batch, stage }: Position) {
+const isAtAStep = (waiting: Waiting): waiting is WaitingAsset => waiting.asset !== undefined;
+
+function picturesWaiting(config: Config, assets: AssetSteps[], { asset, batch, stage }: WaitingAsset) {
   const run = assets.find(({ id }) => id === asset)?.runs.find((candidate) => candidate.batch === batch);
   const step = run?.steps.find((candidate) => candidate.kind === "stage" && candidate.stage === stage);
   return (step?.outputs ?? []).filter(({ media }) => media === "image").map(located(config));
 }
 
-export function picturedGates(config: Config, gates: Gates) {
-  const { assets } = gates.some(({ waiting }) => waiting.length) ? reportOf(config) : { assets: [] };
-  return gates.map((gate) => ({
+export function gatesWaiting(config: Config, { waiting }: Pick<Status, "waiting">) {
+  const named = pipelineOf(config.store, config.project)
+    .pipeline.stages.filter(({ kind }) => kind === "gate")
+    .map(({ id, label, steps }) => ({ id, label, stages: steps }));
+  const gateOf = ({ stage = IMAGE_REVIEW }: Waiting) =>
+    named.find(({ stages }) => stages.includes(stage)) ?? { id: stage, label: stage, stages: [stage] };
+  const atSteps = waiting.filter(isAtAStep);
+  const gates = new Map([...named, ...atSteps.map(gateOf)].map((gate) => [gate.id, gate]));
+  const { assets } = atSteps.length ? reportOf(config) : { assets: [] };
+  return [...gates.values()].map((gate) => ({
     ...gate,
-    waiting: gate.waiting.map((position) => ({ ...position, pictures: picturesWaiting(config, assets, position) })),
+    waiting: atSteps
+      .filter((each) => gateOf(each).id === gate.id)
+      .map((each) => ({ ...each, pictures: picturesWaiting(config, assets, each) })),
   }));
 }
 
-export const gateLines = (gates: ReturnType<typeof picturedGates>): string =>
+export const gateLines = (gates: ReturnType<typeof gatesWaiting>): string =>
   gates
     .flatMap(({ id, waiting }) => [
-      `${id}: ${waiting.map(({ asset }) => asset).join(", ") || "none waiting"}`,
+      `${id}${waiting.some((each) => each.for === "an agent") ? ", an agent decides" : ""}: ${waiting.map(({ asset }) => asset).join(", ") || "none waiting"}`,
       ...waiting.flatMap(({ asset, pictures }) =>
         pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
       ),

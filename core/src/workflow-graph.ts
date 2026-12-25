@@ -35,13 +35,13 @@ export type GraphNode = {
 export type GraphEdge = { from: string; to: string };
 export type WorkflowGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
 
-const STATE_ORDER: NodeState[] = ["failed", "waiting-for-you", "running", "queued", "blocked", "done"];
+export const STATE_ORDER: NodeState[] = ["failed", "waiting-for-you", "running", "queued", "blocked", "done"];
 export const RENTALS_OFF = "rentals off";
 
 const stageStep = (run: Run, stage: string) => run.steps.find((step) => step.kind === "stage" && step.stage === stage);
 const gateSteps = (run: Run, stage: string) => run.steps.filter((step) => step.kind === "gate" && step.stage === stage);
 
-function needsOf(run: Run, step: Step): string[] {
+export function needsOf(run: Run, step: Step): string[] {
   if (step.needs) return step.needs;
   const stages = run.steps.filter((other) => other.kind === "stage");
   const previous = stages[stages.indexOf(step) - 1];
@@ -202,7 +202,7 @@ function flow(report: StepsReport): GraphEdge[] {
   return [...edges.values()];
 }
 
-function ranks(ids: string[], edges: GraphEdge[]): Map<string, number> {
+export function ranks(ids: string[], edges: GraphEdge[]): Map<string, number> {
   const rank = new Map<string, number>();
   const visiting = new Set<string>();
   const of = (id: string): number => {
