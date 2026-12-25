@@ -6759,24 +6759,27 @@ body:has(.rv-bar) .toasts {
   min-height: 32px;
   overflow-wrap: anywhere;
 }
-.model-viewer:popover-open {
-  box-sizing: border-box;
-  grid-template-rows: minmax(0, 1fr) auto;
+.mv-window {
   width: 100vw;
   max-width: none;
   height: 100dvh;
   max-height: none;
-  inset: 0;
-  margin: 0;
-  padding: 10px;
+  padding: 0;
   border: 0;
+  overflow: hidden;
   background: var(--g0);
   color: var(--text);
 }
-.mv-stage:is(.model-viewer:popover-open > *) {
+.mv-window .model-viewer {
+  box-sizing: border-box;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+  padding: 10px;
+}
+.mv-window .mv-stage {
   height: auto;
 }
-.model-viewer:popover-open .mv-tools {
+.mv-window .mv-tools {
   max-height: 45dvh;
   overflow-y: auto;
 }
@@ -6787,12 +6790,15 @@ body:has(.rv-bar) .toasts {
   color: var(--text);
   user-select: auto;
 }
-.rv-turns .rv-shown {
-  position: static;
-  width: 100%;
-  place-items: stretch;
+.rv-stage.rv-turns .rv-shown {
+  background: var(--g1);
+}
+.rv-turns .rv-shown:empty {
+  display: none;
 }
 .rv-turntable {
+  width: 100%;
+  box-sizing: border-box;
   min-width: 0;
   padding: 10px;
 }

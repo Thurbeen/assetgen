@@ -18,6 +18,8 @@ const RIGGED = "desk-robot";
 const PLAIN = "grey-crate";
 const DENSE = "fine-net";
 const DENSE_CELLS = 340;
+const REDONE = "old-lamp";
+const FILLS = `(() => { const r = document.querySelector('.model-viewer')?.getBoundingClientRect(); return r?.width === innerWidth && r.height === innerHeight; })()`;
 
 const VIEW = "document.querySelector('.turntable-view')";
 const LOADED = `${VIEW}?.dataset.loaded === "true"`;
@@ -74,6 +76,7 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
       [RIGGED]: await writeRiggedModel(outside),
       [PLAIN]: await writeGlb(outside, "plain", [cube()]),
       [DENSE]: await writeGlb(outside, "dense", [grid(DENSE_CELLS)]),
+      [REDONE]: await writeGlb(outside, "redone", [cube()]),
     };
     const rows = Object.entries(models).map(([id, model]) => ({
       id,
@@ -81,6 +84,8 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
       params: { game: { copies: { "model.glb": model, "still.png": still } } },
     }));
     answer(at, "batch", "add", fileOf("b.json", batch(at.world, "models-1", rows, [stage("game", { gate: "owner" })])));
+    answer(at, "batch", "run", "models-1");
+    answer(at, "review", "redo", REDONE, "r1", "game", "--comment", "a rounder shade");
     answer(at, "batch", "run", "models-1");
     dashboard = await startDashboard(["--config", at.config]);
     assets = `${dashboard.base}/p/demo/assets`;
@@ -211,10 +216,9 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
   test("full screen fills the window, and Escape leaves it without closing the asset", async () => {
     await inspect(PLAIN);
     await click("Full screen");
-    const covers = `(() => { const r = document.querySelector('.model-viewer').getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight; })()`;
-    await browser.until(covers, "the viewer to fill the window");
+    await browser.until(FILLS, "the viewer to fill the window");
     await browser.key("Escape");
-    await browser.until(`!${covers}`, "the viewer to go back");
+    await browser.until(`!${FILLS}`, "the viewer to go back");
     assert.ok(await browser.evaluate("Boolean(document.querySelector('.asset-panel'))"), "the asset stays open");
   });
 
@@ -252,10 +256,12 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
   });
 
   test("the model file of a stage opens in the viewer, and the address keeps it", async () => {
-    await browser.open(`${assets}?type=3d&asset=${RIGGED}`, "document.querySelector('.stage-model')");
+    await browser.open(`${assets}?type=3d&kind=prop&asset=${RIGGED}`, "document.querySelector('.stage-model')");
     await browser.evaluate("document.querySelector('.stage-model').click()");
     await browser.until("new URL(location).searchParams.has('model')", "the address to name the file");
     await browser.until(LOADED, "the model");
+    assert.ok(await browser.evaluate("Boolean(document.querySelector('.stage-model'))"), "the stage stays");
+    assert.equal(await browser.evaluate("new URL(location).searchParams.get('kind')"), "prop");
   });
 
   test("a model of 230,000 triangles opens and switches, and closing it frees it", async () => {
@@ -270,5 +276,79 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
       "!document.querySelector('.turntable-view') && window.heldCanvas.getContext('webgl2').isContextLost()",
       "the viewer to be freed",
     );
+  });
+
+  const openInReview = (asset: string) => browser.open(`${review}?type=3d&asset=${asset}`, LOADED);
+  const askedAsset = "new URL(location).searchParams.get('asset')";
+  const DECIDED = "Boolean(document.querySelector('.rv-stamp.show'))";
+
+  test("in Review the keys of the viewer turn the model and never leave the item", async () => {
+    await openInReview(PLAIN);
+    const azimuth = await browser.evaluate(AZIMUTH);
+    await browser.evaluate(`${press("Zoom in")}.focus()`);
+    await browser.key("ArrowRight");
+    assert.equal(await browser.evaluate(askedAsset), PLAIN);
+    assert.notEqual(await browser.evaluate(AZIMUTH), azimuth);
+  });
+
+  test("in full screen no key reaches the decision behind it, and Escape works with nothing focused", async () => {
+    await openInReview(PLAIN);
+    await click("Full screen");
+    await browser.until(FILLS, "the viewer to fill the window");
+    await browser.key("a");
+    await browser.evaluate("document.activeElement.blur()");
+    await browser.key("a");
+    assert.equal(await browser.evaluate(DECIDED), false);
+    for (let tabs = 0; tabs < 30; tabs += 1) await browser.key("Tab");
+    assert.ok(
+      await browser.evaluate(
+        "document.activeElement === document.body || Boolean(document.activeElement.closest('.model-viewer'))",
+      ),
+      "Tab stays in the viewer",
+    );
+    await browser.evaluate("document.activeElement.blur()");
+    await browser.key("Escape");
+    await browser.until(`!${FILLS} && ${LOADED}`, "the viewer to go back");
+    assert.equal(await browser.evaluate(askedAsset), PLAIN);
+  });
+
+  test("the earlier round lies over the model, and the model is still there after", async () => {
+    await openInReview(REDONE);
+    await click("Side");
+    await browser.evaluate(`window.keptCanvas = ${VIEW}.querySelector('canvas')`);
+    const compare = `document.querySelector('[data-compare="earlier"]')`;
+    await browser.evaluate(`${compare}.click()`);
+    const covered = `(() => { const r = document.querySelector('.rv-turns .rv-zoom img')?.getBoundingClientRect(); return Boolean(r && r.width > 100 && r.height > 100 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.rv-zoom')); })()`;
+    await browser.until(covered, "the earlier picture");
+    await browser.evaluate("window.dispatchEvent(new PopStateEvent('popstate'))");
+    await browser.evaluate(`${compare}.click()`);
+    await browser.until("!document.querySelector('.rv-turns .rv-zoom')", "the model alone");
+    assert.ok(await browser.evaluate(`window.keptCanvas === ${VIEW}.querySelector('canvas')`), "the same viewer");
+    assert.equal(await browser.evaluate(AZIMUTH), 90);
+  });
+
+  test("hiding a part leaves the list where it was scrolled", async () => {
+    await inspect(RIGGED);
+    await click("Parts and more");
+    const list = "document.querySelector('.mv-parts')";
+    await browser.evaluate(
+      `(() => { document.head.insertAdjacentHTML('beforeend', '<style>.mv-parts { max-height: 30px !important; }</style>'); ${list}.scrollTop = 20; })()`,
+    );
+    const at = await browser.evaluate<number>(`${list}.scrollTop`);
+    assert.ok(at > 0);
+    await browser.evaluate("document.querySelector('.mv-part input[value=\"1\"]').click()");
+    assert.equal(await browser.evaluate(`${list}.scrollTop`), at);
+  });
+
+  test("on a phone Review reaches the still of a model and comes back", async () => {
+    await browser.viewport(PHONE);
+    await openInReview(RIGGED);
+    const dot = "document.querySelector('.rv-dots button')";
+    assert.ok(await browser.evaluate(`Boolean(${dot}?.getBoundingClientRect().width)`));
+    await browser.evaluate(`${dot}.click()`);
+    await browser.until("!document.querySelector('.model-viewer')", "the still");
+    await browser.evaluate(`document.querySelector('[data-action="inbox-model"]').click()`);
+    await browser.until(LOADED, "the model again");
+    await browser.viewport(DESKTOP);
   });
 });

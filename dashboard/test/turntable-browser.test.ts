@@ -12,7 +12,8 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
 const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 const MODELLED = "lantern-a";
-const [CTRL, SHIFT] = [2, 8];
+const CTRL = 2;
+const RESET = `document.querySelector('.model-viewer [aria-label="Reset the view"]').click()`;
 const UNMODELLED = "lantern-b";
 const HERO = ".asset-panel .asset-hero [data-turntable]";
 const CANVAS = `document.querySelector('${HERO} canvas')`;
@@ -92,7 +93,7 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
       await browser.until(CANVAS, "the model again");
     });
 
-  test("keyboard users turn the model with the arrow keys, and the auto turn waits while they drive", async () => {
+  test("keyboard users turn the model with the arrow keys, and it stays as they leave it", async () => {
     await browser.viewport(DESKTOP);
     await reducedMotion(false);
     await inspect(MODELLED, CANVAS);
@@ -109,8 +110,8 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await browser.key("ArrowRight");
     await browser.until(`${AZIMUTH} !== ${turned}`, "ArrowRight to turn the model");
     const right = await browser.evaluate<number>(AZIMUTH);
-    for (const modifier of [CTRL, SHIFT]) await browser.key("ArrowLeft", modifier);
-    assert.equal(await browser.evaluate<number>(AZIMUTH), right, "an arrow with a modifier is left to the browser");
+    await browser.key("ArrowLeft", CTRL);
+    assert.equal(await browser.evaluate<number>(AZIMUTH), right, "Ctrl and an arrow are left to the browser");
     await browser.key("ArrowLeft");
     await browser.key("ArrowLeft");
     await browser.until(`${AZIMUTH} !== ${right}`, "ArrowLeft to turn the model back");
@@ -118,7 +119,9 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     const left = await browser.evaluate<number>(AZIMUTH);
     assert.equal(turn(right, left), -2 * turn(turned, right), "ArrowLeft turns the other way");
     await browser.evaluate("document.activeElement.blur()");
-    await browser.until(`${TURNING} === "true"`, "the auto turn to resume once focus leaves");
+    assert.equal(await browser.evaluate(TURNING), "false", "the model stays as it was left");
+    await browser.evaluate(RESET);
+    await browser.until(`${TURNING} === "true"`, "the auto turn to resume after a reset");
   });
 
   test("on a phone a vertical swipe on the model scrolls the page, a horizontal drag turns it", async () => {
@@ -165,7 +168,9 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await browser.until(`${AZIMUTH} !== ${turned}`, "an arrow to turn the model after the repaint");
     assert.equal(await browser.evaluate<string>(TURNING), "false");
     await browser.evaluate("document.activeElement.blur()");
-    await browser.until(`${TURNING} === "true"`, "the auto turn to resume once focus leaves");
+    assert.equal(await browser.evaluate(TURNING), "false", "the model stays as it was left");
+    await browser.evaluate(RESET);
+    await browser.until(`${TURNING} === "true"`, "the auto turn to resume after a reset");
   });
 
   test("an asset with no model shows its still view and no model toggle", async () => {
@@ -202,6 +207,16 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
       "!document.querySelector('.turntable-view') && window.heldCanvas.getContext('webgl2').isContextLost()",
       "the viewer to be freed",
     );
+  });
+
+  test("the link to a model file wins over a picked still", async () => {
+    const link = "document.querySelector('.stage-model')";
+    await browser.viewport(DESKTOP);
+    await browser.open(`${page}?type=3d&stage=finish&asset=${MODELLED}`, `${CANVAS} && ${link}`);
+    await browser.evaluate("document.querySelector('[data-action=hero-view]').click()");
+    await browser.until(`!(${CANVAS})`, "the still");
+    await browser.evaluate(`${link}.click()`);
+    await browser.until(CANVAS, "the model");
   });
 
   test("the grid loads no model viewer", async () => {

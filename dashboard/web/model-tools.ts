@@ -16,7 +16,7 @@ export type ToolState = {
   parts: Part[];
   isMoving: boolean;
   isFull: boolean;
-  playing?: string;
+  playing: number | undefined;
 };
 export type ToolActions = {
   view(name: ModelView): void;
@@ -26,7 +26,7 @@ export type ToolActions = {
   toggleFull(): void;
   change(look: Partial<Look>): void;
   togglePart(index: number): void;
-  play(clip: string): void;
+  play(clip: number): void;
 };
 
 const SURFACE_LABEL: Record<Surface, string> = { texture: "Texture", colours: "Colours", plain: "No texture" };
@@ -81,9 +81,9 @@ const partRow = ({ name, triangles, hidden }: Part, index: number) =>
 function moreFold({ look, facts, parts, playing }: ToolState): string {
   const toggle = (name: "bones" | "backFaces", label: string) =>
     `<button type="button" class="chip" data-mv="${name}" ${pressed(look[name])}>${label}</button>`;
-  const clips = facts.clips.map((clip) => {
-    const isPlaying = playing === clip;
-    return `<button type="button" class="chip mv-clip" data-mv="clip" value="${esc(clip)}" ${pressed(isPlaying)}>${isPlaying ? "Pause" : "Play"} ${esc(clip)}</button>`;
+  const clips = facts.clips.map((clip, index) => {
+    const isPlaying = playing === index;
+    return `<button type="button" class="chip mv-clip" data-mv="clip" value="${index}" ${pressed(isPlaying)}>${isPlaying ? "Pause" : "Play"} ${esc(clip)}</button>`;
   });
   const switches = [
     ...(facts.bones ? [toggle("bones", "Skeleton")] : []),
@@ -136,7 +136,7 @@ export function modelTools(actions: ToolActions) {
     bones: () => actions.change({ bones: !shown?.look.bones }),
     backFaces: () => actions.change({ backFaces: !shown?.look.backFaces }),
     part: (value) => actions.togglePart(Number(value)),
-    clip: (value) => actions.play(value),
+    clip: (value) => actions.play(Number(value)),
   };
   let shown: ToolState | undefined;
   const pressedOn = (event: Event) => {
@@ -163,7 +163,9 @@ export function modelTools(actions: ToolActions) {
       shown = state;
       redraw(onStage, stageButtons(state));
       redraw(looks, `${surfaceGroup(state)}${trianglesGroup(state)}`);
+      const scrolled = more.querySelector(".mv-parts")?.scrollTop ?? 0;
       redraw(more, moreFold(state));
+      more.querySelector(".mv-parts")?.scrollTo(0, scrolled);
       facts.textContent = factsLine(state.facts);
     },
   };

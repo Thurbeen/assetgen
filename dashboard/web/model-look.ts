@@ -63,15 +63,14 @@ export function shownSurface({ surface }: Pick<Look, "surface">, { texture, hasC
 export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Three.Mesh[], facts: ModelFacts) {
   const originals = new Map(meshes.map((mesh) => [mesh, mesh.material]));
   const sides = new Map(meshes.flatMap(({ material }) => listOf(material).map((each) => [each, each.side] as const)));
-  const plain = new three.MeshStandardMaterial({ color: PLAIN_COLOUR, roughness: 0.85, metalness: 0 });
+  const plainOf = (side: Three.Side) =>
+    new three.MeshStandardMaterial({ color: PLAIN_COLOUR, roughness: 0.85, metalness: 0, side });
+  const plain = { oneSided: plainOf(three.FrontSide), twoSided: plainOf(three.DoubleSide) };
   const lines = new three.MeshBasicMaterial({
     color: LINE_COLOUR,
     wireframe: true,
     transparent: true,
     opacity: 0.55,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
   });
   const linesAlone = new three.MeshBasicMaterial({ color: LINE_ALONE_COLOUR, wireframe: true });
   const flat = new Map<Three.Material, Painted>();
@@ -87,9 +86,13 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
     return made;
   };
 
+  const behindLines = <Worn extends Three.Material>(worn: Worn): Worn =>
+    Object.assign(worn, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+
   const surfaceOf = (material: Three.Material, surface: Surface, backFaces: boolean) => {
-    const worn = surface === "texture" ? material : surface === "colours" ? flatOf(material) : plain;
     const side = backFaces ? three.DoubleSide : (sides.get(material) ?? three.FrontSide);
+    if (surface === "plain") return behindLines(side === three.DoubleSide ? plain.twoSided : plain.oneSided);
+    const worn = behindLines(surface === "texture" ? material : flatOf(material));
     if (worn.side !== side) {
       worn.side = side;
       worn.needsUpdate = true;
@@ -117,11 +120,11 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
   const apply = (look: Look, hidden: ReadonlySet<number>) => {
     const surface = shownSurface(look, facts);
     meshes.forEach((mesh, index) => {
-      const original = originals.get(mesh) ?? plain;
+      const original = originals.get(mesh) ?? mesh.material;
       const worn = listOf(original).map((material) =>
         look.triangles === "only" ? linesAlone : surfaceOf(material, surface, look.backFaces),
       );
-      mesh.material = Array.isArray(original) ? worn : (worn[0] ?? plain);
+      mesh.material = Array.isArray(original) ? worn : (worn[0] ?? linesAlone);
       const layer = hidden.has(index) ? HIDDEN_LAYER : SHOWN_LAYER;
       mesh.layers.set(layer);
       const overlay = look.triangles === "over" ? overlayOf(mesh) : overlays.get(mesh);
@@ -139,7 +142,7 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
 
   const dispose = () => {
     for (const [mesh, material] of originals) mesh.material = material;
-    for (const material of [plain, lines, linesAlone, ...flat.values()]) material.dispose();
+    for (const material of [plain.oneSided, plain.twoSided, lines, linesAlone, ...flat.values()]) material.dispose();
     skeleton?.dispose();
   };
 

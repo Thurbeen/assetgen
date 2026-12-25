@@ -91,7 +91,7 @@ import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
-import { dockTurntable, focusedInTurntable } from "./turntable.ts";
+import { dockTurntable, focusedInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -1414,7 +1414,7 @@ function render() {
   showGrid(keepGrid);
   keepCurrentInFilm();
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
-  dockTurntable(document.querySelector<HTMLElement>("[data-turntable][data-model]"), keepTurntable);
+  dockTurntable(turntableSlotOnPage(), keepTurntable);
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -2273,12 +2273,15 @@ function stepBlock(asset: string, name: string): string {
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
 }
 
-let heroView: { asset: string; type: ResultType; view?: string } | undefined;
+let heroView: { asset: string; type: ResultType; model: string | null; view?: string } | undefined;
 
 const isShownModel = ({ media, place, url }: StepFile) => media === "model" && place !== "missing" && Boolean(url);
 
-const modelLink = (asset: string, { name, path }: StepFile) =>
-  `<a class="stage-model" data-nav href="${esc(routeHref("gallery", { type: "3d", asset, stage: filters().get("stage") ?? "", model: path }))}">Show ${esc(name)} in 3D</a>`;
+function modelLink(asset: string, { name, path }: StepFile): string {
+  const kept = galleryAsset() === asset ? Object.fromEntries(filters()) : {};
+  const href = routeHref("gallery", { ...kept, type: "3d", asset, model: path });
+  return `<a class="stage-model" data-nav href="${esc(href)}">Show ${esc(name)} in 3D</a>`;
+}
 
 function finishedModel(asset: string): StepFile | undefined {
   const asked = filters().get("model");
@@ -2291,7 +2294,8 @@ function finishedModel(asset: string): StepFile | undefined {
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
   const model = finishedModel(id);
   const type = shownType();
-  const picked = heroView?.asset === id && heroView.type === type ? heroView : undefined;
+  const isPicked = heroView?.asset === id && heroView.type === type && heroView.model === filters().get("model");
+  const picked = isPicked ? heroView : undefined;
   const chosen = picked?.view;
   const showsModel = model !== undefined && (picked ? chosen === undefined : type === "3d");
   const index = Math.max(
@@ -3119,6 +3123,7 @@ function moveOnFrom(decided: InboxItem, next: InboxItem | undefined) {
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   }
   state.inboxView = 0;
+  state.inboxStill = false;
   render();
 }
 
@@ -3404,11 +3409,12 @@ document.addEventListener("click", (event) => {
       heroView = {
         asset: galleryAsset() ?? "",
         type: shownType(),
+        model: filters().get("model"),
         view: target.closest<HTMLElement>("[data-view]")?.dataset.view ?? "",
       };
       return render();
     case "hero-model":
-      heroView = { asset: galleryAsset() ?? "", type: shownType() };
+      heroView = { asset: galleryAsset() ?? "", type: shownType(), model: filters().get("model") };
       return render();
     case "stage-only": {
       const button = target.closest<HTMLElement>("[data-action]");
@@ -5798,16 +5804,16 @@ function inboxStage(item: InboxItem, pictures: Picture[]): string {
     )
     .join("");
   const dots =
-    pictures.length > 1
+    pictures.length > (model ? 0 : 1)
       ? `<div class="rv-dots" role="group" aria-label="Views">${pictures.map((p, i) => `<button type="button" data-action="inbox-view" data-index="${i}" aria-label="${esc(p.view)}" aria-pressed="${p === shown}"></button>`).join("")}</div>`
       : "";
   const modelButton =
     !model && modelToDecide(item)
       ? `<button type="button" class="btn rv-model" data-action="inbox-model">${icon("prop", "sm")} Turn the 3D model</button>`
       : "";
-  if (model && !comparedWith(item))
-    return `<div class="rv-stage rv-turns"><div class="rv-shown">${turntableSlot(model.url, item.asset, "rv-turntable")}</div><span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
-    ${others ? `<div class="rv-others">${others}</div>` : ""}`;
+  if (model)
+    return `<div class="rv-stage rv-turns">${turntableSlot(model.url, item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div><span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
+    ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
   return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div>${modelButton}<span class="rv-stamp${stamp}" aria-hidden="true"><span>Approved</span></span></div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
 }
@@ -5817,11 +5823,8 @@ function compareWith(source: Source | undefined) {
   const frame = regions.main.querySelector<HTMLElement>(".rv-shown");
   if (!item || !frame || state.inboxStamp) return;
   state.compared = source && { item: tileKey(item), source };
-  if (!source && !state.inboxStill && modelToDecide(item)) {
-    painted.delete(regions.main);
-    return render();
-  }
-  frame.innerHTML = stagePicture(item, inboxPictures(item));
+  const showsModelAlone = !source && frame.closest(".rv-turns");
+  frame.innerHTML = showsModelAlone ? "" : stagePicture(item, inboxPictures(item));
   for (const thumbnail of regions.main.querySelectorAll<HTMLElement>("[data-compare]"))
     thumbnail.setAttribute("aria-pressed", String(thumbnail.dataset.compare === source));
   painted.delete(regions.main);
