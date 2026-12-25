@@ -91,7 +91,7 @@ import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
-import { dockTurntable, focusedInTurntable, turntableSlotOnPage } from "./turntable.ts";
+import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
   CHIP_LABEL,
@@ -1407,7 +1407,7 @@ function render() {
   patch(regions.side, sidebar());
   patch(regions.bar, appBar());
   const keep = dockFocus();
-  const keepTurntable = focusedInTurntable();
+  const keepTurntable = heldInTurntable();
   const keepGrid = { focus: focusedInGrid(), scroll: scrollY };
   const canDraw = state.summary !== undefined || state.summaryTried || onAssetGrid();
   patch(regions.main, canDraw ? views[r]() : `${head()}${waitingFor("live", "Loading…")}`);
@@ -2273,7 +2273,7 @@ function stepBlock(asset: string, name: string): string {
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
 }
 
-let heroView: { asset: string; type: ResultType; model: string | null; view?: string } | undefined;
+let heroView: { asset: string; type: ResultType; view?: string } | undefined;
 
 const isShownModel = ({ media, place, url }: StepFile) => media === "model" && place !== "missing" && Boolean(url);
 
@@ -2294,8 +2294,7 @@ function finishedModel(asset: string): StepFile | undefined {
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
   const model = finishedModel(id);
   const type = shownType();
-  const isPicked = heroView?.asset === id && heroView.type === type && heroView.model === filters().get("model");
-  const picked = isPicked ? heroView : undefined;
+  const picked = heroView?.asset === id && heroView.type === type ? heroView : undefined;
   const chosen = picked?.view;
   const showsModel = model !== undefined && (picked ? chosen === undefined : type === "3d");
   const index = Math.max(
@@ -3257,6 +3256,7 @@ document.addEventListener("click", (event) => {
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
+    if (nav.matches(".stage-model")) heroView = undefined;
     navigate(nav.getAttribute("href") ?? "/");
     return;
   }
@@ -3409,12 +3409,11 @@ document.addEventListener("click", (event) => {
       heroView = {
         asset: galleryAsset() ?? "",
         type: shownType(),
-        model: filters().get("model"),
         view: target.closest<HTMLElement>("[data-view]")?.dataset.view ?? "",
       };
       return render();
     case "hero-model":
-      heroView = { asset: galleryAsset() ?? "", type: shownType(), model: filters().get("model") };
+      heroView = { asset: galleryAsset() ?? "", type: shownType() };
       return render();
     case "stage-only": {
       const button = target.closest<HTMLElement>("[data-action]");

@@ -5357,7 +5357,7 @@ body:has(.rv-bar) .toasts {
   .rv-stage {
     height: min(86vw, 36dvh);
   }
-  .rv:has(.rv-dots) .rv-stage {
+  .rv:has(.rv-dots) .rv-stage:not(.rv-turns) {
     height: min(86vw, 32dvh);
   }
   .rv .inbox-detail {

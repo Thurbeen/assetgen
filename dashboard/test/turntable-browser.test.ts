@@ -217,6 +217,10 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
     await browser.until(`!(${CANVAS})`, "the still");
     await browser.evaluate(`${link}.click()`);
     await browser.until(CANVAS, "the model");
+    await browser.evaluate("document.querySelector('[data-action=hero-view]').click()");
+    await browser.until(`!(${CANVAS})`, "the still again");
+    await browser.evaluate(`${link}.click()`);
+    await browser.until(CANVAS, "the model again");
   });
 
   test("the grid loads no model viewer", async () => {

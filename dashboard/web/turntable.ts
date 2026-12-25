@@ -53,10 +53,16 @@ let docked: Viewer | undefined;
 const SLOT = "[data-turntable][data-model]";
 export const turntableSlotOnPage = () => document.querySelector<HTMLElement>(SLOT);
 
-export const focusedInTurntable = (): HTMLElement | undefined =>
-  docked?.root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined;
+type Held = { focused: HTMLElement | undefined; partsScrolled: number };
 
-export function dockTurntable(slot: HTMLElement | null, refocus?: HTMLElement) {
+const partsOf = (viewer: Viewer | undefined) => viewer?.root.querySelector(".mv-parts");
+
+export const heldInTurntable = (): Held => ({
+  focused: docked?.root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined,
+  partsScrolled: partsOf(docked)?.scrollTop ?? 0,
+});
+
+export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled }: Held) {
   const url = slot?.dataset.model;
   if (!slot || !url) {
     docked?.close();
@@ -68,7 +74,8 @@ export function dockTurntable(slot: HTMLElement | null, refocus?: HTMLElement) {
     docked = openViewer(url, slot.dataset.label ?? "3D model");
   }
   if (!docked.window.open && docked.root.parentElement !== slot) slot.replaceChildren(docked.root);
-  if (refocus?.isConnected) refocus.focus({ preventScroll: true });
+  partsOf(docked)?.scrollTo(0, partsScrolled);
+  if (focused?.isConnected) focused.focus({ preventScroll: true });
 }
 
 function loadThree(): Promise<Modules> {

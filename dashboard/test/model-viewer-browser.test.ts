@@ -338,11 +338,19 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     assert.ok(at > 0);
     await browser.evaluate("document.querySelector('.mv-part input[value=\"1\"]').click()");
     assert.equal(await browser.evaluate(`${list}.scrollTop`), at);
+    await browser.evaluate(
+      "(() => { window.oldPanel = document.querySelector('.asset-hero'); history.replaceState(null, '', `${location.search}&stage=concept`); dispatchEvent(new PopStateEvent('popstate')); })()",
+    );
+    await browser.until(`!window.oldPanel.isConnected && ${LOADED}`, "the page to repaint");
+    assert.equal(await browser.evaluate(`${list}.scrollTop`), at, "after a repaint");
   });
 
   test("on a phone Review reaches the still of a model and comes back", async () => {
     await browser.viewport(PHONE);
     await openInReview(RIGGED);
+    const isWhole =
+      "document.querySelector('.model-viewer').getBoundingClientRect().bottom <= document.querySelector('.rv-stage').getBoundingClientRect().bottom";
+    assert.ok(await browser.evaluate(isWhole), "the stage shows the whole viewer");
     const dot = "document.querySelector('.rv-dots button')";
     assert.ok(await browser.evaluate(`Boolean(${dot}?.getBoundingClientRect().width)`));
     await browser.evaluate(`${dot}.click()`);
