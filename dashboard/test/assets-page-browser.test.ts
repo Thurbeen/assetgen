@@ -176,22 +176,16 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
         await browser.evaluate<string>(`document.querySelector('.asset-tile[aria-current="true"]')?.dataset.asset`),
         ASSETS[9],
       );
-      const nameShown = await browser.evaluate<boolean>(`(() => {
-        const name = [...document.querySelectorAll('#bar *, #side *')].find((e) => e.textContent.trim() === "Demo" && e.getBoundingClientRect().width > 0);
-        if (!name) return false;
-        const r = name.getBoundingClientRect();
-        return name.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-      })()`);
-      if (viewport === PHONE) assert.ok(nameShown, "the project's name stays on screen beside the inspector");
       assert.ok(
         await browser.evaluate<boolean>("Boolean(document.activeElement.closest('.asset-panel'))"),
         "focus moves into the inspector",
       );
-      if (viewport === PHONE)
-        assert.ok(
-          await browser.evaluate<boolean>("document.querySelector('.assets-grid').inert"),
-          "the covered grid is inert",
-        );
+      assert.ok(
+        await browser.evaluate<boolean>(
+          "['.assets-grid', '.assets-bar', '#side', '#bar'].every((covered) => document.querySelector(covered).inert)",
+        ),
+        "what the asset covers is inert",
+      );
       await browser.key("Escape");
       await browser.until("!document.querySelector('.asset-panel')", "Escape to close the inspector");
       assert.equal(await browser.evaluate<string>("document.activeElement.dataset.asset"), ASSETS[9]);

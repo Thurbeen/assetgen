@@ -647,6 +647,7 @@ const state = {
   announcedStandings: undefined as Map<string, string> | undefined,
   styleEditOpen: false,
   openFolds: new Set<string>(),
+  assetDetails: undefined as boolean | undefined,
   reviewIndex: 0,
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
@@ -831,15 +832,51 @@ const sheetWindow = matchMedia("(max-width: 760px) and (min-height: 501px)");
 
 const onGrid = () => onAssetGrid() || route() === "ideas";
 
+type HistoryMark = { openedFromList?: true } | null;
+
+function goTo(path: string, wasOpen: string | null) {
+  const target = new URL(path, location.href);
+  const opens = target.pathname === location.pathname && target.searchParams.has("asset");
+  if (wasOpen !== null && opens) return history.replaceState(history.state, "", path);
+  const mark: HistoryMark = opens && onAssetGrid() ? { openedFromList: true } : null;
+  history.pushState(mark, "", path);
+}
+
 function navigate(path: string) {
   const fromGrid = onGrid() && new URL(path, location.href).pathname === location.pathname;
-  history.pushState(null, "", path);
+  const wasOpen = galleryAsset();
+  if (!fromGrid || wasOpen === null) state.assetDetails = undefined;
+  goTo(path, wasOpen);
   const inspecting = fromGrid && onGrid();
   if (!inspecting) scrollTo(0, 0);
   hashToShow = takeHash();
   onRoute();
   const panel = inspecting ? document.querySelector<HTMLElement>(".asset-panel") : null;
+  if ((panel ?? regions.main.querySelector(".asset-tile:focus"))?.contains(document.activeElement)) return;
   (panel ?? regions.main).focus({ preventScroll: true });
+}
+
+function closeAsset() {
+  if ((history.state as HistoryMark)?.openedFromList) history.back();
+  else navigate(assetHref(undefined, "gallery"));
+}
+
+let shownAsset: string | null = null;
+
+function backOnTile() {
+  const left = shownAsset;
+  shownAsset = galleryAsset();
+  if (left === null || shownAsset !== null || !onAssetGrid()) return;
+  document.querySelector<HTMLElement>(`.asset-tile[data-asset="${CSS.escape(left)}"]`)?.focus({ preventScroll: true });
+}
+
+function coverList() {
+  const isOpen = galleryAsset() !== null;
+  regions.side.inert = isOpen;
+  regions.bar.inert = isOpen;
+  if (!onAssetGrid()) return;
+  for (const part of regions.main.children)
+    if (part instanceof HTMLElement) part.inert = isOpen && !part.matches(".asset-view");
 }
 
 async function getJson<T>(path: string): Promise<T> {
@@ -1040,6 +1077,7 @@ function onRoute() {
   }
   const loaded = load().catch((error) => toast(String(error), "error"));
   render();
+  backOnTile();
   return loaded;
 }
 
@@ -1472,6 +1510,7 @@ function render() {
   const keepGrid = { focus: focusedInGrid(), scroll: scrollY };
   const canDraw = state.summary !== undefined || state.summaryTried || onAssetGrid();
   patch(regions.main, canDraw ? views[r]() : `${head()}${waitingFor("live", "Loading…")}`);
+  coverList();
   showGrid(keepGrid);
   keepCurrentInFilm();
   dockTerminal(document.querySelector<HTMLElement>(".agent-terminal-slot"), selectedAgent()?.name, keep);
@@ -1842,7 +1881,7 @@ function withPresetStatus(params: URLSearchParams): URLSearchParams {
 function assetHref(asset?: string, page: "all" | "gallery" = "all"): string {
   const params = withPresetStatus(filters());
   if (asset) params.set("asset", asset);
-  else params.delete("asset");
+  else for (const opened of ["asset", "stage", "model"]) params.delete(opened);
   return routeHref(page, Object.fromEntries(params));
 }
 
@@ -2273,7 +2312,7 @@ function galleryView(): string {
     : nothingOfType(type, counts);
   const panel =
     galleryAsset() !== null
-      ? `<aside id="asset-panel" class="asset-panel" aria-label="Asset" tabindex="-1">${galleryAssetView()}</aside>`
+      ? `<section id="asset-panel" class="asset-panel asset-view" role="dialog" aria-modal="true" aria-label="Asset ${esc(galleryAsset())}" tabindex="-1">${galleryAssetView(tiles.map(({ asset }) => asset))}</section>`
       : "";
   const reviewsFromPanel =
     panel !== "" &&
@@ -2283,7 +2322,7 @@ function galleryView(): string {
   return `${head(`<span class="sr-only" role="status">${state.review ? `${tiles.length} of ${total} assets shown` : "Loading the rest of the assets"}</span><div class="topbar-actions">${NEW_ASSET}${reviewsFromPanel ? "" : startRunButton()}</div>`)}
   ${typeTabs(type, state.review ? counts : { "3d": counts["3d"] }, typeHref)}
   ${assetFilters(allAssets(), total)}
-  <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
+  <div class="assets-grid">${grid}</div>${panel}`;
 }
 
 function stageStepOf(asset: string, stage: string): Step | undefined {
@@ -2421,7 +2460,7 @@ function assetHero(id: string, current: { view: string; path: string; round: str
   const shown = current[index];
   const path = shown?.path ?? boardRow(id)?.picture;
   const picture = path
-    ? `<img decoding="async" width="640" height="640" src="${small(path, 640)}" srcset="${small(path, 320)} 320w, ${small(path, 640)} 640w" sizes="(max-width: 760px) 92vw, 400px" alt="">`
+    ? `<img decoding="async" width="640" height="640" src="${esc(img(path))}" alt="">`
     : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
   const stage = showsModel
     ? turntableSlot(model.url, id, "turntable-slot")
@@ -2443,20 +2482,55 @@ function assetHero(id: string, current: { view: string; path: string; round: str
   return `<div class="asset-hero">${showsModel ? versionLinks(id, model) : ""}${stage}${views}</div>`;
 }
 
-function galleryAssetView(): string {
+const showsAssetDetails = () => state.assetDetails ?? filters().has("stage");
+
+function neighbourLinks(id: string, listed: string[]): string {
+  const at = listed.indexOf(id);
+  if (at < 0) return "";
+  const step = (to: string | undefined, way: "next" | "previous", label: string, key: string, face: IconKey) =>
+    to
+      ? `<a class="btn ghost" data-nav data-go="${way}" href="${esc(typeHref(shownType(), to))}" aria-label="${label}: ${esc(to)}" title="${label} (${key})">${icon(face)}</a>`
+      : `<button type="button" class="btn ghost" data-go="${way}" aria-label="${label}" disabled>${icon(face)}</button>`;
+  return `<nav class="asset-neighbours" aria-label="Assets of the list">${step(listed[at - 1], "previous", "Previous asset", "K", "prev")}<span class="note">${at + 1} of ${listed.length}</span>${step(listed[at + 1], "next", "Next asset", "J", "next")}</nav>`;
+}
+
+type OpenedAsset = { meta?: string; decide?: string; hero: string; details?: string };
+
+function assetWindow(id: string, listed: string[], { meta = "", decide = "", hero, details }: OpenedAsset): string {
+  const isOpen = showsAssetDetails();
+  const toggle =
+    details === undefined
+      ? ""
+      : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Stages, rounds, prompt and commands (I)">${icon("advanced")}<span>Details</span></button>`;
+  return `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${neighbourLinks(id, listed)}${toggle}<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}" aria-label="Close">${icon("close")}<span>Close</span></a></div></header>
+  <article class="gallery-asset">${hero}${details === undefined ? "" : `<div id="asset-details" class="asset-details" data-keep-scroll="asset-details"${isOpen ? "" : " hidden"}>${details}</div>`}</article>`;
+}
+
+function galleryAssetView(listed: string[]): string {
   const id = galleryAsset() ?? "";
-  const back = `<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}">${icon("close")} Close</a></div>`;
+  const row = boardRow(id);
+  const shown = (opened: OpenedAsset) => assetWindow(id, listed, opened);
   const timeline = state.timelineOf === id ? state.timeline : undefined;
   if (timeline === "failed")
-    return `${back}<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`;
+    return shown({
+      hero: `<div class="empty" role="alert">${icon("alert")}<p>${esc(id)} could not be loaded. Open it again to retry.</p></div>`,
+    });
   if (timeline === "missing")
-    return boardRow(id)
-      ? `<article class="gallery-asset">${assetHero(id, [])}${back}<div class="gallery-head"><div><h2>${esc(id)}</h2><div class="meta">${stateChip(boardRow(id)?.state ?? "queued")}</div></div></div>${cameFrom(id)}${assetStages(id)}${assetAgents(id)}</article>`
-      : `${back}<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>`;
+    return shown(
+      row
+        ? {
+            meta: stateChip(row.state),
+            hero: assetHero(id, []),
+            details: `${cameFrom(id)}${assetStages(id)}${assetAgents(id)}`,
+          }
+        : { hero: `<div class="empty">${icon("empty")}<p>${esc(id)} is not an asset in this store.</p></div>` },
+    );
   if (!timeline)
-    return boardRow(id)
-      ? `<article class="gallery-asset">${assetHero(id, [])}${back}${waitingFor("gallery", "Loading the asset…")}</article>`
-      : `${back}${waitingFor("gallery", "Loading the asset…")}`;
+    return shown(
+      row
+        ? { meta: stateChip(row.state), hero: assetHero(id, []), details: waitingFor("gallery", "Loading the asset…") }
+        : { hero: waitingFor("gallery", "Loading the asset…") },
+    );
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
   lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));
@@ -2470,19 +2544,17 @@ function galleryAssetView(): string {
         <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(i.view)}, round ${esc(r.round)}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
     .join("");
-  const row = boardRow(id);
   const waiting = asset?.status === "to-review" || asset?.status === "partly";
-  return `<article class="gallery-asset">
-    ${assetHero(id, current)}${back}
-    <div class="gallery-head">
-      <div><h2>${esc(id)}</h2>
-      <div class="meta">${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span></div></div>
-      ${asset ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>` : ""}
-    </div>
-    ${cameFrom(id)}${assetStages(id)}
+  return shown({
+    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc(timeline.kind)} · round ${esc(timeline.round ?? "none")}</span>`,
+    decide: asset
+      ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : "Open in Review"}</a>`
+      : "",
+    hero: assetHero(id, current),
+    details: `${cameFrom(id)}${assetStages(id)}
     <details class="fold asset-rounds" data-keep-open="rounds:${esc(id)}"${state.openFolds.has(`rounds:${id}`) ? " open" : ""}><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
-    ${assetAgents(id)}
-  </article>`;
+    ${assetAgents(id)}`,
+  });
 }
 
 const pipelineLink = () =>
@@ -3365,7 +3437,11 @@ document.addEventListener("click", (event) => {
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
-    if (nav.matches(".stage-model")) heroView = undefined;
+    if (nav.matches(".asset-view .crumb a")) return closeAsset();
+    if (nav.matches(".stage-model")) {
+      heroView = undefined;
+      if (narrowWindow.matches) state.assetDetails = false;
+    }
     navigate(nav.getAttribute("href") ?? "/");
     return;
   }
@@ -3513,6 +3589,9 @@ document.addEventListener("click", (event) => {
       return void redoSelected();
     case "more-assets":
       assetsShown += ASSET_PAGE;
+      return render();
+    case "asset-details":
+      state.assetDetails = !showsAssetDetails();
       return render();
     case "hero-view":
       heroView = {
@@ -3693,14 +3772,7 @@ document.addEventListener("keydown", (event) => {
     handleIdeasAction("idea-close", document.body);
     return;
   }
-  if (galleryAsset() !== null && event.key === "Escape" && !typing) {
-    const open = galleryAsset() ?? "";
-    navigate(assetHref(undefined, "gallery"));
-    document
-      .querySelector<HTMLElement>(`.asset-tile[data-asset="${CSS.escape(open)}"]`)
-      ?.focus({ preventScroll: true });
-    return;
-  }
+  if (galleryAsset() !== null && !typing) return assetKey(event);
   if (route() === "inbox") return inboxKey(event, typing);
   if (!reviewing()) return;
   if (typing) {
@@ -3734,6 +3806,20 @@ document.addEventListener("keydown", (event) => {
     run();
   }
 });
+
+function assetKey(event: KeyboardEvent) {
+  if (event.key === "Escape") return closeAsset();
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const press = (selector: string) => document.querySelector<HTMLElement>(`.asset-view ${selector}`)?.click();
+  const next = () => press("[data-go=next]");
+  const previous = () => press("[data-go=previous]");
+  const keys: Record<string, () => void> = { j: next, k: previous, i: () => press("[data-action=asset-details]") };
+  const pictureKeys = { ArrowRight: next, ArrowLeft: previous };
+  const run = (turntableSlotOnPage() ? keys : { ...keys, ...pictureKeys })[event.key];
+  if (!run) return;
+  event.preventDefault();
+  run();
+}
 
 function inboxKey(event: KeyboardEvent, typing: boolean) {
   const target = event.target as HTMLElement;

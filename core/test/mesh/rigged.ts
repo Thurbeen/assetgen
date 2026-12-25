@@ -91,3 +91,34 @@ export async function writeRiggedModel(folder: string): Promise<string> {
   await new NodeIO().write(path, document);
   return path;
 }
+
+export async function writeCubeUsedTwice(folder: string): Promise<string> {
+  const document = new Document();
+  const buffer = document.createBuffer();
+  const { positions, triangles } = cube();
+  const mesh = document.createMesh("cube").addPrimitive(
+    document
+      .createPrimitive()
+      .setAttribute(
+        "POSITION",
+        document.createAccessor().setType("VEC3").setArray(new Float32Array(positions.flat())).setBuffer(buffer),
+      )
+      .setIndices(
+        document.createAccessor().setType("SCALAR").setArray(new Uint16Array(triangles.flat())).setBuffer(buffer),
+      ),
+  );
+  const eighthTurn = Math.PI / 8;
+  document
+    .createScene()
+    .addChild(document.createNode("low").setMesh(mesh))
+    .addChild(
+      document
+        .createNode("high")
+        .setMesh(mesh)
+        .setTranslation([0, 4, 0])
+        .setRotation([0, Math.sin(eighthTurn), 0, Math.cos(eighthTurn)]),
+    );
+  const path = join(folder, "twice.glb");
+  await new NodeIO().write(path, document);
+  return path;
+}

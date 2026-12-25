@@ -193,25 +193,25 @@ describe("pop-up menus close and the focus stays where the person works", {
 
   for (const size of ["desktop", "phone-360", "landscape-667"])
     for (const safeTop of [0, 30])
-      test(`the asset inspector starts at the bottom of the top bar at ${size}, ${safeTop}px notch`, async () => {
+      test(`the opened asset covers the window and keeps Close clear at ${size}, ${safeTop}px notch`, async () => {
         await browser.viewport(viewport(size));
         await browser.open(`${base}/p/demo/assets`, "document.querySelector('.asset-tile')");
         await notch(safeTop);
         await browser.evaluate(`document.querySelector('.asset-tile').click()`);
         await browser.until("document.querySelector('.asset-panel .crumb a')", "the asset inspector");
-        const shown = await browser.evaluate<{ gap: number; top: boolean; close: boolean }>(`(() => {
+        const shown = await browser.evaluate<{ covers: boolean; top: boolean; close: boolean }>(`(() => {
           const panel = document.querySelector('.asset-panel');
           const close = panel.querySelector('.crumb a');
           const p = panel.getBoundingClientRect();
           const c = close.getBoundingClientRect();
           const onScreen = c.bottom <= innerHeight;
           return {
-            gap: Math.round(p.top - document.querySelector('#bar').getBoundingClientRect().bottom),
+            covers: p.top === 0 && p.left === 0 && p.right === innerWidth && p.bottom === innerHeight,
             top: panel.contains(document.elementFromPoint(p.left + p.width / 2, p.top + 4)),
-            close: !onScreen || close.contains(document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)),
+            close: onScreen && c.top >= ${safeTop} && close.contains(document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)),
           };
         })()`);
-        assert.deepEqual(shown, { gap: 0, top: true, close: true });
+        assert.deepEqual(shown, { covers: true, top: true, close: true });
       });
 
   for (const safeTop of [0, 30])

@@ -2,7 +2,7 @@ import type * as Three from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { dressModel, type Look, readModel } from "./model-look.ts";
-import { MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
+import { lookOfKey, MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
 
 type Modules = [typeof Three, { GLTFLoader: typeof GLTFLoader }, { OrbitControls: typeof OrbitControls }];
 
@@ -36,7 +36,7 @@ const ARROWS: Record<string, [right: number, up: number]> = {
 const VIEWER_KEYS = new Set([...Object.keys(ARROWS), "+", "=", "-", "0"]);
 
 const LOOK_KEY = "model-look";
-const FIRST_LOOK: Look = { surface: "texture", triangles: "off", backFaces: false, bones: false };
+const FIRST_LOOK: Look = { surface: "texture", triangleLines: false, backFaces: false, bones: false };
 let look: Look = keptLook();
 
 function keptLook(): Look {
@@ -54,6 +54,9 @@ function keepLook() {
     console.warn("The look of the 3D viewer is not kept.", error);
   }
 }
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && Boolean(target.closest("textarea, select, input:not([type=checkbox])"));
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let docked: Viewer | undefined;
@@ -324,18 +327,21 @@ async function show(
     frame = 0;
   });
 
-  const loaded = await new GLTFLoader().loadAsync(viewer.url);
+  const answer = await fetch(viewer.url);
+  if (!answer.ok) throw new Error(`${viewer.url}: ${answer.status}`);
+  const file = await answer.arrayBuffer();
+  const loaded = await new GLTFLoader().parseAsync(file, three.LoaderUtils.extractUrlBase(viewer.url));
   const model = loaded.scene;
   if (!isOpen()) return disposeAll(model, three);
-  const { meshes, facts } = readModel(
-    model,
-    loaded.animations.map(({ name }, index) => name || `clip ${index + 1}`),
-  );
+  const { meshes, facts, bounds } = readModel(three, model, {
+    bytes: file.byteLength,
+    clips: loaded.animations.map(({ name }, index) => name || `clip ${index + 1}`),
+    materialInFile: (material) => loaded.parser.associations.get(material)?.materials,
+  });
   const dress = dressModel(three, model, meshes, facts);
   closers.push(dress.dispose);
   scene.add(model);
   if (dress.skeleton) scene.add(dress.skeleton);
-  const bounds = new three.Box3().setFromObject(model);
   bounds.getCenter(centre);
   radius = bounds.getBoundingSphere(new three.Sphere()).radius || 1;
   distance = framing();
@@ -350,6 +356,11 @@ async function show(
   let isMoving = false;
   if (loaded.animations.length) mixer = new three.AnimationMixer(model);
 
+  const change = (changed: Partial<Look>) => {
+    look = { ...look, ...changed };
+    refresh();
+    keepLook();
+  };
   const tools = modelTools({
     view(name: ModelView) {
       hold();
@@ -364,11 +375,7 @@ async function show(
       refresh();
     },
     toggleFull: () => (fullWindow.open ? fullWindow.close() : fill()),
-    change(changed) {
-      look = { ...look, ...changed };
-      refresh();
-      keepLook();
-    },
+    change,
     togglePart(index) {
       if (!hidden.delete(index)) hidden.add(index);
       refresh();
@@ -388,7 +395,8 @@ async function show(
   const steer = () => {
     controls.touches.ONE = isMoving ? three.TOUCH.PAN : three.TOUCH.ROTATE;
     controls.mouseButtons.LEFT = isMoving ? three.MOUSE.PAN : three.MOUSE.ROTATE;
-    renderer.domElement.style.touchAction = isMoving || fullWindow.open ? "none" : "pan-y";
+    renderer.domElement.style.touchAction =
+      isMoving || fullWindow.open || root.closest(".asset-view") ? "none" : "pan-y";
     if (isMoving) hold();
   };
   const refresh = () => {
@@ -396,6 +404,13 @@ async function show(
     tools.show({ look, facts, parts: dress.parts(hidden), isMoving, isFull: fullWindow.open, playing });
     draw();
   };
+  const onLookKey = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)) return;
+    const changed = lookOfKey(event.key, look);
+    if (changed) change(changed);
+  };
+  document.addEventListener("keydown", onLookKey);
+  closers.push(() => document.removeEventListener("keydown", onLookKey));
   const settleIn = () => {
     steer();
     refresh();

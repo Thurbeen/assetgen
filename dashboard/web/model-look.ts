@@ -1,20 +1,29 @@
 import type * as Three from "three";
 
-export type Surface = "texture" | "colours" | "plain";
-export type Triangles = "off" | "over" | "only";
-export type Look = { surface: Surface; triangles: Triangles; backFaces: boolean; bones: boolean };
+export type Surface = "texture" | "colours" | "plain" | "mesh";
+export type Look = { surface: Surface; triangleLines: boolean; backFaces: boolean; bones: boolean };
 
 type ThreeModule = typeof Three;
 type Painted = Three.MeshStandardMaterial;
 
 export type Part = { name: string; triangles: number; hidden: boolean };
+export type PixelSize = { width: number; height: number };
+export type ModelFile = {
+  bytes: number;
+  clips: string[];
+  materialInFile(material: Three.Material): number | undefined;
+};
 export type ModelFacts = {
   triangles: number;
+  vertices: number;
   meshes: number;
   materials: number;
-  texture?: { width: number; height: number };
+  textures: PixelSize[];
   bones: number;
   clips: string[];
+  size: { width: number; height: number; depth: number };
+  bytes: number;
+  isTextured: boolean;
   hasColours: boolean;
   hidesBackFaces: boolean;
 };
@@ -30,34 +39,52 @@ const listOf = <Item>(items: Item | Item[]) => (Array.isArray(items) ? items : [
 const isMesh = (node: Three.Object3D): node is Three.Mesh => (node as Three.Mesh).isMesh;
 const isSkinned = (mesh: Three.Mesh): mesh is Three.SkinnedMesh => (mesh as Three.SkinnedMesh).isSkinnedMesh;
 
-const trianglesOf = ({ geometry }: Three.Mesh) => (geometry.index ?? geometry.getAttribute("position")).count / 3;
+const copiesOf = (mesh: Three.Mesh) =>
+  (mesh as Three.InstancedMesh).isInstancedMesh ? (mesh as Three.InstancedMesh).count : 1;
+const trianglesOf = (mesh: Three.Mesh) =>
+  (copiesOf(mesh) * (mesh.geometry.index ?? mesh.geometry.getAttribute("position")).count) / 3;
+const verticesOf = (mesh: Three.Mesh) => copiesOf(mesh) * mesh.geometry.getAttribute("position").count;
 
-export function readModel(root: Three.Object3D, clips: string[]) {
+function texturesOf(three: ThreeModule, materials: Three.Material[]): PixelSize[] {
+  const used = materials.flatMap((material) =>
+    Object.values(material).filter((value): value is Three.Texture => value instanceof three.Texture),
+  );
+  return [...new Set(used.map(({ source }) => source))]
+    .map(({ data }) => data as PixelSize)
+    .toSorted((a, b) => b.width * b.height - a.width * a.height);
+}
+
+export function readModel(three: ThreeModule, root: Three.Object3D, file: ModelFile) {
   const meshes: Three.Mesh[] = [];
   root.traverse((node) => {
     if (isMesh(node)) meshes.push(node);
   });
   const materials = [...new Set(meshes.flatMap(({ material }) => listOf(material)))] as Painted[];
-  const maps = materials.flatMap(({ map }) => (map ? [map.image as { width: number; height: number }] : []));
-  const largest = maps.toSorted((a, b) => b.width * b.height - a.width * a.height)[0];
+  const inFile = materials.flatMap((material) => file.materialInFile(material) ?? []);
+  const bounds = new three.Box3().setFromObject(root, true);
+  const { x: width, y: height, z: depth } = bounds.getSize(new three.Vector3());
   const facts: ModelFacts = {
     triangles: meshes.reduce((sum, mesh) => sum + trianglesOf(mesh), 0),
-    meshes: meshes.length,
-    materials: materials.length,
-    ...(largest ? { texture: { width: largest.width, height: largest.height } } : {}),
+    vertices: meshes.reduce((sum, mesh) => sum + verticesOf(mesh), 0),
+    meshes: meshes.reduce((sum, mesh) => sum + copiesOf(mesh), 0),
+    materials: new Set(inFile).size,
+    textures: texturesOf(three, materials),
     bones: new Set(meshes.flatMap((mesh) => (isSkinned(mesh) ? mesh.skeleton.bones : []))).size,
-    clips,
+    clips: file.clips,
+    size: { width, height, depth },
+    bytes: file.bytes,
+    isTextured: materials.some(({ map }) => map),
     hasColours: materials.some(({ color, vertexColors }) => vertexColors || (color && color.getHex() !== 0xffffff)),
     hidesBackFaces: materials.some(({ side }) => side === 0),
   };
-  return { meshes, facts };
+  return { meshes, facts, bounds };
 }
 
-export function shownSurface({ surface }: Pick<Look, "surface">, { texture, hasColours }: ModelFacts): Surface {
-  if (surface === "plain") return "plain";
-  if (surface === "texture" && texture) return "texture";
+export function shownSurface({ surface }: Pick<Look, "surface">, { isTextured, hasColours }: ModelFacts): Surface {
+  if (surface === "plain" || surface === "mesh") return surface;
+  if (surface === "texture" && isTextured) return "texture";
   if (hasColours) return "colours";
-  return texture ? "texture" : "plain";
+  return isTextured ? "texture" : "plain";
 }
 
 export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Three.Mesh[], facts: ModelFacts) {
@@ -119,16 +146,17 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
 
   const apply = (look: Look, hidden: ReadonlySet<number>) => {
     const surface = shownSurface(look, facts);
+    const hasLinesOver = look.triangleLines && surface !== "mesh";
     meshes.forEach((mesh, index) => {
       const original = originals.get(mesh) ?? mesh.material;
       const worn = listOf(original).map((material) =>
-        look.triangles === "only" ? linesAlone : surfaceOf(material, surface, look.backFaces),
+        surface === "mesh" ? linesAlone : surfaceOf(material, surface, look.backFaces),
       );
       mesh.material = Array.isArray(original) ? worn : (worn[0] ?? linesAlone);
       const layer = hidden.has(index) ? HIDDEN_LAYER : SHOWN_LAYER;
       mesh.layers.set(layer);
-      const overlay = look.triangles === "over" ? overlayOf(mesh) : overlays.get(mesh);
-      overlay?.layers.set(look.triangles === "over" ? layer : HIDDEN_LAYER);
+      const overlay = hasLinesOver ? overlayOf(mesh) : overlays.get(mesh);
+      overlay?.layers.set(hasLinesOver ? layer : HIDDEN_LAYER);
     });
     if (skeleton) skeleton.visible = look.bones;
   };
