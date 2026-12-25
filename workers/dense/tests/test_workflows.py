@@ -6,7 +6,7 @@ from check_comfyui import every_workflow
 from thurcast_dense.glb import triangles_of
 from thurcast_dense.graph import Asked, workflow_of
 from thurcast_dense.interface import problems_of, read_snapshot
-from thurcast_dense.pins import files_of
+from thurcast_dense.pins import DIRECT3D, MOGE, files_of
 from thurcast_dense.stand_in import glb
 
 ASKED = Asked("trellis-2", 1, 1536, 200_000, True)
@@ -45,6 +45,13 @@ class Workflows(unittest.TestCase):
             refiners = [node for node in flow.graph.values() if node["class_type"] == "UNETLoader"]
             files = [file for file in files_of("direct3d-v3", resolution) if file.path.startswith("diffusion_models/")]
             self.assertEqual((len(refiners), len(files)), (stages, stages))
+
+    def test_trellis_2_alone_downloads_no_file_only_direct3d_v3_reads(self) -> None:
+        for resolution in (1024, 1536):
+            refiner_only = {DIRECT3D, MOGE}
+            self.assertEqual(
+                [file for file in files_of("trellis-2", resolution) if file.repository in refiner_only], []
+            )
 
     def test_the_triangles_of_a_mesh_are_read_from_its_file(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

@@ -123,11 +123,41 @@ test("dense queue takes the limit, the GPU, the resolution and the triangles it 
   );
 });
 
+test("dense queue with TRELLIS.2 alone makes one stage per seed, and the dry run counts only its jobs", async () => {
+  const { world, project, list } = await listed();
+
+  const queued = queueDense(world, project, list, "--seeds", "1,2", "--models", "trellis-2");
+
+  assert.equal(queued.code, 0, queued.stderr);
+  assert.deepEqual(
+    readQueue(world.store)[0]?.batch.stages.map(({ stage, needs, params }) => ({ stage, needs, model: params.model })),
+    [1, 2].map((seed) => ({ stage: `trellis-2-seed-${seed}`, needs: [], model: "trellis-2" })),
+  );
+  const dry = cliJson<DryRun>(world, "run", "--dry-run", "--batch", "dense-1");
+  assert.equal(dry.report.rentals[0]?.jobs, 6);
+  assert.equal(dry.report.projected_cost.toFixed(2), "0.49");
+});
+
+test("dense queue asked for both models in any order runs TRELLIS.2 first", async () => {
+  const { world, project, list } = await listed(1);
+
+  assert.equal(queueDense(world, project, list, "--models", "direct3d-v3,trellis-2").code, 0);
+
+  assert.deepEqual(
+    readQueue(world.store)[0]?.batch.stages.map(({ stage }) => stage),
+    ["trellis-2-seed-1", "direct3d-v3-seed-1"],
+  );
+});
+
 for (const [what, options, says] of [
   ["a resolution neither model has", ["--resolution", "2048"], /--resolution takes 1024 or 1536/],
   ["a seed that is no whole number", ["--seeds", "1,x"], /--seeds takes whole numbers/],
   ["the same seed twice", ["--seeds", "2,2"], /--seeds takes whole numbers/],
   ["a triangle count of zero", ["--triangles", "0"], /--triangles takes a whole number/],
+  ["Direct3D-V3 alone", ["--models", "direct3d-v3"], /direct3d-v3 needs the coarse mesh of trellis-2/],
+  ["a model it does not know", ["--models", "trellis-2,made-up"], /--models takes trellis-2 or trellis-2,direct3d-v3/],
+  ["the same model twice", ["--models", "trellis-2,trellis-2"], /--models takes .* each once/],
+  ["no model", ["--models", ""], /--models takes trellis-2/],
   ["a limit of nothing", ["--max-cost", "0"], /--max-cost takes a number of USD above 0/],
 ] as const)
   test(`dense queue refuses ${what} and queues nothing`, async () => {

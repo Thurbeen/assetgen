@@ -56,6 +56,7 @@ export type DenseRequest = Shape & {
   project: string;
   pictures: ListedPicture[];
   seeds: number[];
+  models: readonly DenseModel[];
   revision: string;
   gpu?: string;
   maxCost?: number;
@@ -93,12 +94,14 @@ function denseRental({ revision, gpu = DEFAULT_GPU, maxCost = DEFAULT_MAX_COST }
   };
 }
 
-function stagesOf(seed: number, { resolution, triangles }: Shape): Batch["stages"] {
+function stagesOf(seed: number, { resolution, triangles, models }: DenseRequest): Batch["stages"] {
   const params = (model: DenseModel): DenseParams => ({ model, ...DENSE_MODELS[model], seed, resolution, triangles });
   const coarse = denseStage("trellis-2", seed);
   const rented = { worker: WORKER, gate: "checks", placement: "rented" } as const;
+  const first = { ...rented, stage: coarse, needs: [], params: params("trellis-2") };
+  if (!models.includes("direct3d-v3")) return [first];
   return [
-    { ...rented, stage: coarse, needs: [], params: params("trellis-2") },
+    first,
     {
       ...rented,
       stage: denseStage("direct3d-v3", seed),
