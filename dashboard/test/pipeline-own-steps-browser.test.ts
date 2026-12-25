@@ -3,7 +3,16 @@ import type { ChildProcess } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { addBatch, batch, cli, fakeWorker, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  fakeWorker,
+  makeWorld,
+  stage,
+  tempDir,
+  type World,
+} from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -47,9 +56,15 @@ describe("steps the project's pipeline does not list, in a browser", {
       ...fakeWorker(world),
       rental: { image: "example/fake:1", gpu_type: "NVIDIA A40", port: 8188, startup_seconds: 60, seconds_per_job: 30 },
     };
-    const rented = batch(world, "rented-shapes", ["anvil", "barrel"], [stage("mould-seed-1", { placement: "rented" })], {
-      workers: { fake: rentable },
-    });
+    const rented = batch(
+      world,
+      "rented-shapes",
+      ["anvil", "barrel"],
+      [stage("mould-seed-1", { placement: "rented" })],
+      {
+        workers: { fake: rentable },
+      },
+    );
     writeFileSync(
       join(world.store, "_pipeline", "settings.json"),
       JSON.stringify({ version: 2, rentals: { enabled: true, ceiling: 10, baseUrl: "http://127.0.0.1:9" } }),
