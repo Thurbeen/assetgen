@@ -4168,26 +4168,28 @@ window.addEventListener("pagehide", () => void writeHeld());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void writeHeld();
   if (!document.hidden && isAway && !liveSource) connect();
-  if (document.hidden && liveSource) {
-    disconnect();
-    isAway = true;
-  }
+  if (document.hidden && liveSource) leave();
 });
 
 const whatIsCounted = ({ counts, reviewDigest }: Summary) => JSON.stringify([counts, reviewDigest]);
 
 let liveSource: EventSource | undefined;
 let isAway = false;
-window.addEventListener("pagehide", disconnect);
+window.addEventListener("pagehide", leave);
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
-  connect();
+  if (!liveSource) connect();
   render();
 });
 
 function disconnect() {
   liveSource?.close();
   liveSource = undefined;
+}
+
+function leave() {
+  disconnect();
+  isAway = true;
 }
 
 function connect() {
@@ -4215,16 +4217,18 @@ function connect() {
     state.monitor = monitor;
     state.live = true;
     state.lastUpdate = Date.now();
+    const composing = document.activeElement instanceof HTMLTextAreaElement;
+    const cameBack = isAway && !composing;
+    isAway &&= composing;
     const changed =
-      isAway ||
+      cameBack ||
       (before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0);
-    isAway = false;
     if (changed && route() !== "workflow") {
       const r = route();
-      const composing = document.activeElement instanceof HTMLTextAreaElement;
-      if (r === "qa") state.findings = undefined;
-      if (r === "review" && !composing) state.review = undefined;
-      load((r === "all" && !composing) || (ASSET_ROUTES.includes(r) && r !== "all")).catch(() => undefined);
+      if (r === "qa" && !cameBack) state.findings = undefined;
+      if (r === "review" && !composing && !cameBack) state.review = undefined;
+      const readsAgain = cameBack ? !inSettings(r) : ASSET_ROUTES.includes(r) && !(r === "all" && composing);
+      load(readsAgain).catch(() => undefined);
     }
     void refreshWorkflow();
     if (state.switcherOpen && changed) toggleSwitcher(true);

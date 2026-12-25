@@ -196,6 +196,12 @@ GET api/pipeline ─┘                                                        �
 - `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page never reads the whole report.
 - `dashboard/test/pipeline-load-browser.test.ts` holds the page to this on a store of 564 assets: the reports, their bytes, and the settled page.
 
+### Requests of an open page
+
+- An open page has one request in flight for each address: whoever needs the same address shares its answer. A read made after a write is answered, or after a live update that changed the summary, is a new request.
+- A hidden tab closes its event stream and its timers ask nothing. Decisions that wait to be sent are still written. When the tab is shown again, the page connects once and reads what it shows again; the settings pages keep what was typed in them.
+- `dashboard/test/one-request-browser.test.ts` counts the requests.
+
 ## Agents and spend
 
 A pick, an approval, a redo or a stage run counts as an agent's when it carries the `x-thurcast-task` header or does not come from the page (no same-origin `Origin`). It is queued either way, and the answer has `estimate` when it would rent. An agent's answer also has `warning` when its own run would be refused a machine: `rentals.agentCap` is checked [when a machine is rented](rental.md#estimates-and-the-agent-cap). A person on the page is asked to confirm with the estimate first.

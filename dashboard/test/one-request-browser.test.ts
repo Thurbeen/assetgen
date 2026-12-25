@@ -154,6 +154,41 @@ describe("an open page asks for no more than it needs", {
     assert.equal(await browser.evaluate(`${fold}.open`), true);
   });
 
+  test("a page that Back restores connects once and is read again", async () => {
+    await browser.open(`${project}/review`, "document.querySelector('main h1')");
+    await until(() => streams.size === 1, "the event stream");
+    await sleep(1500);
+    await browser.evaluate(`{
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    }`);
+    await turn("hidden");
+    await until(() => streams.size === 0, "the event stream to close");
+    asked.length = 0;
+    await turn("visible");
+    await browser.evaluate(`{
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    }`);
+    await until(() => timesAsked("/api/review") > 0, "the page to be read again");
+    await sleep(1500);
+    assert.equal(timesAsked("/api/review"), 1);
+    assert.equal(timesAsked("/events"), 1);
+  });
+
+  test("the images under review stay in view while a tab shown again reads them again", async () => {
+    await browser.open(`${project}/review?gate=images`, "document.querySelector('main h1')");
+    await until(() => streams.size === 1, "the event stream");
+    await sleep(1500);
+    await turn("hidden");
+    await until(() => streams.size === 0, "the event stream to close");
+    held.add("/api/review");
+    asked.length = 0;
+    await turn("visible");
+    await until(() => timesAsked("/api/review") > 0, "the page to be read again");
+    await sleep(300);
+    assert.doesNotMatch(await browser.evaluate<string>("document.querySelector('main').textContent"), /Loading/);
+    release("/api/review");
+  });
+
   test("a page opened in a hidden tab opens its event stream when it is shown", async () => {
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });

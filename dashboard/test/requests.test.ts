@@ -54,19 +54,23 @@ test("a failed read is told to all who share it, and is asked again", async () =
   assert.equal(failing.mock.callCount(), 2);
 });
 
-const ASKS_ON_ITS_OWN: Record<string, string> = {
-  "app.ts": "the icons are read once, and an estimate writes nothing",
-  "capabilities.ts": "keeps its one answer",
-  "pipeline.ts": "a check writes nothing",
-  "requests.ts": "shares the requests of all others",
-  "turntable.ts": "reads a model file",
-  "welcome.ts": "is a page of its own",
+const ASKS_ON_ITS_OWN: Record<string, [number, string]> = {
+  "app.ts": [2, "the icons are read once, and an estimate writes nothing"],
+  "capabilities.ts": [1, "keeps its one answer"],
+  "pipeline.ts": [1, "a check writes nothing"],
+  "requests.ts": [2, "shares the requests of all others"],
+  "turntable.ts": [1, "reads a model file"],
+  "welcome.ts": [3, "is a page of its own"],
 };
 
-test("every file of the page asks through the shared requests, or is listed with its reason", () => {
+test("every request of the page goes through the shared requests, or is listed with its reason", () => {
   const web = join(import.meta.dirname, "..", "web");
-  const asking = readdirSync(web).filter(
-    (file) => file.endsWith(".ts") && /\bfetch\(/.test(readFileSync(join(web, file), "utf8")),
+  const callsIn = (file: string) => readFileSync(join(web, file), "utf8").match(/\bfetch\(/g)?.length ?? 0;
+  const asking = readdirSync(web)
+    .filter((file) => file.endsWith(".ts") && callsIn(file) > 0)
+    .map((file) => [file, callsIn(file)]);
+  assert.deepEqual(
+    Object.fromEntries(asking),
+    Object.fromEntries(Object.entries(ASKS_ON_ITS_OWN).map(([file, [calls]]) => [file, calls])),
   );
-  assert.deepEqual(asking.sort(), Object.keys(ASKS_ON_ITS_OWN).sort());
 });

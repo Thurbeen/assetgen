@@ -8,10 +8,12 @@ export async function holdingBack(
   asked: string[],
   streams: Set<ServerResponse>,
 ): Promise<{ front: Server; base: string; release: (path: string) => void }> {
-  const waiting: { path: string; answer: () => void }[] = [];
+  let waiting: { path: string; answer: () => void }[] = [];
   const release = (path: string) => {
     held.delete(path);
-    for (const each of waiting.filter((one) => one.path === path)) each.answer();
+    const released = waiting.filter((one) => one.path === path);
+    waiting = waiting.filter((one) => one.path !== path);
+    for (const { answer } of released) answer();
   };
   const front = createServer((req, res) => {
     const path = (req.url ?? "").replace(/^\/p\/demo/, "").split("?")[0] ?? "";
