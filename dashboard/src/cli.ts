@@ -19,8 +19,7 @@ import { SHAPE_STAGE } from "../../core/src/seeds.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
 import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
-import { pipelineOf } from "../../core/src/pipeline.ts";
-import { savePipelineFor } from "./pipeline.ts";
+import { removedNoun } from "../../core/src/removed-commands.ts";
 import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { ASSET_COMMANDS } from "./asset-commands.ts";
@@ -63,7 +62,6 @@ export const OPTIONS = {
   label: { type: "string" },
   "base-url": { type: "string" },
   ceiling: { type: "string" },
-  base: { type: "string" },
   title: { type: "string" },
   group: { type: "string" },
   note: { type: "string" },
@@ -384,43 +382,15 @@ export const COMMANDS: Record<string, Command> = {
     }),
     line: batchQueued,
   },
-  "pipeline show": {
-    usage: "pipeline show",
-    help: "the project's stages, in board order: where they come from, their version and any problem",
-    ...onRoute("GET /api/pipeline", (operation, { scope }) => operation(scope())),
-    line: (result: {
-      version: number;
-      pipeline: { stages: { id: string; label: string; kind: string; steps: string[] }[] };
-      problems: { level: string; stage?: string; text: string }[];
-    }) =>
-      [
-        `pipeline version ${result.version}`,
-        ...result.pipeline.stages.map((s, i) => `${i + 1}. ${s.label} (${s.id}, ${s.kind}): ${s.steps.join(", ")}`),
-        ...result.problems.map((p) => `${p.level}: ${p.stage ? `${p.stage}: ` : ""}${p.text}`),
-      ].join("\n"),
-  },
-  "pipeline save": {
-    usage: "pipeline save FILE",
-    help: "save a pipeline file ({ stages: [...] }) as the project's next version; refused when it has an error, or with --base N when version N is not the newest",
-    run: ({ args: [file], values, scope }) => {
-      if (!file) throw new Usage("pipeline save needs a FILE");
-      const config = scope().config;
-      if (values.base !== undefined && !/^(0|[1-9][0-9]*)$/.test(values.base))
-        throw new Usage("--base needs a version number");
-      const base = values.base === undefined ? pipelineOf(config.store, config.project).version : Number(values.base);
-      return savePipelineFor(config, { pipeline: jsonFile(file), base });
-    },
-    line: (result: { version: number }) => `pipeline version ${result.version} saved`,
-  },
   "board show": {
     usage: "board show",
-    help: "the paths the batches make: a block per path with its steps and their counts, its batches and where each stands, and the step the pipeline suggests next",
+    help: "the paths the batches make: a block per path with its steps and their counts, its batches and where each stands, and the step that usually comes next",
     ...onRoute("GET /api/paths", (operation, { scope }) => operation(scope())),
     line: pathLines,
   },
   "gate list": {
     usage: "gate list",
-    help: "every step that waits for a decision, named by the pipeline or not, with its assets and the absolute path of each picture its batch made",
+    help: "every step that waits for a decision, with its assets and the absolute path of each picture its batch made",
     run: ({ scope }) => gatesWaiting(scope().config, ROUTES["GET /api/status"](scope())),
     line: gateLines,
   },
@@ -887,9 +857,11 @@ function currentWords([noun = "", ...rest]: string[]): string[] {
 
 const THIS_COMPUTERS_GPU = "--gpu=local";
 
+const nounOf = (argv: string[]) =>
+  parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: false }).positionals[0];
+
 function withAGpuSwitch(argv: string[]): string[] {
-  const { positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: false });
-  if (positionals[0] !== "step") return argv;
+  if (nounOf(argv) !== "step") return argv;
   const commandAt = argv.indexOf("--");
   const isAFlag = (at: number) => commandAt === -1 || at < commandAt;
   return argv.map((word, at) => (word === "--gpu" && isAFlag(at) ? THIS_COMPUTERS_GPU : word));
@@ -966,15 +938,14 @@ function withBatchName({ usage }: Command, [batch, ...rest]: string[], scope: ()
 
 export async function main(argv: string[]): Promise<number> {
   const startedOnThePageBy = takeRunStarter(process.env);
+  const wantsJson = argv.includes("--json") || (!argv.includes("--text") && !process.stdout.isTTY);
+  const gone = removedNoun(nounOf(argv));
+  if (gone) return fail(wantsJson, gone, EXIT_USAGE);
   let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
   try {
     parsed = parseArgs({ args: withAGpuSwitch(argv), options: OPTIONS, allowPositionals: true });
   } catch (error) {
-    return fail(
-      argv.includes("--json") || (!argv.includes("--text") && !process.stdout.isTTY),
-      (error as Error).message,
-      EXIT_USAGE,
-    );
+    return fail(wantsJson, (error as Error).message, EXIT_USAGE);
   }
   const { values } = parsed;
   const positionals = currentWords(parsed.positionals);

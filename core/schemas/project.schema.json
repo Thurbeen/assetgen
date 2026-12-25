@@ -363,7 +363,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "a project's stages: the board, the counts and the gate queues follow it"
+      "description": "ignored by every run; only the Pipeline and Settings pages still show it"
     },
     "dense": {
       "type": "object",
@@ -407,7 +407,7 @@
             },
             "additionalProperties": false
           },
-          "description": "replaces the default stages; a stage no batch uses shows as planned"
+          "description": "ignored by every run; the page columns, instead of the default ones"
         },
         "models": {
           "type": "object",
@@ -452,7 +452,7 @@
             },
             "additionalProperties": false
           },
-          "description": "replaces the default gates where the user decides"
+          "description": "ignored by every run; the page gates, instead of the default ones"
         }
       },
       "additionalProperties": false,

@@ -50,7 +50,7 @@ export function dryRun(
   notQueuedYet: QueueEntry[] = [],
 ): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
-  const entries = queueAsRun(store, undefined, notQueuedYet).filter((entry) =>
+  const entries = queueAsRun(store, notQueuedYet).filter((entry) =>
     only === undefined ? entry.state !== "stopped" : entry.batch.name === only,
   );
   if (only !== undefined && entries.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);

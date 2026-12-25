@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { parseBatch, parseQueueEntry, parseStoreMarker, type Stop } from "../documents.ts";
 import { readJson } from "../store.ts";
 import { IN_PROCESS_STAGES } from "../stages/index.ts";
+import { carryOver, isCarriedOver, waitsForCarryOver } from "./carry-over.ts";
 import { own, writeJsonAtomic } from "./files.ts";
+import { isHeld, runnerLockName } from "./lock.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
 
 export class Refusal extends Error {
@@ -115,6 +117,7 @@ export function queueableBatch(store: string, document: unknown, source = "the b
 
 export function addToQueue(store: string, document: unknown, source?: string, stop?: Stop): QueueEntry {
   const batch = queueableBatch(store, document, source);
+  carryOverUnlessARunnerWorks(store);
   mkdirSync(queueDir(store), { recursive: true });
   const entry: QueueEntry = {
     version: 2,
@@ -126,7 +129,21 @@ export function addToQueue(store: string, document: unknown, source?: string, st
   return entry;
 }
 
+export function carryOverSavedPipeline(store: string): void {
+  if (existsSync(join(store, MARKER)) && !isCarriedOver(store))
+    carryOver(store, entriesInFiles(store), (entry) => writeEntry(store, entry));
+}
+
+function carryOverUnlessARunnerWorks(store: string): void {
+  if (waitsForCarryOver(store) && !isHeld(runnerLockName(store))) carryOverSavedPipeline(store);
+}
+
 export function readQueue(store: string): QueueEntry[] {
+  carryOverUnlessARunnerWorks(store);
+  return entriesInFiles(store);
+}
+
+function entriesInFiles(store: string): QueueEntry[] {
   if (!existsSync(queueDir(store))) return [];
   return readdirSync(queueDir(store))
     .filter((file) => file.endsWith(".json"))

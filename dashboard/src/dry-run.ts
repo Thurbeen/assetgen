@@ -159,7 +159,7 @@ function planOf(
 }
 
 function entriesOf(scope: Scope, store: string, only: string | undefined, notQueuedYet: QueueEntry[]): QueueEntry[] {
-  const entries = queueAsRun(store, undefined, notQueuedYet);
+  const entries = queueAsRun(store, notQueuedYet);
   if (only === undefined) return entries.filter(({ state }) => state !== "stopped");
   const named = entries.filter(({ batch }) => batch.name === only);
   if (named.length === 0)

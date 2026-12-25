@@ -6,7 +6,6 @@
 | --- | --- | --- |
 | `running` | a stage runs now, on this machine or a rented one, since when and what it cost so far | wait; do not start another run |
 | `waiting for you` | a decision of the person, with the command that records it, or `on the page: no command yet` | show the pictures, ask, then run that command; without a command, tell the person where it waits |
-| `waiting for an agent` | a gate the project lets an agent decide | only when asked to work that gate: see [review.md](review.md) |
 | `waiting for a machine` | the provider has no machine of that type free; the run asks again by itself and nothing is charged | wait, or tell the person |
 | `failed` | a stage ended with an error, or its check did not pass; the reason is on the next line | read it; fix the cause when it names one; then run the `next:` command |
 | `ready to start` | a batch has jobs that can start | the `next:` command; while another run works there is none: wait for that run |
@@ -35,5 +34,5 @@ Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`, 
 
 - `thurcast run list` lists every asset with its runs, steps, preview rounds and designs.
 - `thurcast run show ASSET` gives one asset's runs with the state of each step, its rounds, designs, 3D models by round with the names of their animations, and reviews, also before its first run.
-- `thurcast board show --text` prints one block per path, the batches that share a step: its steps with their counts and where they run, its batches and where each stands, and the step the pipeline suggests next. `thurcast run list --text` says where each asset is.
+- `thurcast board show --text` prints one block per path, the batches that share a step: its steps with their counts and where they run, and its batches and where each stands. `thurcast run list --text` says where each asset is.
 - `thurcast batch list --text` lists the queue.

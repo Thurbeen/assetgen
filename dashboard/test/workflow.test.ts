@@ -263,18 +263,16 @@ describe("the workflow view", () => {
     );
   });
 
-  test("a gate an agent decides opens its run from the graph, not Review", async () => {
+  test("a gate a saved pipeline gave to an agent opens Review from the graph", async () => {
     const { pipeline } = pipelineOf(world.store);
     const byAgent = pipeline.stages.map((s) => (s.id === "gate-1" ? { ...s, decides: "agent" as const } : s));
     savePipeline(world.store, { ...pipeline, stages: byAgent });
     try {
       const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
-      assert.equal(gate.links.gate, "/p/demo/activity?run=kettle%7Cb1");
+      assert.equal(gate.links.gate, "/p/demo/review?asset=kettle&batch=b1");
     } finally {
       savePipeline(world.store, pipeline);
     }
-    const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
-    assert.equal(gate.links.gate, "/p/demo/review?asset=kettle&batch=b1");
   });
 
   const skip = findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks";

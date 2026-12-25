@@ -7,7 +7,7 @@ import * as StoreV1 from "./schema/store-v1.ts";
 import * as StoreV2 from "./schema/store-v2.ts";
 import { ProjectConfig } from "./project/schema.ts";
 import { Directions, Proposals, References } from "./schema/references.ts";
-import { PipelineVersions } from "./schema/pipeline.ts";
+import { PipelineCarriedOver, PipelineVersions } from "./schema/pipeline.ts";
 import { RegenerateRequests } from "./schema/regenerate.ts";
 import { DenseParams } from "./workers/dense/schema.ts";
 import { KleinParams } from "./workers/klein/schema.ts";
@@ -50,6 +50,7 @@ export const SCHEMAS = {
   "dense-params": DenseParams,
   project: ProjectConfig,
   "pipeline-versions": PipelineVersions,
+  "pipeline-carried-over": PipelineCarriedOver,
   settings: Settings,
   "rental-instance": RentalInstance,
   "rental-batch": RentalBatch,

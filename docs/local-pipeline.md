@@ -60,13 +60,12 @@ Every command line call counts as an agent's, as a call from outside the dashboa
 
 | Command | What it answers |
 | --- | --- |
-| `thurcast batch run [BATCH] --dry-run` | What would start and where, what it would rent, its projected cost, the batch limit, the store ceiling, the agent cap, what is spent, and what would refuse it. A batch that is refused is listed as a problem and stops no other. It asks the provider nothing and does not look for the rental key or a worker's secrets, so it cannot say that one is missing or a GPU is out of stock. It rents nothing and writes nothing. |
+| `thurcast batch run [BATCH] --dry-run` | What would start and where, what it would rent, its projected cost, the batch limit, the store ceiling, the agent cap, what is spent, and what would refuse it. A batch that is refused is listed as a problem and stops no other. It asks the provider nothing and does not look for the rental key or a worker's secrets, so it cannot say that one is missing or a GPU is out of stock. It rents nothing and queues nothing. |
 | `thurcast batch add FILE --hold` | Queues a batch on hold. Nothing of it runs until `thurcast batch resume BATCH`. A run an agent starts is still held to the agent cap. |
 | `thurcast final queue`, `thurcast final report BATCH` | [Final images](final-images.md) of the project. |
 | `thurcast rental spend` | What rented machines cost against the ceiling, per account and per machine, and the machines with no deletion on record. |
 | `thurcast rental watchdog` | Deletes the rented machines of this store that outlived their batch. It exits 1 when the provider could not be asked. |
 | `thurcast store verify` | Whether every file a manifest names still has its hash. |
-| `thurcast pipeline check FILE` | The errors and warnings of a pipeline file. It saves nothing. |
 
 ### Pictures in a chat
 

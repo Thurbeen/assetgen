@@ -86,13 +86,13 @@ describe("batches of steps the pipeline does not name", () => {
     assert.match(lines(at, "gate", "list"), /^weave: rug$/m);
   });
 
-  test("a gate that an agent decides is listed as the agent's", () => {
+  test("a gate a saved pipeline gave to an agent is listed as the person's", () => {
     const { pipeline } = pipelineOf(at.world.store);
     const stages = pipeline.stages.map((each) =>
       each.id === "gate-2" ? { ...each, decides: "agent" as const } : each,
     );
     savePipeline(at.world.store, { ...pipeline, stages });
-    assert.match(lines(at, "gate", "list"), /^gate-2, an agent decides: lamp$/m);
+    assert.match(lines(at, "gate", "list"), /^gate-2: lamp$/m);
     savePipeline(at.world.store, pipeline);
   });
 

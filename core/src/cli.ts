@@ -12,8 +12,7 @@ import { fleetPublisher, silent } from "./runner/events.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
-import { checkPipeline, PipelineRefused, pipelineOf, savePipeline } from "./pipeline.ts";
-import { pipelineLines } from "./pipeline-cli.ts";
+import { removedNoun } from "./removed-commands.ts";
 import { assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { queueBatch, resumeWithForecast, runLines, runLocally } from "./runner/local.ts";
 import { stopBatch } from "./runner/stop.ts";
@@ -80,13 +79,6 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   winner approve ASSET ROUND [--try N] [--by NAME]
                      approve the shape try that batch B textures: the try whose silhouette
                      best matches the approved views, or try N when given
-  pipeline           the stages the board draws: the newest saved version, else the default
-  pipeline save FILE [--base N]
-                     check a pipeline file and save it as the store's next version; refused
-                     when it has an error, or with --base when version N is not the newest.
-                     Assets keep their results
-  pipeline check FILE
-                     the errors and warnings of a pipeline file; needs no store
   adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
   adapters init LOOP TEMPLATE [--every N]
                      train an adapter LOOP from the TEMPLATE file (a batch without round
@@ -107,6 +99,13 @@ const EXIT_CRASHED = 3;
 
 function refuse(message: string): never {
   console.error(`thurcast: ${message}\n\n${USAGE}`);
+  process.exit(EXIT_USAGE);
+}
+
+function refuseARemovedNoun(noun: string | undefined) {
+  const gone = removedNoun(noun);
+  if (!gone) return;
+  console.error(`thurcast: ${gone}`);
   process.exit(EXIT_USAGE);
 }
 
@@ -135,7 +134,6 @@ function options() {
         revision: { type: "string" },
         hold: { type: "boolean", default: false },
         "as-written": { type: "boolean", default: false },
-        base: { type: "string" },
         by: { type: "string" },
         reason: { type: "string" },
         "dry-run": { type: "boolean", default: false },
@@ -148,6 +146,8 @@ function options() {
     refuse((error as Error).message);
   }
 }
+
+refuseARemovedNoun(process.argv[2]);
 
 if (process.argv[2] === "capabilities") {
   const { capabilityLines, capabilityTable, CORE_CLI } = await import("./capabilities.ts");
@@ -169,11 +169,6 @@ if (process.argv[2] === "project") {
   process.exit(runProject(process.argv.slice(3)));
 }
 
-if (process.argv[2] === "pipeline" && process.argv[3] === "check") {
-  const { checkPipelineFile } = await import("./pipeline-cli.ts");
-  process.exit(checkPipelineFile(process.argv[4], process.argv.includes("--json")));
-}
-
 if (process.argv[2] === "check") {
   const { runCheck } = await import("./mesh/cli.ts");
   process.exit(await runCheck(process.argv.slice(3)));
@@ -187,6 +182,7 @@ if (values.help) {
   process.exit(0);
 }
 const [command, ...rest] = positionals;
+refuseARemovedNoun(command);
 
 const store = values.store ?? (envVar(process.env, "STORE") || undefined);
 const agentTask = process.env.FLEET_TASK ? `Fleet Task ${process.env.FLEET_TASK}` : COMMAND_LINE_AGENT;
@@ -366,20 +362,6 @@ async function main(): Promise<number> {
     ]);
     return 0;
   }
-  if (command === "pipeline" && rest.length === 0) {
-    const { pipeline, source, version } = pipelineOf(store as string);
-    const problems = checkPipeline(pipeline);
-    print({ source, version, pipeline, problems }, () => pipelineLines(pipeline, source, version, problems));
-    return 0;
-  }
-  if (command === "pipeline" && rest.length === 2 && rest[0] === "save") {
-    assertRunnerStore(store as string);
-    if (values.base !== undefined && !/^(0|[1-9][0-9]*)$/.test(values.base)) refuse("--base needs a version number");
-    const base = values.base === undefined ? undefined : Number(values.base);
-    const { version } = savePipeline(store as string, readBatchFile(rest[1] as string), { base });
-    print({ saved: version }, () => [`pipeline version ${version} saved; the board follows it now`]);
-    return 0;
-  }
   if (command === "adapters" && rest.length === 0) {
     const loops = adapterReport(store as string);
     print({ loops }, () =>
@@ -424,7 +406,7 @@ async function main(): Promise<number> {
 try {
   process.exitCode = await main();
 } catch (error) {
-  if (error instanceof Refusal || error instanceof ContractError || error instanceof PipelineRefused) {
+  if (error instanceof Refusal || error instanceof ContractError) {
     console.error(`thurcast: ${error.message}`);
     process.exitCode = EXIT_FAILED;
   } else {

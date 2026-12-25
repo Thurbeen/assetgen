@@ -262,7 +262,7 @@ describe("Settings in five pages, in a browser", {
     await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
   });
 
-  test("All fields shows every stage with its five columns, its file, command and route", async () => {
+  test("All fields shows every stage with its five columns and its file, and names no command or route", async () => {
     await openFields();
     const shown = await browser.evaluate<{ heads: string[]; rows: string[]; writes: string; title: string }>(`({
       heads: [...document.querySelectorAll('.pf-table thead th')].map((th) => th.textContent.trim()),
@@ -278,8 +278,8 @@ describe("Settings in five pages, in a browser", {
     assert.match(shown.title, /^All fields · /);
     assert.ok(shown.writes.includes(join(store, "_pipeline", "pipeline.json")), shown.writes);
     assert.ok((await door("File")).includes(join(store, "_pipeline", "pipeline.json")));
-    assert.match(await door("API"), /POST \/p\/orchard\/api\/pipeline/);
-    assert.match(await door("CLI"), /thurcast pipeline save pipeline\.json --project 'orchard'/);
+    assert.doesNotMatch(await door("API"), /api\/pipeline/);
+    assert.doesNotMatch(await door("CLI"), /thurcast pipeline/);
     const unnamed = await browser.evaluate<string[]>(
       `[...document.querySelectorAll('.pf-row select, .pf-row input')].filter((el) => !el.getAttribute('aria-label')?.trim()).map((el) => el.outerHTML.slice(0, 60))`,
     );

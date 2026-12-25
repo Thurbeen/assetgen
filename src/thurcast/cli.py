@@ -48,7 +48,6 @@ APP_COMMANDS = {
     "status": (),
     "project": ("list", "show", "create"),
     "batch": ("list", "add", "run", "stop-waiting", "stop", "resume", "stop-after", "only", "rerun-params", "rerun"),
-    "pipeline": ("show", "save", "check"),
     "board": ("show",),
     "step": ("run",),
     "gate": ("list", "pick", "repick", "restore"),
@@ -82,6 +81,7 @@ APP_ASSET_VERBS = (
     "unlink",
 )
 RENAMED_NOUNS = ("reference",)
+REMOVED_NOUNS = ("pipeline",)
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"
 
@@ -122,7 +122,7 @@ def app_command(argv: list[str]) -> bool:
     asks_help = any(word in ("--help", "-h") for word in argv)
     return (
         noun in APP_COMMANDS
-        or noun in RENAMED_NOUNS
+        or noun in (*RENAMED_NOUNS, *REMOVED_NOUNS)
         or (noun == "asset" and verb in APP_ASSET_VERBS)
         or (noun == "run" and (verb in APP_RUN_VERBS or (not verb and asks_help)))
     )

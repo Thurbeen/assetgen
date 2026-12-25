@@ -245,17 +245,19 @@ describe("the left menu, its six places and the Review inbox", {
     assert.equal(inbox.labels.views, inbox.labels.concept, "views shares concept's gate and so its heading");
   });
 
-  test("a gate an agent decides never reaches Review", async () => {
+  test("a gate a saved pipeline gave to an agent reaches Review", async () => {
     const inbox = (await (await fetch(`${dashboard.base}/p/auto/api/inbox`)).json()) as {
       total: number;
       groups: { stage: string; items: { asset: string }[] }[];
     };
     assert.deepEqual(
-      inbox.groups.map((g) => g.stage),
-      ["shape"],
+      inbox.groups.map((g) => [g.stage, g.items.map((i) => i.asset).sort()]),
+      [
+        ["concept", ["anvil", "bucket"]],
+        ["shape", ["crate"]],
+      ],
     );
-    assert.deepEqual(inbox.groups[0]?.items.map((i) => i.asset).sort(), ["anvil", "crate"]);
-    assert.equal(inbox.total, 2);
+    assert.equal(inbox.total, 3);
   });
 
   test("a run row opens Review on its own batch's gate when the asset waits in two batches", async () => {
@@ -299,23 +301,25 @@ describe("the left menu, its six places and the Review inbox", {
     );
   });
 
-  test("a gate an agent decides keeps no Review link, and a link to an asset that waits on no one says so", async () => {
+  test("a gate a saved pipeline gave to an agent links to Review, and a link to an asset that waits on no one says so", async () => {
     await browser.open(`${dashboard.base}/p/auto/activity`, "document.querySelector('[data-run-asset]')");
     await browser.openRunAsset("bucket");
     await browser.evaluate(`document.querySelector('[data-run="bucket|drafts"] [data-action=toggle-run]').click()`);
     await browser.until("document.querySelector('.step')", "the steps of bucket");
     assert.equal(
-      await browser.evaluate<boolean>(`document.querySelector('main .step a[href$="/review?asset=bucket"]') !== null`),
-      false,
+      await browser.evaluate<boolean>(
+        `document.querySelector('main .step a[href$="/review?asset=bucket&batch=drafts"]') !== null`,
+      ),
+      true,
     );
-    await browser.open(`${dashboard.base}/p/auto/review?asset=bucket`, "document.querySelector('.inbox-missing')");
+    await browser.open(`${dashboard.base}/p/auto/review?asset=lantern`, "document.querySelector('.inbox-missing')");
     assert.equal(
       await browser.evaluate<string | null>("document.querySelector('.inbox-detail h2')?.textContent ?? null"),
       null,
     );
     assert.match(
       await browser.evaluate<string>("document.querySelector('.inbox-missing')?.textContent ?? ''"),
-      /bucket waits on no one/,
+      /lantern waits on no one/,
     );
   });
 });
