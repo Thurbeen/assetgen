@@ -85,6 +85,15 @@ import {
 } from "./review-lists.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
 import { saveOpenField } from "./idea-panel.ts";
+import {
+  handleRegenerateAction,
+  initRegenerate,
+  loadRequests,
+  openRequests,
+  regenerateControl,
+  tickBox,
+  tickedBar,
+} from "./regenerate.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
@@ -949,7 +958,13 @@ async function loadPage(force: boolean) {
   void loadTimeline(force);
   void loadAssetVersions(force);
   const inspected = galleryAsset();
-  if (inspected) void loadOrigin(inspected).catch(() => undefined);
+  if (inspected) {
+    void loadOrigin(inspected).catch(() => undefined);
+    void loadRequests().then(
+      (changed) => changed && render(),
+      () => undefined,
+    );
+  }
   if (r === "qa" && (force || !state.findings))
     state.findings = (await getJson<{ items: Finding[] }>("/api/findings")).items;
   if (ASSET_ROUTES.includes(r)) void loadCapabilities().catch(() => undefined);
@@ -2241,11 +2256,12 @@ function assetTile(t: Tile): string {
   const otherSide = typesOf(t.asset).includes(other)
     ? `<a class="chip other-side" data-nav href="${esc(typeHref(other, t.asset))}" aria-label="${esc(t.asset)}: open its ${TYPE_LABEL[other]} side">${TYPE_LABEL[other]} too</a>`
     : "";
+  const tick = row ? tickBox(t.asset) : "";
   return `<div class="asset-cell"><a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
       <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">` : `<span class="pic-blank" aria-hidden="true">${blank}</span>`}</span>
       <span class="asset-name">${esc(t.asset)}</span>
       <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}${clips ? `<span class="chip">${clips} ${clips === 1 ? "animation" : "animations"}</span>` : ""}</span>
-      ${stageStrip(t.asset)}</a>${otherSide}</div>`;
+      ${stageStrip(t.asset)}</a>${tick}${otherSide}</div>`;
 }
 
 const hasAModel = () => (state.board?.assets ?? []).some(({ types }) => types.includes("3d"));
@@ -2298,15 +2314,11 @@ function galleryView(): string {
     galleryAsset() !== null
       ? `<section id="asset-panel" class="asset-panel asset-view" role="dialog" aria-modal="true" aria-label="Asset ${esc(galleryAsset())}" tabindex="-1">${galleryAssetView(tiles.map(({ asset }) => asset))}</section>`
       : "";
-  const reviewsFromPanel =
-    panel !== "" &&
-    state.timelineOf === galleryAsset() &&
-    typeof state.timeline === "object" &&
-    allAssets().some((a) => a.asset === galleryAsset());
-  return `${head(`<span class="sr-only" role="status">${state.review ? `${tiles.length} of ${total} assets shown` : "Loading the rest of the assets"}</span><div class="topbar-actions">${NEW_ASSET}${reviewsFromPanel ? "" : startRunButton()}</div>`)}
+  const actsFromPanel = mainActionOf(galleryAsset() ?? "") !== undefined;
+  return `${head(`<span class="sr-only" role="status">${state.review ? `${tiles.length} of ${total} assets shown` : "Loading the rest of the assets"}</span><div class="topbar-actions">${NEW_ASSET}${actsFromPanel ? "" : startRunButton()}</div>`)}
   ${typeTabs(type, state.review ? counts : { "3d": counts["3d"] }, typeHref)}
   ${assetFilters(allAssets(), total)}
-  <div class="assets-grid">${grid}</div>${panel}`;
+  <div class="assets-grid">${grid}</div>${tickedBar(shown.map(({ asset }) => asset))}${panel}`;
 }
 
 function stageStepOf(asset: string, stage: string): Step | undefined {
@@ -2606,6 +2618,22 @@ function comparedVersions(asset: string, pair: string): string {
   return `<div class="asset-compare" data-keep-scroll="asset-compare" tabindex="-1">${view}</div>`;
 }
 
+const versionToRegenerate = (asset: string) =>
+  state.steps?.runner && !comparedPair() ? shownVersion(asset)?.version : undefined;
+
+function mainActionOf(asset: string): "review" | "regenerate" | undefined {
+  const timeline = state.timelineOf === asset ? state.timeline : undefined;
+  if (typeof timeline === "object" && allAssets().some((each) => each.asset === asset)) return "review";
+  const isKnown = state.review && (typeof timeline === "object" || timeline === "missing");
+  const waits = boardRow(asset)?.state === "waiting-for-you";
+  return isKnown && !waits && versionToRegenerate(asset) !== undefined ? "regenerate" : undefined;
+}
+
+function regenerateOf(asset: string): string {
+  const version = versionToRegenerate(asset);
+  return version === undefined ? "" : regenerateControl(asset, version, mainActionOf(asset) === "regenerate");
+}
+
 type OpenedAsset = { meta?: string; decide?: string; hero: string; details?: string };
 
 function assetWindow(id: string, listed: string[], { meta = "", decide = "", hero, details }: OpenedAsset): string {
@@ -2615,9 +2643,9 @@ function assetWindow(id: string, listed: string[], { meta = "", decide = "", her
       ? ""
       : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Steps, pictures, prompt and commands (I)">${icon("advanced")}<span class="wide-only">Details</span></button>`;
   const pair = comparedPair();
-  const controls = pair ? "" : `${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
+  const controls = pair ? "" : `${regenerateOf(id)}${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
   const closeHref = pair ? hrefHere({ compare: null }) : assetHref(undefined, "gallery");
-  const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div></header>`;
+  const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div>${pair ? "" : openRequests(id)}</header>`;
   if (pair) return `${bar}${comparedVersions(id, pair)}`;
   return `${bar}
   <article class="gallery-asset">${hero}${details === undefined ? "" : `<div id="asset-details" class="asset-details" data-keep-scroll="asset-details"${isOpen ? "" : " hidden"}>${details}</div>`}</article>`;
@@ -3422,6 +3450,7 @@ document.addEventListener("click", (event) => {
     handleCapabilityAction(action, target) ||
     handleIdeasAction(action, target) ||
     handleRentalAction(action, target) ||
+    handleRegenerateAction(action, target) ||
     handleSettingsAction(action, target, state.settings) ||
     handlePipelineAction(action, target)
   )
@@ -4048,6 +4077,14 @@ initNewAsset({
     navigate(routeHref("gallery", { asset }));
     void load(true);
   },
+});
+initRegenerate({
+  base: BASE,
+  toast,
+  render,
+  refresh: () => void load(true),
+  openActivity: () => navigate(ROUTE_PATH.runs),
+  shownAsset: galleryAsset,
 });
 initIdeas({
   base: BASE,

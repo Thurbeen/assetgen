@@ -32,14 +32,14 @@ describe("a request recorded in the interface", () => {
     const { server, base } = await startDashboard(["--config", at.config], { env: at.world.env });
     t.after(() => server.kill());
     const page = `${base}/p/demo/api/regenerate`;
-    const post = async (body: unknown, more: Record<string, string> = { Origin: base }) => {
+    const post = async (body: unknown, more: Record<string, string> = { Origin: base }, path = "") => {
       const headers = {
         "Content-Type": "application/json",
         "X-Thurcast-Fleet": "1",
         "X-Thurcast-Secret": SECRET,
         Connection: "close",
       };
-      const response = await fetch(page, {
+      const response = await fetch(`${page}${path}`, {
         method: "POST",
         headers: { ...headers, ...more },
         body: JSON.stringify(body),
@@ -91,6 +91,22 @@ describe("a request recorded in the interface", () => {
     assert.equal((await post({ mode: "agent", assets: ["anvil"], comment: "flat" })).status, 409);
     assert.equal((await post({ mode: "agent", assets: ["lantern"], comment: " " })).status, 400);
     assert.equal((await post({ mode: "all", assets: ["lantern"], comment: "x" })).status, 400);
+  });
+
+  test("a person withdraws a request on the page, and an agent cannot", async (t) => {
+    const { at, post, read } = await withThePage(t);
+    const { body } = await post({ mode: "agent", assets: ["lantern"], comment: "flat" });
+    const { id } = body.request as Request;
+    const refused = await post({ id }, {}, "/dismiss");
+    assert.equal(refused.status, 403);
+    assert.match(String(refused.body.error), /^only a person /);
+    assert.equal((await post({ id }, undefined, "/dismiss")).status, 200);
+    const { requests } = await read<{ requests: (Request & { reason: string })[] }>("/requests");
+    assert.equal(requests[0]?.state, "dismissed");
+    assert.match(requests[0]?.reason ?? "", /^withdrawn by .+ on the page$/);
+    assert.equal(queuedIn(at).length, 1);
+    assert.equal((await post({ id }, undefined, "/dismiss")).status, 409);
+    assert.equal((await post({}, undefined, "/dismiss")).status, 400);
   });
 
   test("the page queues another seed or typed settings at once, and reads the plan with the recorded settings", async (t) => {

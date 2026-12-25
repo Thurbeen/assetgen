@@ -32,7 +32,7 @@ import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { defaultPipelineState } from "./pipeline.ts";
-import { regenerateOnThePage } from "./regenerate.ts";
+import { dismissOnThePage, regenerateOnThePage } from "./regenerate.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { settingsAction } from "./settings.ts";
 import { takeRunStarter } from "../../core/src/run-starter.ts";
@@ -569,6 +569,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method === "POST" && path === "/api/regenerate")
         return await personRoute("Regenerate", controlOf(config), req, res, (control, who, body) =>
           regenerateOnThePage(scope, control, who, body),
+        );
+      if (req.method === "POST" && path === "/api/regenerate/dismiss")
+        return await personRoute("Withdraw", controlOf(config), req, res, (control, who, body) =>
+          dismissOnThePage(scope, control, who, body),
         );
       const route = `${req.method} ${path}`;
       if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);

@@ -1,40 +1,21 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
-import { type Colour, encodeRgb, filled } from "../../core/src/image/pixels.ts";
-import type { Batch } from "../../core/src/runner/schema.ts";
-import {
-  creations,
-  enabled,
-  rentalWorld,
-  rentedWorker,
-  startProvider,
-  writeSettings,
-} from "../../core/test/rental/support.ts";
+import type { Colour } from "../../core/src/image/pixels.ts";
+import { creations, enabled, rentalWorld, startProvider, writeSettings } from "../../core/test/rental/support.ts";
 import { batch, fakeWorker, stage, tempDir } from "../../core/test/runner/support.ts";
 import { answer, fileOf, lines, type Side, thurcast } from "./command-support.ts";
-import { type StageRecord, SHAPE, made, manifestOf, only, queuedIn, regenerate } from "./regenerate-support.ts";
-
-const pictureFile = (name: string, colour: Colour) => {
-  const file = join(tempDir("regenerate"), `${name}.png`);
-  writeFileSync(file, encodeRgb(filled(16, 16, colour)));
-  return file;
-};
-
-function modelFile(name: string): string {
-  const json = Buffer.from(JSON.stringify({ asset: { version: "2.0" }, meshes: [{ name, primitives: [] }] }));
-  const chunk = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, " ")]);
-  const header = Buffer.alloc(20);
-  header.write("glTF", 0, "latin1");
-  header.writeUInt32LE(2, 4);
-  header.writeUInt32LE(20 + chunk.length, 8);
-  header.writeUInt32LE(chunk.length, 12);
-  header.write("JSON", 16, "latin1");
-  const file = join(tempDir("regenerate"), `${name}.glb`);
-  writeFileSync(file, Buffer.concat([header, chunk]));
-  return file;
-}
+import {
+  SHAPE,
+  made,
+  modelFile,
+  only,
+  pictureFile,
+  placeOnARentedGpu,
+  queuedIn,
+  regenerate,
+} from "./regenerate-support.ts";
 
 test("a model made outside cannot be repeated, and the new file added afterwards joins the new version", () => {
   const drawn = (name: string, colour: Colour) => ({ copies: { "concept.png": pictureFile(name, colour) }, files: [] });
@@ -79,19 +60,6 @@ async function rentedAsset(t: TestContext, agentCap = 100) {
   answer(at, "batch", "run", "props-1");
   placeOnARentedGpu(at);
   return { at, provider };
-}
-
-function placeOnARentedGpu(at: Side) {
-  const worker = { ...rentedWorker({ max_cost: 5 }), tool: fakeWorker(at.world).tool };
-  const path = join(at.world.store, "_pipeline", "queue", "props-1.json");
-  const entry = JSON.parse(readFileSync(path, "utf8")) as { batch: Batch };
-  entry.batch.workers = { gpu: worker };
-  entry.batch.stages = entry.batch.stages.map((each) => ({ ...each, placement: "rented" }));
-  writeFileSync(path, JSON.stringify(entry));
-  const manifest = manifestOf(at);
-  const record = manifest.rounds.r1?.stages.shape as StageRecord & { run: Record<string, unknown> };
-  record.run.where = { place: "rented", placement: "rented" };
-  writeFileSync(join(at.world.store, "lantern", "manifest.json"), JSON.stringify(manifest));
 }
 
 describe("a regenerate that rents a GPU", () => {

@@ -41,6 +41,6 @@ Several assets take one comment and share one title. Assets with the same steps 
 
 ## Requests
 
-A person records a request with `POST /api/regenerate` and `"mode": "agent"`. The dashboard has the route and no form for it yet. It runs nothing. `thurcast status` and `thurcast asset requests` list the open ones. An agent answers with `thurcast asset regenerate --request ID`, plus the settings the words call for, or closes it with `thurcast asset request-dismiss ID --reason TEXT`. The modes `new-seed` and `settings` queue the new version directly. An agent's call to this route is refused. `GET /api/regenerate/plan?assets=ASSET` gives the plan with every recorded setting.
+A person records a request on the asset page, with [Regenerate…](dashboard.md#regenerate), or with `POST /api/regenerate` and `"mode": "agent"`. It runs nothing. `thurcast status` and `thurcast asset requests` list the open ones. An agent answers with `thurcast asset regenerate --request ID`, plus the settings the words call for, or closes it with `thurcast asset request-dismiss ID --reason TEXT`. The modes `new-seed` and `settings` queue the new version directly. `POST /api/regenerate/dismiss` withdraws a request. An agent's call to either route is refused. `GET /api/regenerate/plan?assets=ASSET` gives the plan with every recorded setting.
 
 Requests are in `_pipeline/regenerate-requests.json` ([store contract](store-contract.md)).
