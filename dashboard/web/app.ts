@@ -9,6 +9,7 @@ import {
   typeSwitch,
   typeTabs,
 } from "./asset-types.ts";
+import { headCounts, inTheOrderHeld, needsSomeoneFirst } from "./run-list.ts";
 import { emptyState } from "./empty-state.ts";
 import {
   afterCapabilitiesRender,
@@ -506,7 +507,7 @@ type StepsReport = {
   live: boolean;
   keepsASeed?: boolean;
   reason?: string;
-  assets: { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] }[];
+  assets: { id: string; kind: string; picture?: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] }[];
   rentals: Rentals;
   waits?: RentalWait[];
   batches?: BatchStanding[];
@@ -1510,12 +1511,8 @@ const sectionHead = (id: string, title: string, tools = "") =>
   `<div class="section-head"><h2 class="section" id="${id}-title">${esc(title)}</h2>${tools}</div>`;
 
 function runCounts(): string {
-  const chips = (state.steps?.assets ?? []).flatMap((asset) => asset.runs.map((run) => runChip(run).chip));
-  const parts = (["running", "queued", "failed"] as const)
-    .map((chip) => [chip, chips.filter((c) => c === chip).length] as const)
-    .filter(([, n]) => n)
-    .map(([chip, n]) => `${n} ${chip}`);
-  return parts.length ? `<p class="head-counts muted">${parts.join(" · ")}</p>` : "";
+  const counts = headCounts((state.steps?.assets ?? []).flatMap((asset) => asset.runs));
+  return counts ? `<p class="head-counts muted">${counts}</p>` : "";
 }
 
 function activityView(): string {
@@ -4705,9 +4702,9 @@ function runAssetRow(asset: StepsReport["assets"][number], runs: Run[]): string 
   const count = (chip: ChipState) => chips.filter((c) => c === chip).length;
   const lead = CHIP_ORDER.find((chip) => chip !== "failed" && count(chip) > 0);
   const latest = runs.at(-1);
-  const last = latest && (runChip(latest).step?.stage ?? latest.state);
+  const last = latest && runChip(latest).step?.stage;
   return `<li class="run-asset" data-run-asset="${esc(asset.id)}">
-    <button class="run-asset-head" data-action="toggle-run-asset" aria-expanded="${open}">${pic(asset.id)}<b class="ellipsis">${esc(asset.id)}</b><span class="mono note ellipsis">${runs.length} ${runs.length === 1 ? "run" : "runs"}${last ? ` · last ${esc(last)}` : ""}</span><span class="sp"></span>${count("failed") ? stateChip("failed", { count: count("failed") }) : ""}${lead ? stateChip(lead, { count: count(lead) }) : ""}<span class="run-asset-caret" aria-hidden="true">▸</span></button>
+    <button class="run-asset-head" data-action="toggle-run-asset" aria-expanded="${open}">${pic(asset.id, asset.picture ?? pictureOf(asset.id))}<b class="ellipsis">${esc(asset.id)}</b><span class="mono note ellipsis">${runs.length} ${runs.length === 1 ? "run" : "runs"}${last ? ` · at ${esc(last)}` : ""}</span><span class="sp"></span>${count("failed") ? stateChip("failed", { count: count("failed") }) : ""}${lead ? stateChip(lead, { count: count(lead) }) : ""}<span class="run-asset-caret" aria-hidden="true">▸</span></button>
     ${open ? `<ul class="runs" aria-label="Runs of ${esc(asset.id)}">${runs.map((run) => runRow(asset, run)).join("")}</ul>` : ""}
   </li>`;
 }
@@ -4835,6 +4832,8 @@ function announceBatches() {
   if (news.length) announcer.textContent = `${news.join(". ")}.`;
 }
 
+let runOrderHeld: string[] = [];
+
 function runsSection(): string {
   const report = state.steps;
   const tools = `<div class="segmented" role="group" aria-label="Show runs">${RUN_FILTERS.map((f) => `<button type="button" data-action="run-filter" data-filter="${f.key}" aria-pressed="${state.runFilter === f.key}">${f.label}</button>`).join("")}</div>`;
@@ -4848,9 +4847,11 @@ function runsSection(): string {
         "This project's store is not a runner store yet. Its runs appear here once the runner writes to it.",
       ),
     );
-  const groups = report.assets
-    .map((asset) => ({ asset, runs: asset.runs.filter(runMatches) }))
-    .filter(({ runs }) => runs.length);
+  const listed = needsSomeoneFirst(
+    report.assets.map((asset) => ({ asset, runs: asset.runs.filter(runMatches) })).filter(({ runs }) => runs.length),
+  );
+  const groups = state.runAssetsOpen.size ? inTheOrderHeld(listed, runOrderHeld, ({ asset }) => asset.id) : listed;
+  runOrderHeld = groups.map(({ asset }) => asset.id);
   const lastOpen = groups.findLastIndex((g) => state.runAssetsOpen.has(g.asset.id));
   const shown = groups.slice(0, Math.max(state.runAssetsShown, lastOpen + 1));
   const rows = shown.map(({ asset, runs }) => runAssetRow(asset, runs)).join("");

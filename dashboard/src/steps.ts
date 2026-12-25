@@ -132,6 +132,11 @@ function scoresOf(config: Config, step: Step): { tries?: TryScores } {
   }
 }
 
+function pictured(config: Config, asset: string): { picture?: string } {
+  const picture = newestPicture(config, asset);
+  return picture ? { picture } : {};
+}
+
 function stepsOf(config: Config, report: StepsReport) {
   const url = withUrl(config);
   const starts = queueStarts(
@@ -150,6 +155,7 @@ function stepsOf(config: Config, report: StepsReport) {
     keepsASeed: config.batchB !== undefined,
     assets: report.assets.map((asset) => ({
       ...asset,
+      ...pictured(config, asset.id),
       ...(asset.previews
         ? { previews: asset.previews.map((round) => ({ ...round, designs: round.designs.map(url) })) }
         : {}),
