@@ -27,17 +27,18 @@ const PROJECT = {
 
 export const A40 = "NVIDIA A40";
 
-export type StandIn = { process: ChildProcess; port: number };
+export type StandIn = { process: ChildProcess; port: number; jobsDir: string };
 
 export async function startStandIn(t: TestContext, ...options: string[]): Promise<StandIn> {
   if (!existsSync(PYTHON))
     throw new Error(`${PYTHON} is not there: run uv sync --locked in workers/dense, or set THURCAST_DENSE_PYTHON`);
+  const jobsDir = tempDir("thurcast-dense-");
   const child = spawn(
     PYTHON,
     [
       join(WORKER_DIR, "worker.py"),
       "--jobs-dir",
-      tempDir("thurcast-dense-"),
+      jobsDir,
       "--port",
       "0",
       "--model",
@@ -59,7 +60,7 @@ export async function startStandIn(t: TestContext, ...options: string[]): Promis
     child.stderr.on("data", (chunk) => (said += chunk));
     child.on("exit", (code) => reject(new Error(`the dense worker ended with exit code ${code}: ${said}`)));
   });
-  return { process: child, port };
+  return { process: child, port, jobsDir };
 }
 
 export function endGroup(child: ChildProcess) {

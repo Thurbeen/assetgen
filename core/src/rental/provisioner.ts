@@ -1081,9 +1081,12 @@ export function openRentals({
           ceilingsOf(group, session.account),
           costOfSeconds(session.record.price_per_hour, group.spec.seconds_per_job),
         );
-        if (!over) return { url: session.url, pollMs: group.spec.poll_ms };
-        const reason = `the instance ${session.id} was deleted before the next job: ${over}`;
-        await release(session, "budget", reason);
+        const hasWorked = session.record.jobs > 0;
+        const isTooOld = hasWorked && Date.now() + group.spec.seconds_per_job * 1000 > oldestAt(session.record);
+        if (!over && !isTooOld) return { url: session.url, pollMs: group.spec.poll_ms };
+        const why = over ?? `it reaches its maximum age of ${maxInstanceSeconds(rentals)} s before that job can end`;
+        const reason = `the instance ${session.id} was deleted before the next job: ${why}`;
+        await release(session, over ? "budget" : "max-age", reason);
         endedIn.set(idOf(group), reason);
         return { held: reason };
       }
