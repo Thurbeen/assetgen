@@ -5573,6 +5573,7 @@ body:has(.rv-bar) .toasts {
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   .version-filters button,
+  .version-jumps button,
   .version-reading :is(.version-try, .version-link) {
     display: inline-flex;
     align-items: center;

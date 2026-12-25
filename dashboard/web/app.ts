@@ -2745,7 +2745,8 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
     return `<div class="asset-hero">${waitingFor("gallery", "Loading the version…")}</div>`;
   const entry = shownEntry(id);
   const wasRead = entry !== undefined || shownVersions(id) !== undefined;
-  const problem = wasRead ? (lineProblem(id) ?? versionsOfAsset(id)?.problem) : undefined;
+  const stepsProblem = shownVersions(id) && versionsOfAsset(id)?.problem;
+  const problem = wasRead ? (lineProblem(id) ?? stepsProblem) : undefined;
   const outdated = problem
     ? `<p class="note other-version" role="status">The versions could not be read: ${esc(problem)}</p>`
     : "";
@@ -4533,6 +4534,13 @@ function ideasLeftOrLate() {
   });
 }
 
+async function readListAgain() {
+  const rowOfOpened = () => JSON.stringify(boardRow(galleryAsset() ?? ""));
+  const before = rowOfOpened();
+  await load(true, false).catch(() => undefined);
+  if (rowOfOpened() !== before) await loadAssetVersions(true);
+}
+
 async function startWithTheGrid() {
   addIcons().catch(() => undefined);
   loadNames().catch(() => undefined);
@@ -4540,7 +4548,7 @@ async function startWithTheGrid() {
   const drawn = onRoute().then(picturesInViewDrawn);
   await (startsOnIdeas ? Promise.race([drawn, ideasLeftOrLate()]) : drawn);
   await loadSummary();
-  if (onAssetGrid()) await load(true, false).catch(() => undefined);
+  if (onAssetGrid()) await readListAgain();
   else if (route() === "ideas") render();
   else onRoute();
   connect();

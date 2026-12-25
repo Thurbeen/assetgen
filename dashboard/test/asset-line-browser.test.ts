@@ -115,6 +115,7 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     answer(at, "batch", "rerun", "kettle", "shape", "--set", "steps=2");
     answer(at, "batch", "run");
 
+    run("jug-1", "jug", [stage("picture", { params: { seed: 1 } })]);
     run("drum-1", "drum", [stage("picture", { params: { seed: 1 } })]);
 
     run("horn-1", "horn", [stage("picture", { params: { seed: 1 } }), stage("shape", { needs: ["picture"] })]);
@@ -418,6 +419,31 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     run("drum-2", "drum", [stage("picture", { params: { seed: 2 } })], { round: "r2" });
     await browser.evaluate(opened);
     await browser.until(`${VERSIONS}.length === 2`, "the new version");
+  });
+
+  test("a version made while the page starts is on the row", async () => {
+    const { identifier } = (await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const ask = window.fetch;
+        const released = new Promise((release) => { window.releaseSummary = release; });
+        window.fetch = async (url, ...rest) => {
+          if (String(url).endsWith('/api/summary')) {
+            window.summaryIsHeld = true;
+            await released;
+          }
+          return ask(url, ...rest);
+        };
+      })()`,
+    })) as { identifier: string };
+    try {
+      await open(LAPTOP, "asset=jug", `${FACTS_READY} && window.summaryIsHeld`);
+      assert.equal(await browser.evaluate(`${VERSIONS}.length`), 0);
+      run("jug-2", "jug", [stage("picture", { params: { seed: 2 } })], { round: "r2" });
+      await browser.evaluate("window.releaseSummary()");
+      await browser.until(`${VERSIONS}.length === 2`, "the version made meanwhile");
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
   });
 
   test("Escape leaves the comparison from the list that picks a version", async () => {

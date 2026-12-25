@@ -199,17 +199,21 @@ function keptWords({ kept }: LineEntry): string[] {
   });
 }
 
+function leftOutWords({ list }: Changes): string[] {
+  const left = labelsOf(list, "left out");
+  return left.length ? [`not in this version: ${left.join(", ")}`] : [];
+}
+
 function changedRow(entry: LineEntry, isFirst: boolean): string {
   const { changed } = entry;
   if (!changed) return isFirst ? "first version" : NOT_RECORDED;
-  const left = labelsOf(changed.list, "left out");
   const nothing = changed.recorded
     ? [`nothing recorded differs from Version ${changed.since}`]
     : [changed.list.length ? missing("other settings") : NOT_RECORDED];
   return [
     ...differencesIn(changed).map((words) => `<span class="version-diff">${esc(words)}</span>`),
     ...addedWords(entry, changed).map(esc),
-    ...(left.length ? [esc(`not in this version: ${left.join(", ")}`)] : []),
+    ...leftOutWords(changed).map(esc),
     ...(changed.more ? [`${changed.more} more`] : []),
     ...(changed.recorded && changed.list.length ? [] : nothing),
     ...keptWords(entry).map(esc),
@@ -220,7 +224,8 @@ function lineWords(entry: LineEntry, isFirst: boolean): string {
   if (entry.why) return quoted(entry.why.said);
   const { changed } = entry;
   if (!changed) return isFirst ? "first version" : "not recorded";
-  const [first] = [...differencesIn(changed), ...addedWords(entry, changed), ...keptWords(entry)];
+  const own = [...differencesIn(changed), ...addedWords(entry, changed), ...leftOutWords(changed)];
+  const [first] = [...own, ...keptWords(entry)];
   if (first && changed.list.length) return first;
   return changed.recorded ? `nothing recorded differs from Version ${changed.since}` : "not recorded";
 }
