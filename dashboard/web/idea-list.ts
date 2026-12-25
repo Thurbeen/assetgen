@@ -58,6 +58,7 @@ const rowAt = (target: Element) => {
   const id = target.closest<HTMLElement>("[data-row]")?.dataset.row;
   return rows?.find((row) => row.id === id);
 };
+const isKnown = (id: string) => ideaOf(id) !== undefined;
 const isReady = (id: string) => ideaOf(id)?.state === "ready";
 const causeOf = (row: Row) => JSON.stringify([row, row.entries.map(isReady)]);
 const counted = (n: number) => `${n} ${n === 1 ? "asset" : "assets"}`;
@@ -159,8 +160,8 @@ async function changeIdeas(row: Row) {
   const drawn = await pickIdeas({
     id: row.name,
     kind,
-    entries: entries.filter(isReady),
-    ...(subject && isReady(subject) ? { subject } : {}),
+    entries: entries.filter(isKnown),
+    ...(subject && isKnown(subject) ? { subject } : {}),
     ...(pose ? { pose } : {}),
   });
   if (drawn) await save(row.id, { subject: "", ...drawn });
@@ -314,14 +315,15 @@ function from({ entries, subject, kind, pose, state, name }: Row, off: string): 
     )
     .join("");
   const more = known.length > FACES ? `<span class="muted">+${known.length - FACES}</span>` : "";
-  const lost = state === "proposed" ? entries.filter((id) => !isReady(id)).length : 0;
+  const drafts = state === "proposed" ? known.filter(({ id }) => !isReady(id)).length : 0;
+  const lost = state === "proposed" ? entries.length - known.length : 0;
   const change =
     state === "proposed"
       ? `<button type="button" class="btn ghost" data-action="list-ideas" aria-label="Change the ideas of ${esc(name)}"${off}>Change</button>`
       : "";
   const kept = subject && ideaOf(subject)?.title;
   const stands = poseName(pose ?? usualPoseOf({ id: name, kind }));
-  return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${kept ? `<p class="muted">Subject: ${esc(kept)}${stands ? `. ${stands}` : ""}</p>` : ""}${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer ready.</p>` : ""}</div>`;
+  return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${kept ? `<p class="muted">Subject: ${esc(kept)}${stands ? `. ${stands}` : ""}</p>` : ""}${drafts ? `<p class="muted">${drafts} of its ideas ${drafts === 1 ? "is a draft: mark it" : "are drafts: mark them"} ready before you create the asset.</p>` : ""}${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer on the board.</p>` : ""}</div>`;
 }
 
 function listRow(row: Row): string {

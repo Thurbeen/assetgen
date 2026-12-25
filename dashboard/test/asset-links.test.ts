@@ -101,6 +101,47 @@ describe("links from existing assets to ideas", () => {
 });
 
 describe("the list of wanted assets", () => {
+  test("a wanted asset may name draft ideas, and only creating it needs them ready", () => {
+    const { at, glass, rope } = harbour();
+    const queue = queueOf(at);
+    const row = { name: "bell", kind: "prop", prompt: "A bell", entries: [glass] };
+    const { added } = answer<{ added: Row[] }>(at, "asset", "propose", fileOf("rows.json", [row]));
+    const id = added[0]?.id ?? "";
+    const wanted = () =>
+      answer<{ proposals: Row[] }>(at, "asset", "proposals").proposals.map(({ state, entries }) => [state, entries]);
+    assert.deepEqual(wanted(), [["proposed", [glass]]]);
+
+    answer(at, "asset", "edit-proposal", id, "--use", glass, "--use", rope);
+    assert.deepEqual(wanted(), [["proposed", [glass, rope]]]);
+    const unknown = [{ ...row, entries: ["no-such-idea"] }];
+    assert.match(refusal(at, "asset", "propose", fileOf("unknown.json", unknown)).error, /no entry no-such-idea/);
+    assert.match(refusal(at, "asset", "edit-proposal", id, "--use", "no-such-idea").error, /no entry no-such-idea/);
+
+    const create = () => {
+      const done = thurcast(at, "asset", "create-listed", id, ...SESSION, "--json");
+      return { code: done.code, ...(JSON.parse(done.stdout) as { created: Row[]; refused: { error: string }[] }) };
+    };
+    const isADraft = (title: string, idea: string) => `${title} (${idea}) is a draft: mark it ready to use it`;
+    assert.deepEqual(create(), {
+      code: 1,
+      created: [],
+      refused: [{ id, error: `bell: ${isADraft("Glass", glass)}` }],
+    });
+    answer(at, "idea", "ready", glass, ...SESSION);
+    assert.equal(create().refused[0]?.error, `bell: ${isADraft("Rope", rope)}`);
+    const alone = refusal(at, "asset", "create", "crate", "--kind", "prop", "--prompt", "A crate", "--use", rope);
+    assert.equal(alone.error, isADraft("Rope", rope));
+    assert.deepEqual(wanted(), [["proposed", [glass, rope]]]);
+    assert.deepEqual(queueOf(at), queue);
+
+    answer(at, "idea", "ready", rope, ...SESSION);
+    assert.deepEqual(
+      create().created.map(({ name }) => name),
+      ["bell"],
+    );
+    assert.match(lines(at, "asset", "propose", "--help"), /draft/);
+  });
+
   test("creating every wanted asset at once needs --all, and the refusal counts them", () => {
     const { at } = harbour();
     const rows = ["bell", "crate"].map((name) => ({ name, kind: "prop", prompt: `A ${name}`, entries: [] }));

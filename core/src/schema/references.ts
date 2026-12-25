@@ -130,7 +130,10 @@ const rowFields = {
   }),
   kind: Type.String({ minLength: 1 }),
   prompt: Type.String({ maxLength: LIMITS.note, description: "what the asset is" }),
-  entries: Type.Array(Name, { uniqueItems: true, description: "ids of the ready ideas it is drawn from" }),
+  entries: Type.Array(Name, {
+    uniqueItems: true,
+    description: "ids of the ideas it is drawn from; creating it needs them ready",
+  }),
   subject: Type.Optional(Type.String({ pattern: NAME_PATTERN, description: SUBJECT })),
   pose: Type.Optional(SubjectPose),
   ends_as: Type.Optional(
