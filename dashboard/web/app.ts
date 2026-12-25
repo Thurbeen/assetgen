@@ -637,7 +637,7 @@ const state = {
   redoOf: undefined as string | undefined,
   findingsShown: FINDINGS_PAGE,
   pending: undefined as Pending | undefined,
-  lightbox: undefined as { images: { src: string; label: string }[]; index: number; zoomed: boolean } | undefined,
+  lightbox: undefined as { images: LargerPicture[]; index: number; zoomed: boolean } | undefined,
   provenance: new Map<string, Provenance | "none" | "loading">(),
   provenanceOpen: false,
 };
@@ -1643,7 +1643,8 @@ function rentalsSection(): string {
   return `<section id="rentals" aria-label="Rented GPUs and spend per account">${machineFold("machine:rentals", "Rented GPUs and spend per account", `<div class="grid-2">${rentals}${accounts}</div>${empty}`)}</section>`;
 }
 
-const lightboxGroups: Record<string, { src: string; label: string }[]> = {};
+type LargerPicture = { src: string; label: string; view?: string };
+const lightboxGroups: Record<string, LargerPicture[]> = {};
 
 function filters(): URLSearchParams {
   return new URLSearchParams(location.search);
@@ -2354,15 +2355,19 @@ function assetStages(asset: string): string {
   const stations = assetStations(asset);
   const refused =
     row?.state === "failed" && !stations.some(({ chip }) => chip === "failed") ? why(row.state, row.detail) : "";
-  const problem = versionsOfAsset(asset)?.problem;
+  const problem = shownVersions(asset) ? undefined : versionsOfAsset(asset)?.problem;
   const unread = problem ? `<p class="muted">What made each step could not be read: ${esc(problem)}</p>` : "";
+  const version = shownVersion(asset);
   const now = chosenStation(asset);
   if (!now) return `${refused}${unread}`;
   const stationHref = ({ stage, round }: Station) => {
     const isOnlyOne = stations.filter((station) => station.stage === stage).length === 1;
-    return hrefHere({ stage, round: isOnlyOne ? null : (round ?? null) });
+    return hrefHere({
+      stage,
+      round: isOnlyOne ? null : (round ?? null),
+      version: version ? String(version.version) : null,
+    });
   };
-  const version = shownVersion(asset);
   return `${refused}${version ? versionInFull(version) : ""}${unread}<nav class="asset-stages" aria-label="Steps">${stepLine(stations, now, assetDrawing(asset), stationHref)}</nav>
   <section class="asset-stage" data-stage="${esc(now.stage)}" aria-label="${esc(now.label)}">
     ${now.chip && now.reason ? why(now.chip, now.reason) : ""}${now.chip === "failed" ? failureNext(asset, now.stage) : ""}
@@ -2488,7 +2493,11 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
   if (filters().has("version") && !versionsOfAsset(id))
     return `<div class="asset-hero">${waitingFor("gallery", "Loading the version…")}</div>`;
   const current = versionPictures(id, drawn);
-  lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${pictureLabel(id, i)}` }));
+  lightboxGroups.gallery = current.map((i) => ({
+    src: img(i.path),
+    label: `${id} · ${pictureLabel(id, i)}`,
+    view: i.view,
+  }));
   const model = finishedModel(id);
   const type = shownType();
   const picked = heroView?.asset === id && heroView.type === type ? heroView : undefined;
@@ -2520,8 +2529,12 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
       : model && path
         ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
         : "";
+  const problem = shownVersions(id)?.problem;
+  const outdated = problem
+    ? `<p class="note other-version" role="status">The versions could not be read again: ${esc(problem)}</p>`
+    : "";
   const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
-  return `<div class="asset-hero">${versionLinks(id, showsModel ? model : undefined)}${showsModel ? fromAnotherVersion(id, model.path, "3D model") : fromAnotherVersion(id, path, "picture")}${stage}${views}</div>`;
+  return `<div class="asset-hero">${outdated}${versionLinks(id, showsModel ? model : undefined)}${showsModel ? fromAnotherVersion(id, model.path, "3D model") : fromAnotherVersion(id, path, "picture")}${stage}${views}</div>`;
 }
 
 const showsAssetDetails = () => state.assetDetails ?? filters().has("stage");
@@ -2541,6 +2554,16 @@ function compareLink(asset: string): string {
   return pair
     ? `<a class="btn ghost compare-versions" data-nav href="${esc(hrefHere({ compare: pair }))}" aria-label="Compare versions" title="Compare versions">${icon("compare")}<span class="wide-only">Compare versions</span></a>`
     : "";
+}
+
+function pickedPair(): string | undefined {
+  const [a, b] = document.querySelectorAll<HTMLSelectElement>("#compare-a, #compare-b");
+  return a && b ? pairText(a.value, b.value) : undefined;
+}
+
+async function comparePicked(asset: string, pair: string) {
+  await loadComparison(asset, pair, false, getJson);
+  if (galleryAsset() === asset && pickedPair() === pair) navigate(hrefHere({ compare: pair }));
 }
 
 function comparedVersions(asset: string, pair: string): string {
@@ -2609,6 +2632,7 @@ function galleryAssetView(listed: string[]): string {
       lightboxGroups[`round-${n}`] = r.images.map((i) => ({
         src: img(i.path),
         label: `${id} · ${pictureLabel(id, i)}`,
+        view: i.view,
       }));
       const owner = r.images.map(({ path }) => owners.get(path)).find(Boolean);
       return `<li data-round="${esc(r.round)}"><div class="label">${icon("history", "sm")} ${owner ? esc(ownerText(owner)) : `<span class="not-recorded">version: not recorded</span>`} <span class="faint">· ${esc(new Date(r.at).toLocaleString())}</span>${r.current ? ` <span class="chip new current">current</span>` : ""}</div>
@@ -3276,7 +3300,7 @@ function renderLightbox() {
     lightbox,
     `<header><span class="ellipsis">${esc(current.label)}</span><span class="chips"><span class="mono">${box.index + 1} / ${box.images.length}</span><button class="btn ghost icon" data-action="close-lightbox" aria-label="Close the viewer">${icon("close")}</button></span></header>
     <div class="frame ${box.zoomed ? "zoomed" : ""}" data-action="zoom" data-swipe="lightbox" data-keep-scroll="lightbox"><img src="${current.src}" alt="${esc(current.label)}"></div>
-    <footer>${provenancePanel(storePathOf(current.src))}${box.images.length > 1 ? `<button class="btn ghost icon" data-action="lb-prev" aria-label="Previous image">${icon("prev")}</button>${box.images.map((im, i) => `<button class="chip" aria-pressed="${i === box.index}" data-lb="${i}">${esc(im.label.split(" · ").at(-1) ?? i + 1)}</button>`).join("")}<button class="btn ghost icon" data-action="lb-next" aria-label="Next image">${icon("next")}</button>` : ""}</footer>`,
+    <footer>${provenancePanel(storePathOf(current.src), { namesTheRun: galleryAsset() === null })}${box.images.length > 1 ? `<button class="btn ghost icon" data-action="lb-prev" aria-label="Previous image">${icon("prev")}</button>${box.images.map((im, i) => `<button class="chip" aria-pressed="${i === box.index}" data-lb="${i}">${esc(im.view ?? im.label.split(" · ").at(-1) ?? i + 1)}</button>`).join("")}<button class="btn ghost icon" data-action="lb-next" aria-label="Next image">${icon("next")}</button>` : ""}</footer>`,
   );
   if (!lightbox.contains(document.activeElement))
     lightbox.querySelector<HTMLElement>("[data-action=close-lightbox]")?.focus();
@@ -3656,10 +3680,9 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
   if (editsPipeline(route()) && handlePipelineChange(target)) return;
-  if (target instanceof HTMLSelectElement && target.matches("#compare-a, #compare-b")) {
-    const picked = (id: string) => (document.getElementById(id) as HTMLSelectElement).value;
-    return navigate(hrefHere({ compare: pairText(picked("compare-a"), picked("compare-b")) }));
-  }
+  const asset = galleryAsset();
+  const pair = target.matches("#compare-a, #compare-b") && pickedPair();
+  if (asset !== null && pair) return void comparePicked(asset, pair);
   if (target.id === "finding-kind" || target.id === "asset-kind")
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
 });
@@ -3690,7 +3713,8 @@ document.addEventListener("keydown", (event) => {
     handleIdeasAction("idea-close", document.body);
     return;
   }
-  if (galleryAsset() !== null && !isTyping(event.target)) return assetKey(event);
+  const leavesComparison = event.key === "Escape" && Boolean(comparedPair());
+  if (galleryAsset() !== null && (leavesComparison || !isTyping(event.target))) return assetKey(event);
   if (route() === "inbox") return inboxKey(event, typing);
   if (!reviewing()) return;
   if (typing) {

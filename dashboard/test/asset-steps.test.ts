@@ -3,11 +3,15 @@ import { test } from "node:test";
 import {
   type AssetVersions,
   chosenVersion,
+  comparisonView,
   factLines,
+  loadComparison,
+  loadVersions,
   pairToCompare,
   type StepFacts,
   stationsOf,
   type VersionHeading,
+  versionsOfAsset,
   whatMadeIt,
 } from "../web/asset-steps.ts";
 
@@ -117,4 +121,126 @@ test("a version is compared with the one it started from, and the first with the
   assert.equal(pairToCompare(versions, versions[2]), "1-3");
   assert.equal(pairToCompare(versions, versions[0]), "1-2");
   assert.equal(pairToCompare([heading(1)], heading(1)), undefined);
+});
+
+const twoVersions = (first: StepFacts[], second: StepFacts[]): AssetVersions => ({
+  asset: "lantern",
+  versions: [heading(1), heading(2, 1)],
+  steps: new Map([
+    [1, first],
+    [2, second],
+  ]),
+});
+const chips = (...asked: Parameters<typeof stationsOf>) => stationsOf(...asked).map(({ stage, chip }) => [stage, chip]);
+
+test("a step that waits again belongs to the newest version, and the finished one stays done", () => {
+  const picture = shape({ step: "picture", label: "Picture" });
+  const found = twoVersions([picture, shape()], [{ ...picture, round: "r2" }]);
+  const strip = [
+    { step: "picture", state: "done" as const },
+    { step: "shape", state: "queued" as const },
+  ];
+  assert.deepEqual(chips(found, 1, strip, undefined), [
+    ["picture", "done"],
+    ["shape", "done"],
+  ]);
+  assert.deepEqual(chips(found, 2, strip, undefined), [
+    ["picture", "done"],
+    ["shape", "queued"],
+  ]);
+});
+
+test("a step only an older version finished is not a step of the newest", () => {
+  const picture = shape({ step: "picture", label: "Picture" });
+  const found = twoVersions([picture, shape()], [{ ...picture, round: "r2" }]);
+  const strip = [
+    { step: "picture", state: "done" as const },
+    { step: "shape", state: "done" as const },
+  ];
+  assert.deepEqual(chips(found, 2, strip, undefined), [["picture", "done"]]);
+});
+
+test("a failed step that is queued or runs again says so, and else stays failed", () => {
+  const found = twoVersions([shape()], [shape({ state: "failed", error: "out of memory" })]);
+  const now = (state: "queued" | "running" | "failed") =>
+    stationsOf(found, 2, [{ step: "shape", state }], undefined)[0];
+  assert.equal(now("queued")?.chip, "queued");
+  assert.equal(now("queued")?.reason, undefined);
+  assert.equal(now("running")?.chip, "running");
+  assert.equal(now("failed")?.chip, "failed");
+  assert.equal(now("failed")?.reason, "out of memory");
+});
+
+type Read = Parameters<typeof loadVersions>[2];
+const answers = (answer: (path: string) => unknown) => (async (path: string) => answer(path)) as Read;
+const reportOf = (asset: string) => ({ asset, version: 1, versions: [heading(1)], steps: [shape()] });
+
+function heldBack() {
+  const waiting = new Map<string, (answer: unknown) => void>();
+  const held = (path: string) => new Promise<unknown>((resolve) => waiting.set(path, resolve));
+  const read = held as Read;
+  return { read, answer: (path: string, value: unknown) => waiting.get(path)?.(value) };
+}
+
+test("a late answer for another asset does not replace the versions of the opened one", async () => {
+  const slow = heldBack();
+  await loadVersions(
+    "anvil",
+    false,
+    answers(() => reportOf("anvil")),
+  );
+  const teapot = loadVersions("teapot", false, slow.read);
+  await loadVersions(
+    "anvil",
+    false,
+    answers(() => reportOf("anvil")),
+  );
+  slow.answer("/api/asset-steps?asset=teapot", reportOf("teapot"));
+  await teapot;
+  assert.equal(versionsOfAsset("anvil")?.versions.length, 1);
+});
+
+test("a refresh that fails keeps the versions that were read, and names the problem until one succeeds", async () => {
+  await loadVersions(
+    "lantern",
+    false,
+    answers(() => reportOf("lantern")),
+  );
+  await loadVersions("lantern", true, () => Promise.reject(new Error("the store is away")));
+  assert.equal(versionsOfAsset("lantern")?.versions.length, 1);
+  assert.equal(versionsOfAsset("lantern")?.problem, "the store is away");
+  await loadVersions(
+    "lantern",
+    false,
+    answers(() => reportOf("lantern")),
+  );
+  assert.equal(versionsOfAsset("lantern")?.problem, undefined);
+});
+
+const DRAWING = { thumb: String, picture: String, blank: "L" };
+const compareShown = (pair: string) =>
+  plain(comparisonView("lantern", pair, DRAWING, { open: String, versions: [heading(1), heading(2), heading(3)] }));
+const compared = (a: number, b: number) => ({ asset: "lantern", a: heading(a), b: heading(b), steps: [] });
+
+test("the comparison asked for last is the one shown, and one that failed is asked again", async () => {
+  const slow = heldBack();
+  const first = loadComparison("lantern", "1-2", false, slow.read);
+  await loadComparison(
+    "lantern",
+    "1-3",
+    false,
+    answers(() => compared(1, 3)),
+  );
+  slow.answer("/api/asset-compare?asset=lantern&a=1&b=2", compared(1, 2));
+  await first;
+  assert.match(compareShown("1-3"), /Open Version 3/);
+  await loadComparison("lantern", "2-3", false, () => Promise.reject(new Error("the store is away")));
+  assert.match(compareShown("2-3"), /the store is away/);
+  await loadComparison(
+    "lantern",
+    "2-3",
+    false,
+    answers(() => compared(2, 3)),
+  );
+  assert.match(compareShown("2-3"), /Open Version 3/);
 });

@@ -82,10 +82,27 @@ export type AssetVersions = {
   problem?: string;
 };
 
-let loaded: AssetVersions | undefined;
-let versionsAsked = 0;
+type Answered = { problem?: string };
 
-export const versionsOfAsset = (asset: string) => (loaded?.asset === asset ? loaded : undefined);
+function latestAnswer<Answer extends Answered>() {
+  let opened: string | undefined;
+  let held: Answer | undefined;
+  let turns = 0;
+  return {
+    of: (key: string) => (key === opened ? held : undefined),
+    async load(key: string, force: boolean, ask: () => Promise<Answer>, unread: Answer) {
+      if (key !== opened) held = undefined;
+      opened = key;
+      if (held && !held.problem && !force) return;
+      const turn = ++turns;
+      const answer = await ask().catch((error: Error) => ({ ...(held ?? unread), problem: error.message }));
+      if (turn === turns) held = answer;
+    },
+  };
+}
+
+const openedVersions = latestAnswer<AssetVersions>();
+export const versionsOfAsset = openedVersions.of;
 
 async function readVersions(asset: string, read: Read): Promise<AssetVersions> {
   const query = `/api/asset-steps?asset=${encodeURIComponent(asset)}`;
@@ -96,40 +113,23 @@ async function readVersions(asset: string, read: Read): Promise<AssetVersions> {
   return { asset, versions: newest.versions, steps };
 }
 
-export async function loadVersions(asset: string, force: boolean, read: Read) {
-  const known = versionsOfAsset(asset);
-  if (known && !known.problem && !force) return;
-  const asked = ++versionsAsked;
-  const found = await readVersions(asset, read).catch((error: Error) => ({
-    asset,
-    versions: [],
-    steps: new Map(),
-    problem: error.message,
-  }));
-  if (asked === versionsAsked) loaded = found;
-}
-
-type ComparedPair = { asset: string; pair: string; found?: Comparison; problem?: string };
-let compared: ComparedPair | undefined;
+export const loadVersions = (asset: string, force: boolean, read: Read) =>
+  openedVersions.load(asset, force, () => readVersions(asset, read), { asset, versions: [], steps: new Map() });
 
 const PAIR = /^([1-9]\d*)-([1-9]\d*)$/;
 export const pairText = (a: number | string, b: number | string) => `${a}-${b}`;
 
-const comparisonOf = (asset: string, pair: string) =>
-  compared?.asset === asset && compared.pair === pair ? compared : undefined;
+const openedComparison = latestAnswer<Answered & { found?: Comparison }>();
+const comparisonKey = (asset: string, pair: string) => `${asset}/${pair}`;
 
-export async function loadComparison(asset: string, pair: string, force: boolean, read: Read) {
-  if (comparisonOf(asset, pair) && !force) return;
+async function readComparison(asset: string, pair: string, read: Read) {
   const [, a, b] = PAIR.exec(pair) ?? [];
-  const found: Pick<ComparedPair, "found" | "problem"> =
-    a && b
-      ? await read<Comparison>(`/api/asset-compare?asset=${encodeURIComponent(asset)}&a=${a}&b=${b}`).then(
-          (found) => ({ found }),
-          (error: Error) => ({ problem: error.message }),
-        )
-      : { problem: "The address does not name two versions to compare." };
-  compared = { asset, pair, ...found };
+  if (!a || !b) throw new Error("The address does not name two versions to compare.");
+  return { found: await read<Comparison>(`/api/asset-compare?asset=${encodeURIComponent(asset)}&a=${a}&b=${b}`) };
 }
+
+export const loadComparison = (asset: string, pair: string, force: boolean, read: Read) =>
+  openedComparison.load(comparisonKey(asset, pair), force, () => readComparison(asset, pair, read), {});
 
 export type Asked = { version: string | null; model: string | null; stage: string | null };
 
@@ -189,6 +189,18 @@ const DID_NOT_FINISH = ["failed", "stopped"];
 const recordedChip = (state: string): ChipState =>
   DID_NOT_FINISH.includes(state) ? "failed" : state === "queued" || state === "running" ? state : "done";
 
+const UNFINISHED: ChipState[] = ["queued", "running", "blocked", "waiting-for-you"];
+const isUnfinished = ({ state }: StripStep) => UNFINISHED.includes(state);
+const hasStep = (steps: StepFacts[], stage: string) => steps.some(({ step, kept }) => step === stage && !kept);
+
+function recordedStation(facts: StepFacts, now: StripStep | undefined): Station {
+  const recorded = recordedChip(facts.state);
+  const live = now && (recorded !== "failed" || isUnfinished(now)) ? now : undefined;
+  const reason = live ? live.reason : (now?.reason ?? facts.error);
+  const chip = live?.state ?? recorded;
+  return { stage: facts.step, label: facts.label, round: facts.round, chip, facts, ...(reason ? { reason } : {}) };
+}
+
 export function stationsOf(
   found: AssetVersions | undefined,
   version: number | undefined,
@@ -196,23 +208,17 @@ export function stationsOf(
   next: string | undefined,
 ): Station[] {
   const steps = (version !== undefined && found?.steps.get(version)) || [];
-  const isNewest = version === found?.versions.at(-1)?.version;
-  const everyStep = [...(found?.steps ?? [])];
-  const isRunAgainLater = (stage: string) =>
-    everyStep.some(([later, made]) => later > (version ?? 0) && made.some((each) => !each.kept && each.step === stage));
-  const recorded = steps.map((facts, index): Station => {
+  const newest = found?.versions.at(-1)?.version;
+  if (version !== newest) return steps.map((facts) => recordedStation(facts, undefined));
+  const recorded = steps.map((facts, index) => {
     const isLast = !steps.slice(index + 1).some(({ step }) => step === facts.step);
-    const now = isLast && !isRunAgainLater(facts.step) ? strip.find(({ step }) => step === facts.step) : undefined;
-    const chip = DID_NOT_FINISH.includes(facts.state) ? "failed" : (now?.state ?? recordedChip(facts.state));
-    const reason = now?.reason ?? facts.error ?? undefined;
-    return { stage: facts.step, label: facts.label, round: facts.round, chip, facts, ...(reason ? { reason } : {}) };
+    return recordedStation(facts, isLast ? strip.find(({ step }) => step === facts.step) : undefined);
   });
-  if (!isNewest) return recorded;
-  const isRecorded = (stage: string) => everyStep.some(([, made]) => made.some(({ step }) => step === stage));
-  const notRecorded = strip
-    .filter(({ step }) => !isRecorded(step))
+  const wasRecorded = (stage: string) => [...(found?.steps.values() ?? [])].some((made) => hasStep(made, stage));
+  const toCome = strip
+    .filter((each) => !steps.some(({ step }) => step === each.step) && (isUnfinished(each) || !wasRecorded(each.step)))
     .map(({ step, state, reason }) => ({ stage: step, label: labelOf(step), chip: state, reason }));
-  return [...recorded, ...notRecorded, ...(next ? [{ stage: next, label: labelOf(next) }] : [])];
+  return [...recorded, ...toCome, ...(next ? [{ stage: next, label: labelOf(next) }] : [])];
 }
 
 const REVISION_LENGTH = 7;
@@ -326,7 +332,7 @@ export function stepLine(
       ? `<li><a class="line-step" data-nav data-stage="${esc(stage)}" href="${esc(hrefOf(station))}"${isStation(picked, station) ? ` aria-current="step"` : ""}>${inside}</a></li>`
       : `<li><span class="line-step is-next" data-stage="${esc(stage)}">${inside}</span></li>`;
   });
-  return `<ol class="step-line" aria-label="Steps">${rows.join("")}</ol>`;
+  return `<ol class="step-line">${rows.join("")}</ol>`;
 }
 
 function valueText(value: unknown): string {
@@ -497,8 +503,8 @@ export function comparisonView(
   drawing: Drawing,
   { open, versions }: ComparisonLinks,
 ): string {
-  const { found, problem } = comparisonOf(asset, pair) ?? {};
-  if (problem) return `<div class="empty" role="alert"><p>${esc(problem)}</p></div>`;
+  const { found, problem } = openedComparison.of(comparisonKey(asset, pair)) ?? {};
+  if (problem && !found) return `<div class="empty" role="alert"><p>${esc(problem)}</p></div>`;
   if (!found) return `<p class="muted" role="status">Loading the two versions…</p>`;
   const result = (side: "a" | "b") => {
     const heading = found[side];

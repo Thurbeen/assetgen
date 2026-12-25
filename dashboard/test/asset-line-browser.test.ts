@@ -29,7 +29,7 @@ const STATIONS = `[...document.querySelectorAll('.step-line a[data-stage]')].map
   lines: [...e.querySelectorAll('small')].map((s) => s.textContent),
   missing: [...e.querySelectorAll('.not-recorded')].map((s) => s.textContent),
 }))`;
-const FACTS_READY = "document.querySelector('.step-line small')";
+const FACTS_READY = "document.querySelector('.step-line a small')";
 const MADE = `Object.fromEntries([...document.querySelectorAll('.made-it dt')].map((dt) => [dt.textContent, dt.nextElementSibling.textContent.trim()]))`;
 const VERSIONS = "[...document.querySelectorAll('.model-versions a')]";
 const CURRENT = `${VERSIONS}.find((a) => a.getAttribute('aria-current') === 'true')?.querySelector('b').textContent`;
@@ -107,6 +107,11 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     run("kettle-1", "kettle", kettle);
     answer(at, "batch", "rerun", "kettle", "shape", "--set", "steps=2");
     answer(at, "batch", "run");
+
+    const painted = [stage("picture", { params: { seed: 5 } }), stage("texture", { needs: ["picture"] })];
+    run("whistle-1", "whistle", painted);
+    for (const seed of [6, 7])
+      run(`whistle-${seed}`, "whistle", [stage("picture", { params: { seed } })], { round: `r${seed}` });
 
     dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
     assets = `${dashboard.base}/p/demo/assets`;
@@ -234,6 +239,14 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       assert.doesNotMatch(labels.join("\n"), ROUND_NAMES);
       await open(viewport, "asset=lantern&compare=1-2", COMPARING);
       assert.doesNotMatch(await browser.evaluate("document.querySelector('.asset-view').innerText"), ROUND_NAMES);
+      await open(viewport, "asset=lantern", `${VERSIONS}.length === 2 && document.querySelector('.asset-lit img')`);
+      await click(".asset-lit");
+      const record = "document.querySelector('#lightbox .provenance')";
+      await browser.until(`${record}?.querySelector('dl')`, "the record of the larger picture");
+      await browser.evaluate(`${record}.open = true`);
+      const larger = await browser.evaluate<string>("document.querySelector('#lightbox').innerText");
+      assert.doesNotMatch(larger, ROUND_NAMES);
+      assert.doesNotMatch(larger, /\bstage\b|\bround\b/i);
     });
 
     test(`the picture is not covered while the details are closed, at ${viewport.name}`, async () => {
@@ -309,6 +322,28 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       ),
       [1, 2],
     );
+  });
+
+  test("picking a step stays on the version shown, also when the address names no version", async () => {
+    await open(LAPTOP, "asset=whistle&stage=texture", `${FACTS_READY} && ${CURRENT} === 'Version 1'`);
+    await click('.step-line [data-stage="picture"]');
+    await browser.until(`${param("stage")} === 'picture'`, "the picked step");
+    assert.equal(await browser.evaluate(CURRENT), "Version 1");
+    assert.equal(await browser.evaluate(`${MADE}.Seed`), "5");
+  });
+
+  test("Escape leaves the comparison from the list that picks a version", async () => {
+    await open(LAPTOP, "asset=whistle&compare=2-3", `${COMPARING} && document.querySelector('#compare-a')`);
+    await browser.evaluate(`(() => {
+      const list = document.querySelector('#compare-a');
+      list.focus();
+      list.value = '1';
+      list.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await browser.until(`${param("compare")} === '1-3' && ${COMPARING}`, "Version 1 beside Version 3");
+    assert.equal(await browser.evaluate("document.activeElement.id"), "compare-a");
+    await browser.key("Escape");
+    await browser.until(`!${COMPARING} && document.querySelector('.asset-hero')`, "the asset again");
   });
 
   test("a version the asset does not have opens the newest, and a comparison with it says why", async () => {
