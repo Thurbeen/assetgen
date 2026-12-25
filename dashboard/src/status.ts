@@ -82,10 +82,10 @@ function failedStage(rows: Placed[], row: Placed): FailedStage {
     : { batch: run.batch, asset, stage: step.stage, error: step.error || step.detail, next: startOf(run.batch) };
 }
 
-function imagesToReview(config: Config, decided: Waiting[]): Waiting[] {
+function imagesToReview(config: Config): Waiting[] {
   return inbox(config)
     .groups.flatMap((group) => group.items)
-    .filter((item) => item.stage === IMAGE_REVIEW && !decided.some((each) => each.asset === item.asset))
+    .filter((item) => item.stage === IMAGE_REVIEW)
     .map(({ asset, round }) => ({ for: "you", what: "review its images", asset, round, next: ON_THE_PAGE }));
 }
 
@@ -136,7 +136,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const runnerWorks = isHeld(runnerLockName(config.store));
   const rows = rowsOf(report);
   const decisions = decisionsInEveryRun(report);
-  const waiting = [...decisions, ...imagesToReview(config, decisions), ...directionToConfirm(config.store)];
+  const waiting = [...decisions, ...imagesToReview(config), ...directionToConfirm(config.store)];
   const batches = batchStandings(report, runnerWorks, heldIn(report, config.store)).map(
     ({ name, standing, stages, approval, reason, next }): BatchStanding => ({
       name,

@@ -241,7 +241,6 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
     return group;
   };
   const report = steps(config);
-  const waiting = new Set<string>();
   const decisions = new Set<string>();
   const drawnFromOf = report.runner ? drawnFromInRuns(config) : () => ({});
   for (const asset of report.assets)
@@ -252,7 +251,6 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
       const decision = `${asset.id}|${type}`;
       if (decisions.has(decision)) continue;
       decisions.add(decision);
-      waiting.add(asset.id);
       groupOf(gate.stage, gate.label).items.push({
         asset: asset.id,
         kind: asset.kind,
@@ -267,8 +265,7 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
     }
   const review = reviewState(config);
   for (const item of [...review.toReview, ...review.rigPose.filter((pose) => !pose.last)]) {
-    if (waiting.has(item.asset)) continue;
-    waiting.add(item.asset);
+    if (decisions.has(`${item.asset}|2d`)) continue;
     decisions.add(`${item.asset}|2d`);
     groupOf(IMAGE_REVIEW, IMAGES_TO_REVIEW).items.push({
       asset: item.asset,
@@ -301,9 +298,9 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
   }
   const decided = decidedImages(config, report, failed).filter(({ stage }) => isForAPerson(stage));
   for (const image of decided) groupOf(image.stage, gateLabels.get(image.stage) ?? image.stage).decided.push(image);
-  const listed = new Set([...waiting, ...decided.map(({ asset }) => asset)]);
+  const listed = new Set([...decisions, ...decided.map(({ asset, type }) => `${asset}|${type}`)]);
   for (const item of [...review.approved, ...review.commented, ...review.rigPose]) {
-    if (listed.has(item.asset)) continue;
+    if (listed.has(`${item.asset}|2d`)) continue;
     const images = decidedInImageReview(config, item);
     if (images.length) groupOf(IMAGE_REVIEW, IMAGES_TO_REVIEW).decided.push(...images);
   }

@@ -165,6 +165,19 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     ]);
   });
 
+  test("undo comes back to the model that was decided, not to the picture of its asset", async () => {
+    const shown = "document.querySelector('.inbox-detail h2')?.textContent";
+    const GATE = "document.querySelector('.inbox-detail [data-stage]')?.dataset.stage";
+    await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
+    await browser.open(`${review}?list=owner%20approval`, `${GATE} === "game"`);
+    assert.equal(await browser.evaluate(shown), BOTH_WAIT);
+    await browser.key("a");
+    await browser.until(`${shown} !== "${BOTH_WAIT}"`, "the next model");
+    await browser.key("z");
+    await browser.until(`${shown} === "${BOTH_WAIT}"`, "the asset again");
+    assert.equal(await browser.evaluate(GATE), "game");
+  });
+
   test("a model made by a step the pipeline does not name is the model of the asset", async () => {
     const at = emptyProject();
     const sculpt = stage("sculpt", { params: { files: ["vase.glb"] } });

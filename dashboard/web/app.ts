@@ -567,7 +567,7 @@ type Held = {
   timer: number;
   bar: HTMLElement;
 };
-type NotRecorded = { asset: string; error: string; unanswered?: true };
+type NotRecorded = Pick<InboxItem, "asset" | "round" | "stage"> & { error: string; unanswered?: true };
 
 const UNDO_MS = 10_000;
 const HOLD_MS = 6000;
@@ -1574,10 +1574,8 @@ function filters(): URLSearchParams {
 }
 
 function pointAt(params: URLSearchParams, { asset, batch }: InboxItem) {
-  const isOneOfTwo = waitingItems().filter(({ item }) => item.asset === asset).length > 1;
   params.set("asset", asset);
-  if (isOneOfTwo) params.set("batch", batch);
-  else params.delete("batch");
+  params.set("batch", batch);
 }
 
 const itemOf = (key: string | undefined) => waitingItems().find(({ item }) => tileKey(item) === key)?.item;
@@ -1596,7 +1594,10 @@ function setFilter(key: string, value: string | undefined) {
   const params = withPresetStatus(filters());
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
   else params.set(key, value);
-  if (key === "type") params.delete("asset");
+  if (key === "type") {
+    params.delete("asset");
+    params.delete("batch");
+  }
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.findingsShown = FINDINGS_PAGE;
   assetsShown = ASSET_PAGE;
@@ -2829,7 +2830,8 @@ function toastUnknown(sent: number) {
 }
 
 async function sendHeld({ images, comment }: Held): Promise<NotRecorded[]> {
-  const allFailed = (error: string): NotRecorded[] => images.map(({ item }) => ({ asset: item.asset, error }));
+  const allFailed = (error: string): NotRecorded[] =>
+    images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
   try {
     const res = await fetch(`${BASE}/api/stage-reviews/bulk`, {
       method: "POST",
@@ -2853,8 +2855,8 @@ async function writeHeld() {
   state.writing.add(held);
   const unconfirmed = rememberUnconfirmed(held.images);
   const answered = await sendHeld(held);
-  const refused = new Set(answered.map(({ asset }) => asset));
-  const recorded = held.images.filter(({ item }) => !refused.has(item.asset));
+  const refused = new Set(answered.map(tileKey));
+  const recorded = held.images.filter(({ item }) => !refused.has(tileKey(item)));
   leaveInbox(recorded.map(({ item }) => item));
   for (const { item } of recorded) forgetNotes(`${item.asset}|${item.round}|${item.stage}`);
   const unanswered = answered.some((image) => image.unanswered);
@@ -2867,15 +2869,15 @@ async function writeHeld() {
   const unknown = unanswered && !refreshed;
   if (!unknown) localStorage.removeItem(unconfirmed);
   forgetEmptyLists();
-  const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(({ asset }) => asset)));
-  const failed = answered.filter(({ asset, unanswered }) => !unanswered || waiting.has(asset));
+  const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(tileKey)));
+  const failed = answered.filter((image) => !image.unanswered || waiting.has(tileKey(image)));
   if (failed.length) {
-    const lost = new Set(failed.map(({ asset }) => asset));
+    const lost = new Set(failed.map(tileKey));
     const choosing = state.gridSelected.size > 0 || state.gridNote !== undefined;
     if (held.from === "grid" && !choosing)
       selectAgain(
         held,
-        held.images.filter(({ item }) => lost.has(item.asset)),
+        held.images.filter(({ item }) => lost.has(tileKey(item))),
       );
     if (unknown) toastUnknown(failed.length);
     else toastNotRecorded(failed.length, held.images.length, failed[0].error);
@@ -2903,7 +2905,7 @@ async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   const { asset } = listed.item;
   const after = neighbourOf(listed);
   const params = filters();
-  params.set("asset", asset);
+  pointAt(params, listed.item);
   state.compared = undefined;
   state.inboxStamp = asset;
   state.inboxStamped = image.decision !== "redo";

@@ -185,4 +185,18 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
       await held.release();
     }
   });
+
+  test("a model whose batch was stopped before it ran can be added again", async () => {
+    const whileARunnerWorks = async (linked: string) => {
+      const held = await lock(runnerLockName(at.world.store), "a test");
+      try {
+        return answer<Added>(at, ...add("wax-seal", "--kind", KIND, "--picture", linked));
+      } finally {
+        await held.release();
+      }
+    };
+    const wrong = await whileARunnerWorks(still);
+    answer(at, "batch", "stop", wrong.batch, "--reason", "the wrong picture");
+    assert.equal((await whileARunnerWorks(picture)).state, "queued");
+  });
 });

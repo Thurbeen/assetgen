@@ -8,7 +8,7 @@ import { writeFileAtomic } from "./runner/files.ts";
 import { ADDED_MODEL_STAGE } from "./result-type.ts";
 import { loadManifest } from "./runner/plan.ts";
 import { assertRunnerStore, nextBatchName, readQueue, Refusal } from "./runner/queue.ts";
-import type { Batch } from "./runner/schema.ts";
+import type { Batch, BatchState } from "./runner/schema.ts";
 import { NAME_PATTERN } from "./schema/common.ts";
 import type { PinnedFile } from "./workers/klein/style.ts";
 
@@ -88,6 +88,8 @@ async function linkedPicture(picture: string | PinnedFile): Promise<Record<strin
   return { [`picture${extension}`]: isInStore ? { pin: picture, copies: [] } : await pictureAt(picture) };
 }
 
+const WILL_RUN = new Set<BatchState>(["queued", "running", "waiting"]);
+
 function refuseTheSameFiles(store: string, asset: string, given: Record<string, Pinned>) {
   const added = Object.entries(given).filter(([input]) => !input.startsWith("picture."));
   const isSame = (sha256Of: (input: string) => string | undefined) =>
@@ -96,7 +98,8 @@ function refuseTheSameFiles(store: string, asset: string, given: Record<string, 
     isSame((input) => stages[ADDED_MODEL_STAGE]?.inputs?.[input]),
   );
   if (made) throw new Refusal(`this model and its render are already round ${made[0]} of ${asset}`);
-  const waiting = readQueue(store).find(({ batch }) => {
+  const waiting = readQueue(store).find(({ batch, state }) => {
+    if (!WILL_RUN.has(state)) return false;
     const pins = batch.assets.find(({ id }) => id === asset)?.inputs?.[ADDED_MODEL_STAGE];
     return isSame((input) => pins?.[input]?.sha256);
   });
