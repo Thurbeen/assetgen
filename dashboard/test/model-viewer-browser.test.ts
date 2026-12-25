@@ -425,4 +425,20 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     const opened = await browser.evaluate<string[]>("[...window.docked]");
     assert.deepEqual(opened.filter((url) => url.includes(REDONE)).map((url) => url.endsWith(String(asked))), [true]);
   });
+
+  test("on a phone each version is 44 px and clear of the button that closes the asset", async () => {
+    await browser.viewport(PHONE);
+    await inspect(REDONE);
+    const boxes = await browser.evaluate<{ width: number; height: number; right: number; bottom: number }[]>(
+      "[...document.querySelectorAll('.model-versions a')].map((a) => a.getBoundingClientRect().toJSON())",
+    );
+    assert.ok(boxes.length > 1 && boxes.every(({ width, height }) => width >= 44 && height >= 44));
+    const { left, bottom } = await browser.evaluate<{ left: number; bottom: number }>(
+      "document.querySelector('.asset-panel .crumb a').getBoundingClientRect().toJSON()",
+    );
+    assert.ok(boxes.every(({ right }) => right <= left));
+    const stage = await browser.evaluate<number>("document.querySelector('.mv-stage').getBoundingClientRect().top");
+    assert.ok(bottom <= stage, `Close ends at ${bottom}, the stage starts at ${stage}`);
+    await browser.viewport(DESKTOP);
+  });
 });

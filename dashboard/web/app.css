@@ -6825,6 +6825,18 @@ body:has(.rv-bar) .toasts {
 }
 .model-versions {
   align-items: center;
+  min-height: 64px;
+  padding-right: 120px;
+}
+.model-versions .chip {
+  text-decoration: none;
+}
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .model-versions .chip {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .stage-model {
   display: inline-flex;
