@@ -12,7 +12,7 @@
   "scripts": {
     "schemas": "node scripts/write-schemas.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test --test-shard=${TEST_PART:-1/1} \"test/**/*.test.ts\"",
     "test:python": "node --test \"test-python/**/*.test.ts\"",
     "test:blender": "node --test \"test-blender/**/*.test.ts\"",
     "test:klein": "node --test \"test-klein/**/*.test.ts\"",

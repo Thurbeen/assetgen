@@ -88,9 +88,31 @@ def test_no_gate_job_or_step_is_allowed_to_fail_or_be_skipped():
     assert lenient == []
 
 
+def typescript_parts() -> dict[str, list[str]]:
+    parts: dict[str, list[str]] = {}
+    for job in workflow("ci.yml")["jobs"]["typescript"]["strategy"]["matrix"]["include"]:
+        parts.setdefault(job["package"], []).append(job["part"])
+    return parts
+
+
 def test_the_typescript_matrix_is_the_gate_package_list():
-    matrix = workflow("ci.yml")["jobs"]["typescript"]["strategy"]["matrix"]["package"]
-    assert matrix == justfile()["assignments"]["typescript_packages"]["value"].split()
+    assert list(typescript_parts()) == justfile()["assignments"]["typescript_packages"]["value"].split()
+
+
+def test_the_parts_of_a_package_are_all_of_its_tests_once():
+    for package, parts in typescript_parts().items():
+        assert parts == [f"{number}/{len(parts)}" for number in range(1, len(parts) + 1)], package
+
+
+def test_each_typescript_job_runs_its_own_part():
+    job = workflow("ci.yml")["jobs"]["typescript"]
+    assert job["steps"][-1] == {
+        "run": 'just typescript "$PACKAGE"',
+        "env": {"PACKAGE": "${{ matrix.package }}", "TEST_PART": "${{ matrix.part }}"},
+    }
+    for package in typescript_parts():
+        script = json.loads((ROOT / package / "package.json").read_text())["scripts"]["test"]
+        assert "node --test --test-shard=${TEST_PART:-1/1} " in script, package
 
 
 def test_the_pre_push_hook_runs_the_gate():
