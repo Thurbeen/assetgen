@@ -175,10 +175,10 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
   };
   const CONTROLS = "document.querySelector('.stage-panel [data-card] select')";
 
-  test("a panel opened by its address shows each asset once and reads the steps once", async () => {
+  test("a panel opened by its address shows each asset once and never reads every step", async () => {
     await browser.open(
       `${base}/p/orchard/pipeline?stage=${await stageOfShape()}`,
-      `${CONTROLS} && document.querySelector('.stage-here .btn')`,
+      `${CONTROLS} && document.querySelector('.stage-here .station-pics a')`,
     );
     assert.deepEqual(
       await browser.evaluate(
@@ -190,15 +190,42 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
       await browser.evaluate(
         `performance.getEntriesByType("resource").filter(({ name }) => name.endsWith("/api/steps")).length`,
       ),
-      1,
+      0,
     );
+  });
+
+  test("an open panel does not move when the pictures and the list of its assets arrive", async () => {
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `const send = window.fetch;
+        const late = new Promise((release) => { window.release = release; });
+        window.fetch = async (...args) => {
+          if (/[/]api[/](paths|workflow[/]graph)/.test(String(args[0]))) await late;
+          return send(...args);
+        };`,
+    });
+    const HERE = `(() => {
+      const here = document.querySelector('.stage-here');
+      const { width, height } = here.getBoundingClientRect();
+      return { width, height, words: here.querySelector('.note').textContent, pictures: here.querySelectorAll('.pic').length };
+    })()`;
+    try {
+      await browser.open(`${base}/p/orchard/pipeline?stage=${await stageOfShape()}`, CONTROLS);
+      const before = await browser.evaluate<{ words: string }>(HERE);
+      assert.match(before.words, /1 here now/);
+      await browser.evaluate("window.release()");
+      await browser.until("document.querySelector('.stage-here a.btn[href]')", "the list");
+      await browser.until("document.querySelector('.stage-here .station-pics a')", "the pictures");
+      assert.deepEqual(await browser.evaluate(HERE), before);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
   });
 
   test("a panel whose settings could not be read once gets them later", async () => {
     const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `const send = window.fetch;
-        let reads = 0;
-        window.fetch = (...args) => String(args[0]).endsWith("/api/pipeline") && ++reads === 2
+        window.refused = 0;
+        window.fetch = (...args) => String(args[0]).endsWith("/api/capabilities") && window.refused++ === 0
           ? Promise.resolve(new Response("", { status: 500 }))
           : send(...args);`,
     });
@@ -207,6 +234,7 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
         `${base}/p/orchard/pipeline?stage=${await stageOfShape()}`,
         "document.querySelector('.stage-panel')",
       );
+      await browser.until("window.refused > 0", "the read that fails", 20_000);
       await browser.until(CONTROLS, "the settings", 20_000);
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });

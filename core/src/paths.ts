@@ -35,6 +35,7 @@ export type PathStep = {
   counts: NodeCounts;
   gate: Gate;
   where: Place[];
+  ran: boolean;
   shown: PathAsset[];
   blocked: string[];
   percent?: number;
@@ -107,15 +108,20 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 const isStage = (step: Step) => step.kind === "stage";
 const placeAsked = (placement: Step["placement"]): Place | undefined =>
   placement === "auto" ? undefined : (placement ?? "local");
-const placeOf = ({ run, rental, placement }: Step): Place | undefined =>
-  run?.where?.placement ?? (rental ? "rented" : placeAsked(placement));
+const didRun = ({ state, run, started_at: startedAt }: Step) =>
+  state === "done" || state === "running" || run?.where !== undefined || startedAt !== undefined;
+
+const placeRecorded = (step: Step): Place | undefined =>
+  step.run?.where?.placement ?? (step.rental && didRun(step) ? "rented" : undefined);
 
 function placesOf(steps: Step[]): Place[] {
-  const known = unique(steps.flatMap((step) => placeOf(step) ?? []));
-  return known.length || !steps.length ? known : ["local"];
+  const recorded = unique(steps.flatMap((step) => placeRecorded(step) ?? []));
+  if (recorded.length) return recorded;
+  const asked = unique(steps.flatMap(({ placement }) => placeAsked(placement) ?? []));
+  return asked.length || !steps.length ? asked : ["local"];
 }
 
-const stagesOf = (runs: BatchRun[]) => runs.flatMap((run) => run.steps.filter(isStage));
+const stagesOf = <Each extends { steps: Step[] }>(runs: Each[]) => runs.flatMap((run) => run.steps.filter(isStage));
 
 function batchNamed([name, jobs]: [string, Job[]]): Batch {
   const runs = jobs.map(({ run }) => run);
@@ -199,6 +205,7 @@ function stepOf(name: string, runs: BatchRun[], rows: Row[]): PathStep {
     counts,
     gate: GATES_BY_WEIGHT.find((gate) => uses.some(({ step }) => step.gate === gate)) ?? "checks",
     where: placesOf(stages.map(({ step }) => step)),
+    ran: stages.some(({ step }) => didRun(step)),
     shown: firstOf(assetsIn(rows)),
     blocked: unique(rows.flatMap(whyBlocked)),
     ...(percent === undefined ? {} : { percent }),
@@ -278,6 +285,9 @@ export function assetsAtSteps(report: StepsReport, names: string[]): PathAsset[]
   const rows = rowsOf(withChips(report, undefined)).filter(({ step }) => isStage(step) && names.includes(step.stage));
   return firstOfEachAsset(assetsIn(rows));
 }
+
+export const countAtSteps = ({ assets }: StepsReport, names: string[]) =>
+  assets.filter(({ runs }) => stagesOf(runs).some(({ stage }) => names.includes(stage))).length;
 
 const runningNow = (report: StepsReport): RunnerNow => ({
   runnerWorks: report.assets.some(({ runs }) =>

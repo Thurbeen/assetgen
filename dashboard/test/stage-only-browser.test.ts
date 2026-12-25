@@ -81,7 +81,7 @@ describe("run only this stage and stop after shape in the browser", {
     await browser.open(`${base}/p/demo/assets?asset=lantern&stage=finish`, `document.querySelector('${button}')`);
     await browser.evaluate(`document.querySelector('${button}').click()`);
     await browser.until(`document.querySelector('dialog[open] [data-estimate]')`, "the confirm dialog's estimate");
-    assert.match(await browser.evaluate<string>(`document.querySelector('dialog[open] h3').textContent`), /retopo/);
+    assert.match(await browser.evaluate<string>(`document.querySelector('dialog[open] h3').textContent`), /Retopo/);
     assert.equal(queueEntry(world, "props-1.lantern.retopo"), undefined, "nothing is queued before the confirm");
     await browser.confirm("run only retopo");
     await eventually(() => queueEntry(world, "props-1.lantern.retopo") !== undefined, "the stage to be queued");

@@ -111,9 +111,9 @@ A step counts each asset once, at the latest batch that has the step, so a job d
 
 The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
 
-`shown` of a step names its first three assets, the ones that need attention first, `percent` is how far its running jobs are, `blocked` gives the reasons of its blocked jobs, and `silent_since` is when a rented machine last answered, once that is too long ago. `where` is the place its jobs ran, from the record of each run, and the place asked for only while none ran. `failure` of a batch names its first failed job, the error and how many others failed.
+`shown` of a step names its first three assets, the ones that need attention first, `percent` is how far its running jobs are, `blocked` gives the reasons of its blocked jobs, and `silent_since` is when a rented machine last answered, once that is too long ago. `where` is the place its jobs ran, from the record of each run, and the place asked for only while none ran; `ran` says whether any did. `failure` of a batch names its first failed job, the error and how many others failed.
 
-`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, how many assets are blocked, how many finished (done at every last step they have, one per branch of the path), the first batch that waits, and the spend against the ceiling. The dashboard's answer also has a picture of each asset it names and `decision`, the first asset of the Review queue.
+`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, how many assets are blocked, how many finished (done at every last step they have, one per branch of the path), the first batch that waits, and the spend against the ceiling. The dashboard's answer also has a picture of each asset it names.
 
 ## Steps
 

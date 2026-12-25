@@ -1,5 +1,5 @@
 import type { BatchPath, PathBatch, PathStep } from "../../core/src/paths.ts";
-import { assetsAtSteps } from "../../core/src/paths.ts";
+import { assetsAtSteps, countAtSteps } from "../../core/src/paths.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -11,6 +11,7 @@ export type TrackPath = Pick<BatchPath, "id" | "label" | "approval"> & { steps: 
 export type Track = {
   pipelineVersion: number;
   paths: TrackPath[];
+  here: Record<string, number>;
   running: number;
   finished: number;
   blocked: number;
@@ -36,8 +37,11 @@ const problemOf = ({ name, title, standing, reason, failure }: PathBatch): Probl
 export function trackOf(config: Config): Track {
   const { paths, answers } = batchPaths(config);
   const problems = paths.flatMap(({ batches }) => batches).filter(isProblem);
+  const { version, pipeline } = pipelineOf(config.store, config.project);
+  const report = reportOf(config);
   return {
-    pipelineVersion: pipelineOf(config.store, config.project).version,
+    pipelineVersion: version,
+    here: Object.fromEntries(pipeline.stages.map(({ id, steps }) => [id, countAtSteps(report, steps)])),
     paths: paths.map(({ id, label, approval, steps }) => ({
       id,
       label,

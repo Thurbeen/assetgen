@@ -55,6 +55,7 @@ describe("batches that share a step name are one path", () => {
         counts: { ...noJobs, "waiting-for-you": 1, queued: 5 },
         gate: "owner",
         where: ["local"],
+        ran: true,
         shown: [
           { asset: "lantern-1", batch: "final-1", state: "waiting-for-you" },
           { asset: "lantern-2", batch: "final-2", state: "queued" },
@@ -161,6 +162,9 @@ describe("the assets of a step and those that finished their path", () => {
       if (step.state === "done") step.run = { ...step.run, where: { place: "rented", placement: "rented" } };
       else delete step.run;
     }
+    const [queued] = asked.filter(({ stage }) => stage === "fold");
+    assert.ok(queued);
+    Object.assign(queued, { state: "queued", placement: "local", run: undefined });
     for (const step of asked.filter(({ stage }) => stage === "crease")) {
       step.placement = "rented";
       delete step.run;
@@ -168,6 +172,24 @@ describe("the assets of a step and those that finished their path", () => {
     assert.deepEqual(
       pathsOf(report).paths[0]?.steps.map(({ where }) => where),
       [["rented"], ["rented"]],
+    );
+  });
+});
+
+describe("a step says whether any of its jobs ran", () => {
+  test("a stop does not undo a job that ran, and a job that never started did not run", () => {
+    const world = makeWorld();
+    const drawn = { gate: "owner" as const, params: { files: ["a.png"] } };
+    add(world, "mugs", ["mug"], [stage("glaze", drawn), stage("fire", { needs: ["glaze"] })]);
+    cli(world, "run");
+    assert.equal(cli(world, "stop", "--batch", "mugs", "--reason", "the glaze is wrong").code, 0);
+    const [path] = pathsOf(stepsReport(world.store)).paths;
+    assert.deepEqual(
+      path?.steps.map(({ name, ran, counts }) => [name, ran, counts.blocked]),
+      [
+        ["glaze", true, 1],
+        ["fire", false, 1],
+      ],
     );
   });
 });

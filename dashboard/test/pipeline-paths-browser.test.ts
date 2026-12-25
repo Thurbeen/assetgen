@@ -227,7 +227,7 @@ describe("the Pipeline page is drawn from the batches", {
       assert.equal(lineWith("glaze")?.quiet, "");
       assert.deepEqual([glaze?.gate, glaze?.counts], [true, ["2 waiting for you"]]);
       const [weave] = lineWith("weave")?.steps ?? [];
-      assert.equal(weave?.meta, "this machine, rented GPU");
+      assert.equal(weave?.meta, "this machine");
       assert.deepEqual(lineWith("knit")?.steps[0]?.counts, ["1 running"]);
       assert.equal(lines.length, 5);
       assert.ok(lines.every(({ heading }) => heading !== ""));
@@ -340,7 +340,7 @@ describe("the Pipeline page is drawn from the batches", {
           ),
         );
     assert.deepEqual(await dim("demo"), []);
-    assert.deepEqual(await dim("redone"), ["glaze", "fire"]);
+    assert.deepEqual(await dim("redone"), ["fire"]);
   });
 
   test("a failure that a later batch made good is not failed now, and a stopped decision says why", async () => {

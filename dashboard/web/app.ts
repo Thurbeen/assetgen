@@ -149,6 +149,7 @@ type TrackStep = {
   counts: Record<ChipState, number>;
   gate: "checks" | "qa" | "owner";
   where: PathPlace[];
+  ran: boolean;
   blocked: string[];
   percent?: number;
   silent_since?: string;
@@ -164,6 +165,7 @@ type Problem = {
 };
 type Track = {
   paths: TrackPath[];
+  here: Record<string, number>;
   running: number;
   finished: number;
   blocked: number;
@@ -5293,7 +5295,7 @@ function station(step: TrackStep, path: TrackPath, stages: Stage[]): string {
   const door = inRecipe
     ? ` type="button" data-action="stage-pick" aria-pressed="${filters().get("stage") === stage.id}"`
     : "";
-  return `<li class="stage-row station${cannotRun(counts) ? " greyed" : ""}${gate === "owner" ? " is-gate" : ""}" data-row="${esc(stage.id)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
+  return `<li class="stage-row station${cannotRun(step) ? " greyed" : ""}${gate === "owner" ? " is-gate" : ""}" data-row="${esc(stage.id)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
     <${tag} class="stage-col"${door}>
     ${shelf(shown, jobsAt(step))}<span class="station-node" aria-hidden="true"></span>
     <b class="row-label">${stageIcon(stage)} ${esc(label)}</b>
@@ -5349,9 +5351,8 @@ function firstHere(steps: TrackStep[]): PathAsset[] {
     .slice(0, PICTURES_SHOWN);
 }
 
-function hereNow(steps: TrackStep[], { id }: Stage): string {
-  const jobs = steps.reduce((sum, step) => sum + jobsAt(step), 0);
-  if (!jobs) return `<div class="stage-here"><span class="note">No asset is here now.</span></div>`;
+function hereNow(steps: TrackStep[], { id }: Stage, count: number): string {
+  if (!count) return `<div class="stage-here"><span class="note">No asset is here now.</span></div>`;
   const pictures = steps.some(({ shown }) => shown)
     ? firstHere(steps)
         .map(
@@ -5359,13 +5360,13 @@ function hereNow(steps: TrackStep[], { id }: Stage): string {
             `<a data-nav href="${esc(routeHref("runs", { run: `${asset}|${batch}` }))}" aria-label="${esc(asset)}: its run">${pic(asset, picture)}</a>`,
         )
         .join("")
-    : picturesOrTheirSpace(undefined, jobs);
+    : picturesOrTheirSpace(undefined, count);
   const here = state.wholeRow?.id === id ? state.wholeRow.assets : undefined;
   const all = here ? ` data-nav href="${esc(routeHref("all", { assets: here.join(",") }))}"` : "";
-  return `<div class="stage-here"><span class="station-pics">${pictures}</span>${here ? `<span class="note">${here.length} here now</span>` : ""}<a class="btn ghost"${all}>See all</a></div>`;
+  return `<div class="stage-here"><span class="station-pics">${pictures}</span><span class="note">${count} here now</span><a class="btn ghost"${all}>See all</a></div>`;
 }
 
-function stagePanelFor(pipeline: PipelineState, picked: Stage, { paths }: Track): string {
+function stagePanelFor(pipeline: PipelineState, picked: Stage, { paths, here }: Track): string {
   const context = pipelineContext();
   const edit = stageEdit(picked.id, context);
   const stage = edit?.stage ?? picked;
@@ -5379,7 +5380,7 @@ function stagePanelFor(pipeline: PipelineState, picked: Stage, { paths }: Track)
     pills: edit?.pills ?? {},
     status: edit?.status ?? "",
     editable: pipeline.editable,
-    here: hereNow(steps, picked),
+    here: hereNow(steps, picked, here[picked.id] ?? 0),
     now: has("running") ? "runs now" : has("waiting-for-you") ? "waits for you" : "",
   });
 }
