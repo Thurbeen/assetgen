@@ -996,13 +996,16 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           reason: `stopped: ${entry.stop?.reason ?? "by a person"}`,
         });
   for (const entry of entries) report.batches.push({ name: entry.batch.name, state: entry.state });
-  report.rentals = rentals.outcomes(runnable.flatMap(activePlansOf), rentedGroups);
+  const plansLeft = runnable.flatMap(activePlansOf);
+  report.rentals = rentals.outcomes(plansLeft, rentedGroups);
+  const leftWorkToRepeat = ({ batch, worker }: RentalOutcome) =>
+    plansLeft.some((plan) => plan.kind === "runnable" && plan.batch.name === batch && workerNameOf(plan) === worker);
   report.ok =
     report.failed.length === 0 &&
     report.refused.length === 0 &&
     !rentals.troubled &&
     !report.rentals.some(
-      ({ outcome, remaining }) => outcome === "refused" || (outcome === "interrupted" && remaining > 0),
+      (rental) => rental.outcome === "refused" || (rental.outcome === "interrupted" && leftWorkToRepeat(rental)),
     );
   return report;
 }

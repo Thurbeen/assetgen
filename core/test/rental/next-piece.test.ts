@@ -195,3 +195,22 @@ test("a piece the card never took waits when its own upload finds that the machi
   assert.equal(shapeOf(world, "anvil")?.state, "checked");
   assert.equal(instanceRecords(world)[0]?.ended, "interrupted");
 });
+
+test("a machine kept for an approval that reaches its maximum age is no failure of the run", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider, { idleWindowSeconds: 60, maxInstanceSeconds: 5 }));
+  const batch = rentedBatch("b1", ["anvil"]);
+  const shape = present(batch.stages[0]);
+  batch.stages = [
+    { ...shape, gate: "owner" },
+    { ...shape, stage: "refine", needs: ["shape"] },
+  ];
+  addBatch(world, batch);
+
+  const { code, report } = cliJson<RunReport>(world, "run");
+
+  assert.equal(instanceRecords(world)[0]?.ended, "max-age");
+  assert.deepEqual(report.failed, []);
+  assert.equal(code, 0);
+});
