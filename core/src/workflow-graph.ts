@@ -228,8 +228,9 @@ export function workflowGraph(report: StepsReport, spec: WorkflowSpec): Workflow
   const edges = [...stageEdges];
   const nodes: Omit<GraphNode, "rank">[] = pipeline.map((stage) => {
     const lane = laneOf(stage);
-    const rented = lane?.place === "rented";
     const planned = !used.includes(stage);
+    const found = planned ? [] : placed(report.assets, [stage], stageStep);
+    const rented = lane ? lane.place === "rented" : found.some(({ step }) => step.placement === "rented");
     return {
       id: stage,
       label: stage,
@@ -238,7 +239,7 @@ export function workflowGraph(report: StepsReport, spec: WorkflowSpec): Workflow
       lane: lane?.id ?? null,
       stage,
       planned,
-      ...describe(planned ? [] : placed(report.assets, [stage], stageStep)),
+      ...describe(found),
     };
   });
   for (const gate of spec.gates) {
