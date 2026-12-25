@@ -722,9 +722,9 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
     show();
   };
 
-  let snapshotOnItsWayToTheScreen = false;
+  let snapshotsOnTheirWayToTheScreen = 0;
   const drawAt = (size: Size, px: number) => {
-    if (snapshotOnItsWayToTheScreen) return;
+    if (snapshotsOnTheirWayToTheScreen) return;
     if (term.options.fontSize !== px) term.options.fontSize = px;
     if (term.cols !== size.cols || term.rows !== size.rows) term.resize(size.cols, size.rows);
   };
@@ -956,11 +956,16 @@ async function stream(el: Docked["el"], task: string, alive: { open: boolean }, 
       if (focusNext) term.focus();
       focusNext = false;
     } else if (event === "snapshot") {
-      snapshotOnItsWayToTheScreen = true;
-      writeSnapshot(term, data, (size) => {
-        snapshotOnItsWayToTheScreen = false;
-        sizeShown(size);
-      });
+      snapshotsOnTheirWayToTheScreen++;
+      try {
+        writeSnapshot(term, data, (size) => {
+          if (--snapshotsOnTheirWayToTheScreen) return;
+          sizeShown(size);
+        });
+      } catch (unreadable) {
+        snapshotsOnTheirWayToTheScreen--;
+        throw unreadable;
+      }
     } else if (event === "output") term.write(bytes(data));
     else if (event === "resized") term.write("", () => sizeChanged(JSON.parse(data) as Size));
     else if (event === "elsewhere") {
