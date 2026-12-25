@@ -74,7 +74,7 @@ For each asset, a picture is either style or the subject. Style is the default, 
 thurcast asset create golem --kind character --prompt "A broad golem" --use 1f0c2a9b7d3e --subject 5b1e9c40d2f7
 ```
 
-The subject's colours win over the direction's palette, here and when a picked design is drawn again. The subject counts as one of the three pictures, a GIF gives its first still only, and a written idea cannot be a subject. In New asset and in the Asset list's Change dialog, Subject lists the ticked pictures. A row of the list takes `"subject": "ID"`, and `thurcast asset edit-proposal ID --subject ""` clears it. Came from and the provenance of an image name the subject.
+The subject's colours win over the direction's palette, here and when a picked design is drawn again. The subject counts as one of the three pictures, a GIF gives its first still only, and a written idea cannot be a subject. In New asset, Subject lists the ticked pictures. A row of the asset list takes `"subject": "ID"`; `thurcast asset edit-proposal ID --subject ID` changes it and `--subject ""` clears it. Came from and the provenance of an image name the subject.
 
 The colours are read from what differs from the background. A near-white figure on white loses its body colour in that list, and a gap the figure encloses adds the background's colour. Put the figure on a plain background of a clearly different colour. With scenery, or a figure that fills the frame, no colour is named and the prompt only asks to keep them.
 
@@ -96,7 +96,7 @@ A character or creature with a subject has a pose. A rest pose is easier to rig 
 thurcast asset create stag --kind creature --prompt "A stag" --subject 5b1e9c40d2f7 --pose four-legs
 ```
 
-The Pose field appears in New asset and in Change once a subject is chosen. It is saved with the asset: the redraw, the side views, the [rig pose](rig.md) and the review checklist follow it. With `as-drawn`, the views keep the picked image's pose, and only the rig pose step asks for a rest pose. Another kind or another subject puts a row of the list back to its usual pose. Objects, riders and still kinds have no pose to choose, and an asset without a subject keeps the [pose rule](project-config.md) of its body.
+The Pose field appears in New asset once a subject is chosen. `thurcast asset edit-proposal ID --pose four-legs` sets it on a row of the asset list. It is saved with the asset: the redraw, the side views, the [rig pose](rig.md) and the review checklist follow it. With `as-drawn`, the views keep the picked image's pose, and only the rig pose step asks for a rest pose. Another kind or another subject puts a row of the list back to its usual pose. Objects, riders and still kinds have no pose to choose, and an asset without a subject keeps the [pose rule](project-config.md) of its body.
 
 The rest poses were checked on klein 4B at 4 steps with four flat figures in action poses (a sprinting robot, a lunging brute, a galloping deer, a beast rearing on its hind legs) and four seeds each. All 16 images stood in the rest pose with the right number of limbs. Side and back views drawn from one image of the robot, the deer and the beast kept it. A new pose costs some likeness: thin limbs get thicker, round fists become hands, colours move between parts, and the beast's back still sloped in the side view.
 
@@ -104,7 +104,7 @@ There is no rest pose for more than four legs or for none, because no wording tr
 
 ## The asset list
 
-The Asset list tab (`/ideas?tab=assets`) turns ready ideas into assets in one go. Propose a list adds one row per group that holds a ready idea and one per ready written idea outside a group. A person edits the rows, ticks the ones to make and creates them; no row starts ticked. Nothing is drawn before that.
+The Asset list tab (`/ideas?tab=assets`) turns ready ideas into assets in one go. Propose a list adds one row per group that holds a ready idea and one per ready written idea outside a group. An agent corrects the rows with `asset edit-proposal`; a person ticks the ones to make and creates them. Nothing is drawn before that.
 
 ```sh
 thurcast asset propose
@@ -113,7 +113,18 @@ thurcast asset proposals
 thurcast asset edit-proposal 5b1e9c40d2f7 --name rope-coil --prompt "A coil of thick rope"
 ```
 
-Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. A wanted asset may name draft ideas; creating it needs them ready. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole. So is a file with a name that is already wanted, already an asset, or in the file twice; the refusal names it.
+The tab groups the waiting rows by family, folded, with the number of rows and of ticked rows on each head. Rows with no family are under "no family". The search field finds rows by name, family and idea, and opens the families that match. Created rows are one line with their count and a link to Assets. A link to a row, as on a wanted tile of the board, opens its family.
+
+A row shows its name, its kind, 2D or 3D, what it is, who proposed it, its subject and pose, and the short names of its ideas, each a link to the idea. The fields are not edited on the page. Copy for the chat copies the row's name and ID, to say in a chat what should change.
+
+| The person decides | On a row | On a family head |
+| --- | --- | --- |
+| Create | tick it, then Create | ticks every waiting row of the family |
+| Dismiss, with Undo | that row | every waiting row of the family |
+
+Nothing starts ticked. During a search, the controls of a family head take only the rows shown.
+
+Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row with `asset edit-proposal ID --use ID`, repeated for each idea. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. A wanted asset may name draft ideas; creating it needs them ready. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole. So is a file with a name that is already wanted, already an asset, or in the file twice; the refusal names it.
 
 A wanted asset that gets made is no longer wanted, whatever made it: the list, `asset create`, `final queue --list`, `batch add` or a picture put in the store. When an asset in the store or the queue has the name of a row, the row reads as created. The asset then comes from the ideas of the row, as a link made by whoever proposed it, and the row cannot be created or changed again.
 
