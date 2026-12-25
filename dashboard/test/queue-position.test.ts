@@ -79,6 +79,10 @@ describe("the queue position and the running count", () => {
         await browser.evaluate<string>(`document.querySelector('[data-row="previews"] .row-counts').textContent`),
         /1 of 1 running/,
       );
+      await browser.until(
+        "!/reconnecting/.test(document.querySelector('.machine-pulse').getAttribute('aria-label'))",
+        "the first live update",
+      );
       const counter = await browser.evaluate<string>(
         `document.querySelector('.machine-pulse').getAttribute('aria-label')`,
       );

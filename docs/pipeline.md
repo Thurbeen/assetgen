@@ -125,7 +125,7 @@ queue entry (batch, its stages)   manifest records    reviews.json, findings.jso
               stepsReport(store)  ──►  per asset, per run (batch):  [stage, its gate] × each stage of the batch
                            │
                            ▼
-              GET /p/<project>/api/steps  ──►  Activity page, Pipeline, graph
+              GET /p/<project>/api/steps  ──►  Activity page, Review; Pipeline asks for one gate
 ```
 
 Each stage of a run gives two steps: `<stage>`, done once its outputs are recorded, and `<stage>.gate`, done once the stage reached what its gate needs (`checked`, `qa-passed` or `approved`). A store with no `_pipeline/store.json` is not a runner store; if it holds version 1 or batch manifests it is a [live store](#live-stores).

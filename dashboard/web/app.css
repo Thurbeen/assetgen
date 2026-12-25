@@ -5806,6 +5806,7 @@ body:has(.rv-bar) .toasts {
     grid-template-areas: "node label counts" ". pics pics";
     align-items: center;
     gap: 6px 12px;
+    min-height: 44px;
     padding: 10px 8px;
   }
   .station .station-node {
