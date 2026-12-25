@@ -80,6 +80,11 @@ export function redraw() {
   if (!drawLater) render();
 }
 
+export function holdsDrawing(): boolean {
+  if (pressing) drawLater = true;
+  return pressing;
+}
+
 function release() {
   pressing = false;
   setTimeout(() => {

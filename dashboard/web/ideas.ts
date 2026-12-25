@@ -20,6 +20,7 @@ import {
   type Answer,
   blockedBy,
   editIdea,
+  holdsDrawing,
   type Idea,
   ideaLibrary,
   ideaNamed,
@@ -597,11 +598,14 @@ function tabs(shown: Tab): string {
   return `<nav class="settings-tabs idea-tabs" aria-label="Ideas views">${tab("board", "Board", `<span class="tab-mark">${ideas().length}</span>`)}${tab("direction", "Direction", directionTabMark())}${tab("assets", "Asset list", listTabMark())}</nav>`;
 }
 
-export function ideasPage(
-  head: (tools?: string) => string,
-  waiting: string,
-  doorsTo: (capability: string) => string,
-): string {
+let drawnPage = "";
+
+export function ideasPage(...asked: Parameters<typeof newPage>): string {
+  if (!drawnPage || !holdsDrawing()) drawnPage = newPage(...asked);
+  return drawnPage;
+}
+
+function newPage(head: (tools?: string) => string, waiting: string, doorsTo: (capability: string) => string): string {
   const blocked = blockedBy();
   const add = blocked ? cannotAdd(blocked) : ADD;
   if (isUnreadable()) return head(add);

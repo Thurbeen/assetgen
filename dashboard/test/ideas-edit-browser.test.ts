@@ -251,6 +251,32 @@ describe("the Ideas board: edit and organise", {
     assert.deepEqual([...stored("Crate").takes].sort(), ["material", "shape"]);
   });
 
+  test("a page load that ends during a press keeps the click", async () => {
+    await browser.evaluate(`(() => {
+      const send = window.fetch;
+      const held = new Promise((done) => { window.answer = done; });
+      window.fetch = async (...asked) => {
+        if (String(asked[0]).endsWith("/api/references")) await held;
+        return send(...asked);
+      };
+    })()`);
+    await addReference(store, { title: "Buoy", note: "Added by an agent", by: "agent" });
+    await open("Crate");
+    await browser.until(PANEL, "the panel");
+    const lighting = `document.querySelector('.idea-panel [data-action="idea-take"][data-value="lighting"]')`;
+    const point = await browser.evaluate<{ x: number; y: number }>(
+      `(() => { ${lighting}.scrollIntoView({ block: "nearest" }); const r = ${lighting}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+    );
+    const mouse = (type: string) =>
+      browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+    await mouse("mousePressed");
+    await browser.evaluate("window.answer()");
+    await new Promise((loaded) => setTimeout(loaded, 700));
+    await mouse("mouseReleased");
+    await eventually(() => !stored("Crate").takes.includes("lighting"), "the click to be kept");
+    await browser.until(`${CARDS}.includes("Buoy")`, "the idea the load found");
+  });
+
   test("a selection acts only on the ideas the filters show", async () => {
     await browser.evaluate(press("Select"));
     for (const title of ["Crate", "Small boats"])
