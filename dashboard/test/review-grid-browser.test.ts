@@ -623,7 +623,7 @@ describe("Review decides many images at once in a grid", {
   test("small images that reach a list emptied of large ones open in the grid", async () => {
     await open(await listOf(POSTERS[0] as string), ONE);
     for (let left = POSTERS.length; left > 0; left--) {
-      await browser.until(`${ONE} && !document.querySelector('.rv-stamp.show')`, "a poster");
+      await browser.until(`${ONE} && !document.querySelector('.rv-stamp')`, "a poster");
       const shown = await text(".inbox-detail h2");
       await browser.key("a");
       await browser.until(

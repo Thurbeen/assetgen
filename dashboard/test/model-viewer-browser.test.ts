@@ -280,7 +280,7 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
 
   const openInReview = (asset: string) => browser.open(`${review}?type=3d&asset=${asset}`, LOADED);
   const askedAsset = "new URL(location).searchParams.get('asset')";
-  const DECIDED = "Boolean(document.querySelector('.rv-stamp.show'))";
+  const DECIDED = "Boolean(document.querySelector('.rv-stamp'))";
 
   test("in Review the keys of the viewer turn the model and never leave the item", async () => {
     await openInReview(PLAIN);

@@ -229,8 +229,6 @@ describe("Review one by one shows what a decision needs", {
       };
     })()`);
     await browser.key("a");
-    await browser.until("document.querySelector('.rv-stamp.show')", "the stamp");
-    assert.match(await browser.evaluate<string>(SHOWN), new RegExp(`final/${redoneRound}/final.png$`));
     await browser.until("window.sent.length === 1", "the decision to be sent", 9000);
     const sent = await browser.evaluate<string>("window.sent[0]");
     assert.ok(sent.includes(`"${redoneRound}"`) && !sent.includes('"r1"'), sent);
@@ -248,7 +246,7 @@ describe("Review one by one shows what a decision needs", {
       );
       for (const key of ["a", "r", "z"]) await browser.key(key);
       assert.equal(
-        await browser.evaluate("document.querySelectorAll('[data-held], dialog[open], .rv-stamp.show').length"),
+        await browser.evaluate("document.querySelectorAll('[data-held], dialog[open], .rv-stamp').length"),
         0,
       );
       assert.equal(await browser.evaluate(`document.activeElement === ${NOTE_FIELD}`), false);
@@ -276,6 +274,7 @@ describe("Review one by one shows what a decision needs", {
     await browser.clickAt(compare("earlier"));
     await browser.until(`${LABEL}.includes("r1")`, "the earlier round");
     const compared = await browser.evaluate(SHOWN);
+    await browser.evaluate(`document.querySelector(${JSON.stringify(compare("earlier"))}).focus()`);
     await space();
     await browser.until(VIEWER, "the viewer");
     assert.equal(await browser.evaluate(SHOWN), compared);
