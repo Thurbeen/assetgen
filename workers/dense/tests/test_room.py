@@ -8,6 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "klein"))
 
 from thurcast_klein.contract.job_result import GpuSample
+from thurcast_klein.contract_check import Contract
+from thurcast_klein.server import SCHEMAS
 
 from thurcast_dense.room import LONGEST_ALONE_TO_SHARE_SECONDS, Memory, Room, last_seconds, ram_of_the_container
 
@@ -139,3 +141,19 @@ class Rooms(unittest.TestCase):
         self.assertEqual(last_seconds(samples, 4), [sample(1), sample(3)])
         self.assertEqual(last_seconds(samples, 9), samples)
         self.assertEqual(last_seconds(samples, 0), [])
+
+    def test_a_sample_too_short_to_count_does_not_spoil_the_result_of_a_job(self) -> None:
+        sample: GpuSample = {"seconds": 0.05, "util": 0, "memory_mib": 0, "phase": "load"}
+        result = {
+            "version": 2,
+            "job_key": "0" * 64,
+            "status": "failed",
+            "outputs": {},
+            "metrics": {},
+            "model_revision": None,
+            "tool_versions": {},
+            "error": "ComfyUI ended during the job",
+        }
+        for seconds in (0.0004, 0.0504):
+            samples = last_seconds([sample, sample], seconds)
+            self.assertEqual(Contract(SCHEMAS).problems("job-result", {**result, "gpu_samples": samples}), [])

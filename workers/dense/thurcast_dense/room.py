@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from thurcast_klein.contract.job_result import GpuSample
+from thurcast_klein.gpu import SHORTEST_SAMPLE_SECONDS
 
 MOST_AT_ONCE = 2
 NEEDED_WITH_SPARE = 1.2
@@ -133,7 +134,7 @@ def ram_of_the_container(cgroups: Path = CGROUPS) -> Ram | None:
 def last_seconds(samples: list[GpuSample], seconds: float) -> list[GpuSample]:
     kept: list[GpuSample] = []
     for sample in reversed(samples):
-        if seconds <= 0:
+        if seconds < SHORTEST_SAMPLE_SECONDS:
             break
         kept.append({**sample, "seconds": round(min(sample["seconds"], seconds), 3)})
         seconds -= sample["seconds"]

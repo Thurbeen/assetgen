@@ -157,6 +157,8 @@ class Worker:
             result = {**result, "device": self._device}
         problems = self._contract.problems("job-result", result)
         if problems:
+            broken = f"the worker built a result that breaks the job-result schema: {'; '.join(problems)}"
+            cause = result.get("error")
             result = {
                 "version": 2,
                 "job_key": job["job_key"],
@@ -165,7 +167,7 @@ class Worker:
                 "metrics": {},
                 "model_revision": None,
                 "tool_versions": {},
-                "error": f"the worker built a result that breaks the job-result schema: {'; '.join(problems)}",
+                "error": f"{cause} ({broken})" if cause else broken,
             }
         with self._guard:
             if self._latest.get(job["job_key"]) is job:

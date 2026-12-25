@@ -119,6 +119,14 @@ class Jobs(unittest.TestCase):
         self.assertIsNone(device_of("46068, NVIDIA A40\\n8192, NVIDIA T1000\\n", nvidia_smi))
         self.assertIsNone(device_of("46068, NVIDIA A40\\n", no_gpu))
 
+    def test_a_report_that_breaks_the_contract_still_says_why_the_job_failed(self) -> None:
+        worker = Worker(self.folder, Contract(SCHEMAS), no_gpu, 1)
+        job = cast(Any, {"job_key": "0" * 64})
+        worker._latest[job["job_key"]] = job
+        worker.keep(job, cast(Any, {"job_key": job["job_key"], "status": "failed", "error": "ComfyUI ended"}))
+        kept = cast(Any, worker._results[job["job_key"]])
+        self.assertRegex(kept["error"], r"^ComfyUI ended \(the worker built a result that breaks .*\)$")
+
     def test_a_mesh_that_came_out_empty_says_so(self) -> None:
         process = cast(subprocess.Popen[bytes], None)
         with self.assertRaisesRegex(ComfyFailed, "the step save_mesh saved nothing: its mesh is empty"):
