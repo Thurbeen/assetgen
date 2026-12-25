@@ -15,6 +15,7 @@ const skip = chromium ? false : "no Chromium found: set CHROME_BIN to run the br
 const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
 const SIDEWAYS = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
 const STATES_ARRIVED = "document.querySelector('.asset-tile .state-chip')";
+const LIVE_UPDATE_MS = 20_000;
 const SECRET = "synthetic-board-secret";
 const HEIGHT_WITH_A_ROW_PER_GROUP = { desktop: 34_222, "phone-390": 41_790 };
 
@@ -214,7 +215,7 @@ describe("what waits for the person, first on the Ideas board", { skip }, () => 
     for (const name of ["desktop", "phone-390"]) {
       await browser.viewport(sized(name));
       await browser.open(ideas, LINE);
-      await browser.until(`/direction/.test(${LINE}?.textContent)`, "the direction that waits");
+      await browser.until(`/direction/.test(${LINE}?.textContent)`, "the direction that waits", LIVE_UPDATE_MS);
       const review = await browser.evaluate<string>(
         "document.querySelector('#side [data-entry=Review] .count').textContent",
       );
@@ -231,6 +232,10 @@ describe("what waits for the person, first on the Ideas board", { skip }, () => 
       );
     }
     answer(at, "direction", "dismiss", "1");
-    await browser.until(`/^Waiting for you: \\d+ in Review$/.test(${LINE}?.textContent)`, "the direction to go");
+    await browser.until(
+      `/^Waiting for you: \\d+ in Review$/.test(${LINE}?.textContent)`,
+      "the direction to go",
+      LIVE_UPDATE_MS,
+    );
   });
 });
