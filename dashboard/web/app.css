@@ -7558,7 +7558,13 @@ a.line-step:hover b {
     flex-wrap: nowrap;
   }
   .idea-card .state-chip {
-    padding-block: 0;
+    padding: 0 6px;
+  }
+  .idea-card .state-chip::before {
+    display: none;
+  }
+  .idea-card .idea-agent {
+    white-space: nowrap;
   }
   .idea-card :is(.idea-group-name, .idea-takes) {
     margin-right: 40px;

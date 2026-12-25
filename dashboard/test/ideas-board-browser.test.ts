@@ -141,6 +141,19 @@ describe("the Ideas board: see what a project collects and add to it", {
       assert.match(await browser.evaluate<string>(`document.querySelector("#main .action-reason").textContent`), why);
     });
 
+  for (const width of [360, 390])
+    test(`a card an agent added keeps its state, its mark and its short name apart at ${width} px`, async () => {
+      await browser.viewport({ ...PHONE, width });
+      await browser.open(page("orchard"), BOARD);
+      const drawn = await browser.evaluate<Record<string, boolean>>(`(() => {
+        const one = ${card("Lantern loop")};
+        const at = (part) => one.querySelector(part).getBoundingClientRect();
+        const [facts, chip, agent, short] = [".idea-facts", ".state-chip", ".idea-agent", ".idea-short"].map(at);
+        return { oneLine: agent.height < 20, inside: agent.right <= facts.right + 0.5, afterChip: agent.left >= chip.right, clear: short.top >= agent.bottom - 1 };
+      })()`);
+      assert.deepEqual(drawn, { oneLine: true, inside: true, afterChip: true, clear: true });
+    });
+
   test("a GIF plays on its card and holds its first still under reduced motion", async () => {
     const shown = `${card("Lantern loop")}.querySelector("img").currentSrc`;
     await browser.until(shown, "the GIF");
