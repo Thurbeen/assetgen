@@ -105,6 +105,20 @@ test("dense queue holds a batch of both models for each picture and seed, and a 
   assert.equal(dry.report.projected_cost.toFixed(2), "0.84");
 });
 
+test("dense queue asks the machine to keep the full meshes only when the project says so", async () => {
+  const { world, project, list } = await listed(1);
+  const askedOf = (dense?: object) => {
+    writeFileSync(project, JSON.stringify({ ...PROJECT, ...(dense ? { dense } : {}) }));
+    const { report } = queueDense(world, project, list);
+    const batch = readQueue(world.store).find((entry) => entry.batch.name === report.added)?.batch;
+    return batch?.stages.map(({ params }) => params.leave_full_mesh);
+  };
+
+  assert.deepEqual(askedOf(), [undefined, undefined]);
+  assert.deepEqual(askedOf({ leave_full_mesh: false }), [undefined, undefined]);
+  assert.deepEqual(askedOf({ leave_full_mesh: true }), [true, true]);
+});
+
 test("dense queue takes the limit, the GPU, the resolution and the triangles it is given", async () => {
   const { world, project, list } = await listed(1);
   const options = ["--max-cost", "1.5", "--gpu", "NVIDIA L40S", "--resolution", "1024", "--triangles", "50000"];

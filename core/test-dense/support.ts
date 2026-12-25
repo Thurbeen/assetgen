@@ -72,7 +72,14 @@ export function endGroup(child: ChildProcess) {
 
 export async function denseWorld(
   t: TestContext,
-  { pictures = 1, seeds = "1", models = "trellis-2,direct3d-v3", price = 0.59, standIn = [] as string[] } = {},
+  {
+    pictures = 1,
+    seeds = "1",
+    models = "trellis-2,direct3d-v3",
+    price = 0.59,
+    standIn = [] as string[],
+    project = {},
+  } = {},
 ) {
   const world = makeWorld();
   world.env.RUNPOD_API_KEY = "test-key";
@@ -84,7 +91,7 @@ export async function denseWorld(
       return { id: `lantern-${index}`, kind: "prop", picture };
     }),
   );
-  writeFileSync(join(home, "project.json"), JSON.stringify(PROJECT));
+  writeFileSync(join(home, "project.json"), JSON.stringify({ ...PROJECT, ...project }));
   writeFileSync(join(home, "pictures.json"), JSON.stringify({ pictures: rows }));
   const worker = await startStandIn(t, ...standIn);
   const provider = await startProvider(t, {

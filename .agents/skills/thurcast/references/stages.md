@@ -41,7 +41,7 @@ Run your own tool on an asset (reduce a mesh, scale it, fit it, render a compari
 
 Stronger models than this machine can hold make detailed meshes from up to ten pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
 
-- `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`.
+- `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`. With `"dense": { "leave_full_mesh": true }` in the project config, the unreduced mesh of several hundred MB is not brought home and is lost with the machine: ask the person before you set it.
 - Two models run for each picture and seed: TRELLIS.2, then Direct3D-V3, which refines the shape and has no texture. Add `--models trellis-2` when the models are reduced afterwards: the second one then adds cost and nothing visible.
 - `thurcast batch run BATCH --dry-run --text` prints the projected cost. Give it to the person: releasing and starting it is their decision, as for final images in [images.md](images.md).
 

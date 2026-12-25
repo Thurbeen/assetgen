@@ -365,6 +365,17 @@
       "additionalProperties": false,
       "description": "a project's stages: the board, the counts and the gate queues follow it"
     },
+    "dense": {
+      "type": "object",
+      "properties": {
+        "leave_full_mesh": {
+          "type": "boolean",
+          "description": "full_mesh.glb of a dense shape is counted on the rented machine and lost with it, not brought home; false when absent"
+        }
+      },
+      "additionalProperties": false,
+      "description": "what the dense shape batches bring home"
+    },
     "workflow": {
       "type": "object",
       "properties": {

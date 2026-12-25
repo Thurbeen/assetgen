@@ -34,7 +34,12 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 5000000,
-      "description": "the most triangles of the reduced mesh; the full mesh is kept beside it"
+      "description": "the most triangles of the reduced mesh"
+    },
+    "leave_full_mesh": {
+      "type": "boolean",
+      "const": true,
+      "description": "the full mesh is counted on the machine and left out of the outputs; absent when it comes home"
     },
     "redo_comments": {
       "type": "array",

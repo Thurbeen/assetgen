@@ -22,6 +22,7 @@ from .models import WrongFile, sha256_of
 from .pins import COMFYUI_COMMIT, COMFYUI_VERSION, REPOSITORY_OF, ModelFile, files_of
 
 TOOL_NAME = "dense"
+FULL_MESH_FILE = "full_mesh.glb"
 TOOL_VERSION = "1.0.0"
 ERROR_TAIL_CHARACTERS = 500
 OPAQUE = 255
@@ -105,7 +106,7 @@ def measurement_of(planned: Planned, ran: Ran, out: Path, cut_out: bool, peak_mi
         "resolution": params["resolution"],
         "seed": params["seed"],
         "picture_was_cut_out": cut_out,
-        "full_mesh_triangles": triangles_of(out / "full_mesh.glb"),
+        "full_mesh_triangles": triangles_of(out / FULL_MESH_FILE),
         "mesh_triangles": triangles_of(out / "mesh.glb"),
         **({"texture_side": TEXTURE_SIDE} if params["model"] == "trellis-2" else {}),
         "peak_gpu_memory_mib": peak_mib,
@@ -137,6 +138,8 @@ def draw(planned: Planned, machine: Machine, sampler: Sampler) -> JobResult:
         os.replace(file, out / name)
     peak = max((sample["memory_mib"] for sample in sampler.samples_of(key) if sample["phase"] == "compute"), default=0)
     measured = measurement_of(planned, ran, out, cut_out, peak)
+    if params.get("leave_full_mesh"):
+        (out / FULL_MESH_FILE).unlink()
     (out / "measurement.json").write_text(json.dumps(measured, indent=2))
     own = REPOSITORY_OF[params["model"]]
     return {
