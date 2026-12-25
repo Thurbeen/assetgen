@@ -355,8 +355,10 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
           await browser.until(loaded(`[data-asset="${id}"] img`), `the final image on the tile of ${id}`);
           await browser.evaluate(`document.querySelector('[data-asset="${id}"]').click()`);
           await browser.until(loaded(".asset-hero img"), `the final image in the panel of ${id}`);
-          await browser.evaluate("document.querySelector('.asset-rounds').open = true");
-          await browser.until(loaded(".asset-rounds img"), `the final image in the rounds of ${id}`);
+          await browser.until(
+            `(document.querySelector('.asset-rounds')?.setAttribute("open", ""), ${loaded(".asset-rounds img")})`,
+            `the final image in the rounds of ${id}`,
+          );
         }
     } finally {
       finished.server.kill();
