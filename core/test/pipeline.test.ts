@@ -6,6 +6,7 @@ import {
   boardOf,
   checkPipeline,
   DEFAULT_PIPELINE,
+  type BoardRow,
   type Pipeline,
   PipelineChangedElsewhere,
   PipelineRefused,
@@ -16,7 +17,7 @@ import {
   savePipeline,
   workflowSpecOf,
 } from "../src/pipeline.ts";
-import { stepsReport } from "../src/steps.ts";
+import { type StepsReport, stepsReport } from "../src/steps.ts";
 import { assetStates } from "../src/workflow-graph.ts";
 import { DEFAULT_WORKFLOW } from "../src/workflow.ts";
 import {
@@ -32,6 +33,7 @@ import {
 } from "./runner/support.ts";
 
 const withStages = (stages: Pipeline["stages"]): Pipeline => ({ stages });
+const chipsOf = ({ strip }: BoardRow) => strip.map(({ step, state }) => `${step} ${state}`);
 const ids = (pipeline: Pipeline) => pipeline.stages.map((stage) => stage.id);
 const problemsOf = (pipeline: Pipeline) =>
   checkPipeline(pipeline).map(({ stage, level, text }) => ({ stage, level, text }));
@@ -311,24 +313,26 @@ describe("the board", () => {
     cli(world, "run");
   });
 
-  test("counts each asset once, in the column it sits in, with a strip across every column", () => {
+  test("counts each asset once, in the column it sits in, with a strip of its own steps", () => {
     const board = boardOf(stepsReport(world.store), DEFAULT_PIPELINE);
     const row = (asset: string) => {
       const found = board.assets.find((a) => a.asset === asset);
-      return found && { stage: found.stage, state: found.state, strip: found.strip };
+      return found && { stage: found.stage, state: found.state, strip: chipsOf(found), next: found.next };
     };
     assert.deepEqual(row("kettle"), {
       stage: "gate-1",
       state: "waiting-for-you",
-      strip: ["done", "waiting-for-you", null, null, null, null, null],
+      strip: ["preview waiting-for-you", "concept blocked", "cutout blocked", "shape blocked", "retopo blocked"],
+      next: "bake",
     });
     assert.deepEqual(row("lamp")?.stage, "gate-2");
     assert.deepEqual(row("crate"), {
       stage: "batch-a",
       state: "failed",
-      strip: ["done", "done", "failed", null, null, null, null],
+      strip: ["preview done", "concept failed", "cutout blocked", "shape blocked", "retopo blocked"],
+      next: "bake",
     });
-    assert.deepEqual(row("stool")?.strip, Array(7).fill("done"));
+    assert.deepEqual(row("stool")?.strip, ["preview done", "concept done", "cutout done", "shape done", "retopo done"]);
     const column = (id: string) => board.columns.find((c) => c.id === id)?.counts;
     assert.equal(column("gate-1")?.["waiting-for-you"], 1);
     assert.equal(column("gate-2")?.["waiting-for-you"], 1);
@@ -351,13 +355,7 @@ describe("the board", () => {
     };
     const board = boardOf(stepsReport(world.store), hidden);
     const crate = board.assets.find((a) => a.asset === "crate");
-    assert.deepEqual(
-      { stage: crate?.stage, strip: crate?.strip },
-      {
-        stage: "gate-1",
-        strip: ["done", "failed", null, null, null, null],
-      },
-    );
+    assert.equal(crate?.stage, "gate-1");
     assert.equal(board.columns.find((c) => c.id === "gate-1")?.counts.failed, 1);
   });
 
@@ -389,5 +387,55 @@ describe("the board", () => {
     assert.equal(board.assets.find((a) => a.asset === "kettle")?.stage, "pick");
     assert.equal(board.assets.find((a) => a.asset === "crate")?.stage, "everything");
     assert.equal(board.assets.find((a) => a.asset === "lamp")?.stage, "everything", "its gate has no column");
+  });
+
+  describe("the strip of an asset", () => {
+    const rowOf = (add: (world: World) => void, asset = "rug") => {
+      const own = makeWorld();
+      add(own);
+      cli(own, "run");
+      const found = boardOf(stepsReport(own.store), DEFAULT_PIPELINE).assets.find((a) => a.asset === asset);
+      assert.ok(found);
+      return { strip: chipsOf(found), next: found.next, first: found.strip[0] };
+    };
+    const queue = (own: World, name: string, stages: ReturnType<typeof stage>[], more = {}) =>
+      assert.equal(addBatch(own, batch(own, name, ["rug"], stages, more)).code, 0);
+
+    test("holds a step the pipeline does not name, with no next step", () => {
+      const row = rowOf((own) => queue(own, "weave-1", [stage("weave")]));
+      assert.deepEqual([row.strip, row.next], [["weave done"], undefined]);
+    });
+
+    test("adds the steps of a later batch after the ones before it, and names the next one in the recipe", () => {
+      const row = rowOf((own) => {
+        queue(own, "one", [stage("concept"), stage("weave", { needs: ["concept"] })]);
+        queue(own, "two", [stage("shape")], { round: "r2" });
+      });
+      assert.deepEqual(row.strip, ["concept done", "weave done", "shape done"]);
+      assert.equal(row.next, "winner");
+    });
+
+    test("names no next step after the last one of the recipe", () => {
+      assert.equal(rowOf((own) => queue(own, "game-1", [stage("game")])).next, undefined);
+    });
+
+    test("is empty for an asset whose only batch is refused", () => {
+      const refused = {
+        store: "",
+        runner: false,
+        live: true,
+        assets: [
+          { id: "rug", kind: "prop", runs: [{ batch: "b", state: "refused", round: "r1", batch_cost: 0, steps: [] }] },
+        ],
+        rentals: { ...stepsReport(world.store).rentals },
+      } satisfies StepsReport;
+      const [row] = boardOf(refused, DEFAULT_PIPELINE).assets;
+      assert.deepEqual([row?.state, row?.strip, row?.next], ["failed", [], undefined]);
+    });
+
+    test("says why a step is blocked", () => {
+      const kettle = boardOf(stepsReport(world.store), DEFAULT_PIPELINE).assets.find((a) => a.asset === "kettle");
+      assert.match(kettle?.strip[1]?.reason ?? "", /preview/);
+    });
   });
 });

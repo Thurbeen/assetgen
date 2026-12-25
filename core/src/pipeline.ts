@@ -4,7 +4,8 @@ import { parse } from "./contract.ts";
 import type { ProjectConfig } from "./project/schema.ts";
 import { writeJsonAtomic } from "./runner/files.ts";
 import { Pipeline, type PipelineStage, PipelineVersions } from "./schema/pipeline.ts";
-import type { StepsReport } from "./steps.ts";
+import type { AssetSteps, StepsReport } from "./steps.ts";
+import { latestRun, needsOf, STATE_ORDER, stepChip, stepReason } from "./workflow-graph.ts";
 import { type AssetPosition, DEFAULT_WORKFLOW, positionsOf, type WorkflowSpec } from "./workflow.ts";
 
 export { Pipeline, PipelineStage, PipelineVersions, STEP_KINDS, STORAGE_ROOTS } from "./schema/pipeline.ts";
@@ -264,6 +265,8 @@ export type BoardColumn = Pick<PipelineStage, "id" | "label" | "kind" | "place">
   counts: Record<ColumnState, number>;
 };
 
+export type StripStep = { step: string; state: ColumnState; reason?: string };
+
 export type BoardRow = {
   asset: string;
   kind: string;
@@ -273,8 +276,10 @@ export type BoardRow = {
   stage: string | null;
   state: ColumnState;
   detail: string;
-  /** One entry per column: done before it, its state where it sits, nothing after. */
-  strip: (ColumnState | null)[];
+  /** The steps of the asset's own runs, each after the steps it needs. */
+  strip: StripStep[];
+  /** The step the pipeline names after the asset's last one. */
+  next?: string;
 };
 
 export type Board = { columns: BoardColumn[]; assets: BoardRow[]; counts: Record<ColumnState, number> };
@@ -291,6 +296,42 @@ const STATE_OF: Record<AssetPosition["status"], ColumnState> = {
   queued: "queued",
   done: "done",
 };
+
+function stepNamesInNeedsOrder({ runs }: AssetSteps): string[] {
+  const needs = new Map<string, Set<string>>();
+  for (const run of runs)
+    for (const step of run.steps.filter(({ kind }) => kind === "stage"))
+      needs.set(step.stage, new Set([...(needs.get(step.stage) ?? []), ...needsOf(run, step)]));
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  const place = (name: string) => {
+    const mine = needs.get(name);
+    if (!mine || seen.has(name)) return;
+    seen.add(name);
+    mine.forEach(place);
+    ordered.push(name);
+  };
+  [...needs.keys()].forEach(place);
+  return ordered;
+}
+
+function stripStep(asset: AssetSteps, name: string): StripStep[] {
+  const run = latestRun(asset, name);
+  if (!run) return [];
+  const steps = run.steps
+    .filter(({ stage }) => stage === name)
+    .map((step) => ({ state: stepChip(run, step), reason: stepReason(run, step) }));
+  const first = STATE_ORDER.flatMap((state) => steps.find((step) => step.state === state) ?? [])[0];
+  if (!first) return [];
+  return [{ step: name, state: first.state, ...(first.state === "blocked" ? { reason: first.reason } : {}) }];
+}
+
+function nextInRecipe(names: string[], { stages }: Pipeline): string | undefined {
+  const recipe = stages.filter(({ kind }) => kind !== "gate").flatMap(({ steps }) => steps);
+  const at = recipe.findIndex((step) => step === names.at(-1));
+  const next = at < 0 ? undefined : recipe[at + 1];
+  return next && !names.includes(next) ? next : undefined;
+}
 
 /** One count per asset, per column: the same numbers on every surface. */
 export function boardOf(report: StepsReport, pipeline: Pipeline): Board {
@@ -316,14 +357,15 @@ export function boardOf(report: StepsReport, pipeline: Pipeline): Board {
     counts: zero(),
   }));
   const counts = zero();
+  const stepsOf = new Map(report.assets.map((asset) => [asset.id, asset]));
   const assets = positions.map((position): BoardRow => {
     const state = STATE_OF[position.status];
     const at = state === "done" ? -1 : columnOf(position);
     counts[state] += 1;
     if (at >= 0) (columns[at] as BoardColumn).counts[state] += 1;
-    const strip = shown.map((_, index) =>
-      state === "done" ? "done" : at < 0 ? null : index < at ? "done" : index === at ? state : null,
-    );
+    const own = stepsOf.get(position.asset);
+    const names = own ? stepNamesInNeedsOrder(own) : [];
+    const next = nextInRecipe(names, pipeline);
     return {
       asset: position.asset,
       kind: position.kind,
@@ -332,7 +374,8 @@ export function boardOf(report: StepsReport, pipeline: Pipeline): Board {
       stage: at >= 0 ? (shown[at] as PipelineStage).id : null,
       state,
       detail: position.detail,
-      strip,
+      strip: own ? names.flatMap((name) => stripStep(own, name)) : [],
+      ...(next ? { next } : {}),
     };
   });
   return { columns, assets, counts };

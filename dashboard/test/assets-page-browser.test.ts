@@ -215,7 +215,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     assert.equal(await browser.evaluate<number>("scrollY"), 0);
   });
 
-  test("the inspector shows the asset on a lit stage, outputs by stage, and For agents closed", async () => {
+  test("the inspector shows the asset on a lit stage, outputs by step, and For agents closed", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(`${page}?asset=${ASSETS[2]}`, PANEL);
     const shown = await browser.evaluate<{
@@ -234,8 +234,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       };
     })()`);
     assert.ok(shown.turntable, "room for the turntable in the hero");
-    const board = (await (await fetch(`${dashboard.base}/p/demo/api/board`)).json()) as { columns: unknown[] };
-    assert.equal(shown.stages, board.columns.length);
+    assert.equal(shown.stages, 3, "concept, shape and the next step in the recipe");
     assert.ok(shown.agents, "For agents closed at rest");
     assert.ok(shown.onScreen, "the hero is on the first screen");
   });
@@ -293,7 +292,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       status: true,
       qa: true,
     });
-    await browser.open(`${page}?asset=${ASSETS[4]}&stage=batch-a`, PANEL);
+    await browser.open(`${page}?asset=${ASSETS[4]}&stage=concept`, PANEL);
     await browser.until(
       "document.querySelector('.asset-panel .asset-step[data-step=\"concept\"] .stage-file')",
       "the concept files",

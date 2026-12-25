@@ -20,7 +20,13 @@ type PipelineState = {
 type Board = {
   version: number;
   columns: { id: string; counts: Record<string, number> }[];
-  assets: { asset: string; stage: string | null; state: string; strip: (string | null)[]; url: string }[];
+  assets: {
+    asset: string;
+    stage: string | null;
+    state: string;
+    strip: { step: string; state: string }[];
+    url: string;
+  }[];
   counts: Record<string, number>;
 };
 
@@ -115,7 +121,6 @@ describe("the pipeline and the board", () => {
       board.columns.map((c) => c.id),
       ["draw", "pick"],
     );
-    assert.deepEqual(board.assets.find((a) => a.asset === "lamp")?.strip, ["done", "waiting-for-you"]);
   });
 
   test("a pipeline with an error, a cross-site request and a store the runner does not own are refused", async () => {

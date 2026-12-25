@@ -88,7 +88,7 @@ import { saveOpenField } from "./idea-panel.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
-import { shownStages, stageDoes } from "./labels.ts";
+import { NEXT_IN_RECIPE, shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
 import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
@@ -327,7 +327,8 @@ type AssetBoard = {
     round: string;
     stage: string | null;
     state: ChipState;
-    strip: (ChipState | null)[];
+    strip: { step: string; state: ChipState; reason?: string }[];
+    next?: string;
     types: ResultType[];
     picture?: string;
     model?: { model: string; still?: string; made_from?: string };
@@ -2116,11 +2117,17 @@ function assetTiles(): Tile[] {
 }
 
 function stageStrip(asset: string): string {
-  const columns = state.board?.columns ?? [];
-  const cells = boardRow(asset)?.strip ?? columns.map(() => null);
-  return `<span class="stage-strip" role="img" aria-label="${esc(
-    columns.map((column, n) => `${column.label}: ${cells[n] ? CHIP_LABEL[cells[n]] : "not reached"}`).join(", "),
-  )}">${columns.map((column, n) => `<span class="cell s-${cells[n] ?? "none"}" title="${esc(column.label)}"></span>`).join("")}</span>`;
+  const { strip = [], next } = boardRow(asset) ?? {};
+  const cells = [
+    ...strip.map(({ step, state }) => ({ step, says: `${step} ${CHIP_LABEL[state]}`, look: `s-${state}`, state })),
+    ...(next ? [{ step: next, says: `${next} ${NEXT_IN_RECIPE}`, look: "is-next", state: undefined }] : []),
+  ];
+  return `<span class="stage-strip" role="img" aria-label="${esc(cells.map(({ says }) => says).join(", ") || "no step yet")}">${cells
+    .map(
+      ({ step, says, look, state }) =>
+        `<span class="cell ${look}" data-step="${esc(step)}"${state ? ` data-state="${state}"` : ""} title="${esc(says)}"></span>`,
+    )
+    .join("")}</span>`;
 }
 
 const assetsIn = (token: ChipState) =>
@@ -2223,37 +2230,41 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
   return steps.findLast((step) => step.outputs.length) ?? steps.at(-1);
 }
 
+function chosenStep(asset: string): string | undefined {
+  const { strip = [], next } = boardRow(asset) ?? {};
+  const asked = filters().get("stage");
+  const known = [...strip.map(({ step }) => step), ...(next ? [next] : [])];
+  if (asked && known.includes(asked)) return asked;
+  return (strip.find(({ state }) => state !== "done") ?? strip.at(-1))?.step;
+}
+
 function assetStages(asset: string): string {
-  const columns = state.board?.columns ?? [];
-  if (!columns.length) return "";
-  const row = boardRow(asset);
-  const chosen = filters().get("stage") ?? row?.stage ?? columns[0]?.id ?? "";
-  const link = (column: AssetBoard["columns"][number], n: number) => {
+  const { strip = [], next } = boardRow(asset) ?? {};
+  const chosen = chosenStep(asset);
+  if (chosen === undefined) return "";
+  const tab = (step: string, look: string, says: string) => {
     const params = filters();
-    params.set("stage", column.id);
-    const cell = row?.strip[n];
-    return `<a class="stage-pick s-${cell ?? "none"}" data-nav data-stage="${esc(column.id)}" href="${esc(`${location.pathname}?${params}`)}"${column.id === chosen ? ` aria-current="step"` : ""}><span class="mono">${n + 1}</span> ${esc(column.label)}<small>${cell ? CHIP_LABEL[cell] : "not reached"}</small></a>`;
+    params.set("stage", step);
+    return `<a class="stage-pick${look}" data-nav data-stage="${esc(step)}" href="${esc(`${location.pathname}?${params}`)}"${step === chosen ? ` aria-current="step"` : ""}><span class="mono">${esc(step)}</span> ${says}</a>`;
   };
-  const column = columns.find((c) => c.id === chosen);
-  const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
-  const body =
-    column?.kind === "gate"
-      ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(assetHref(asset))}">${icon("review")} Open in Review</a></div>`
-      : steps.map((name) => stepBlock(asset, name)).join("");
-  return `<nav class="asset-stages" aria-label="Stages">${columns.map(link).join("")}</nav>
-  <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(column?.label ?? chosen)}">
-    <h2>Stage ${columns.findIndex((c) => c.id === chosen) + 1} · ${esc(column?.label ?? chosen)}</h2>
-    ${body}
+  const tabs = [
+    ...strip.map(({ step, state, reason }) => tab(step, "", stateChip(state, reason ? { reason } : {}))),
+    ...(next ? [tab(next, " is-next", `<small>${NEXT_IN_RECIPE}</small>`)] : []),
+  ];
+  const now = strip.find(({ step }) => step === chosen);
+  return `<nav class="asset-stages" aria-label="Steps">${tabs.join("")}</nav>
+  <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(chosen)}">
+    ${now?.reason ? `<p class="muted">${stateChip(now.state)} ${esc(now.reason)}</p>` : ""}
+    ${stepBlock(asset, chosen)}
+    ${now?.state === "waiting-for-you" ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(assetHref(asset))}">${icon("review")} Open in Review</a></div>` : ""}
   </section>`;
 }
 
 function assetAgents(asset: string): string {
-  const chosen = filters().get("stage") ?? boardRow(asset)?.stage ?? state.board?.columns[0]?.id ?? "";
-  const steps = state.stages?.pipeline.stages.find((stage) => stage.id === chosen)?.steps ?? [chosen];
   return doorsPanel(
     doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], {
       project: pipelineContext().project,
-      fill: { ASSET: asset, STAGE: steps[0] ?? chosen },
+      fill: { ASSET: asset, STAGE: chosenStep(asset) },
     }),
     "The same asset for an agent",
   );

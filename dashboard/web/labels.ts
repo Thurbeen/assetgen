@@ -23,6 +23,8 @@ export function stageDoes(stage: StripStage, places: Record<string, string>): st
 
 export const shownStages = <T extends StripStage>(stages: T[]) => stages.filter((stage) => stage.board !== false);
 
+export const NEXT_IN_RECIPE = "next in the recipe";
+
 export const PITCH = {
   title: "Make game-ready 3D models from a line of text or a concept image",
   body: "You list the assets your game needs. Each asset goes through the stages of your pipeline: you decide at its gates, and agents and GPUs do the rest.",
