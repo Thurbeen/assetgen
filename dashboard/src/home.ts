@@ -184,7 +184,7 @@ export function home(input: HomeInput) {
     const { refusal } = (group[0] as (typeof refused)[number]).run;
     const assets = plural(new Set(group.map(({ asset }) => asset)).size, "asset");
     return {
-      text: `Batch for ${assets}: refused, and the next run tries again${refusal ? ` (${refusal})` : ""}`,
+      text: `Batch for ${assets}: refused, and every run refuses it until it is fixed${refusal ? ` (${refusal})` : ""}`,
       who: "the runner",
       action: runsLink,
     };

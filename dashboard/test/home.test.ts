@@ -266,7 +266,7 @@ describe("home", () => {
       blocked.map(({ text, who }) => [text, who]),
       [
         ["Concept images for 1 asset: failed, and the next run tries again (out of memory)", "the runner"],
-        ["Batch for 1 asset: refused, and the next run tries again (no worker)", "the runner"],
+        ["Batch for 1 asset: refused, and every run refuses it until it is fixed (no worker)", "the runner"],
       ],
     );
   });

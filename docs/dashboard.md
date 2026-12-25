@@ -76,11 +76,11 @@ The ground is graphite in four tones (`--g0` to `--g3`). Surfaces differ by tone
 
 Every page and the `thurcast` command use the same words, so that what a person reads on the page is what they say in an agent's chat.
 
-- **A job or an asset** has one of six states, written this way: failed, waiting for you, running, queued, blocked, done. `web/states.ts` holds the names, the order and the chip (`stateChip`); a page draws no chip of its own. A blocked chip carries its reason beside it.
+- **A job or an asset** has one of six states, written this way: failed, waiting for you, running, queued, blocked, done. `web/states.ts` holds the names, the order and the chip (`stateChip`), and the chip of a blocked job carries its reason.
 - **A batch** has the standing `thurcast status` prints: on hold, ready to start, waiting for you, waiting for an agent, waiting for a machine, running, refused, stopped, failed, done.
 - **Waiting for you** is the one head for what needs the person, and its count is the Review queue's on every page.
 - **A name** on a card is the text the command accepts: the asset id, the batch name, the idea's short name. It is in the mono face and can be selected.
-- **A failure says what happens next**, and the command for the chat: a failed job is tried again by the next run (`thurcast batch run BATCH`); a check that did not pass is not repeated by a new run and needs a rerun with other settings (`thurcast batch rerun ASSET STAGE --set KEY=VALUE`). No page says only "failed".
+- **A failed step says what happens next**, and the command for the chat: a failed job is tried again by the next run (`thurcast batch run BATCH`), unless its batch is stopped, on hold or refused; a check that did not pass is not repeated by a new run and needs a rerun with other settings (`thurcast batch rerun ASSET STAGE --set KEY=VALUE`).
 - **An agent's work** is marked "by" and the agent's name.
 - A control that an agent's chat replaced is removed, not kept beside its command.
 
