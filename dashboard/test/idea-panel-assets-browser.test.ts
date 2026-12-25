@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { linkAssets } from "../../core/src/references/links.ts";
 import { readProposals } from "../../core/src/references/proposals-file.ts";
 import { scratchFolder, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
@@ -133,6 +134,20 @@ describe("the panel of an idea shows its assets", {
     assert.deepEqual(linkedTo("lantern").toSorted(), [glass.id, rope.id].toSorted());
   });
 
+  test("Undo keeps what an agent changed since", async () => {
+    await openPanel(glass);
+    await browser.clickAt(act("idea-unlink", "lantern"));
+    await browser.until(`document.querySelector('${UNDO}')`, "the notice with Undo");
+    try {
+      await linkAssets(at.world.store, [{ asset: "lantern", entries: [plank.id] }], "evening chat");
+      await browser.clickAt(UNDO);
+      await browser.until(`${NAMES}.includes("lantern")`, "the tile to come back");
+      assert.deepEqual(linkedTo("lantern").toSorted(), [glass.id, plank.id].toSorted());
+    } finally {
+      link("lantern", glass, rope);
+    }
+  });
+
   test("a refused unlink puts the asset back and says why", async () => {
     await openPanel(glass);
     await browser.evaluate(
@@ -144,6 +159,7 @@ describe("the panel of an idea shows its assets", {
       "the reason",
     );
     assert.ok((await browser.evaluate<string[]>(NAMES)).includes("rope-coil"));
+    assert.equal(await browser.evaluate("document.activeElement.closest('.idea-comes') !== null"), true);
     assert.deepEqual(linkedTo("rope-coil"), [glass.id]);
   });
 

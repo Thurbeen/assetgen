@@ -1,13 +1,14 @@
 import { TYPE_LABEL } from "./asset-types.ts";
 import { copyText } from "./clipboard.ts";
 import { assetsOf, isWanted, PERSON, type Tile } from "./idea-assets.ts";
-import { blockedBy, type Idea, ideaOf, ideas, redraw, write } from "./idea-library.ts";
+import { blockedBy, type Idea, ideaOf, ideas, loadIdeas, redraw, write } from "./idea-library.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 
 export type Notify = (message: string, tone?: string, action?: { label: string; run: () => void }) => void;
 
 const ASSETS_SHOWN = 4;
+const SECTION = "idea-assets-section";
 
 let base = "";
 let notify: Notify = () => {};
@@ -42,42 +43,50 @@ const linksTo = (asset: string) =>
     .filter(({ used_by: used }) => used?.links?.some((link) => link.asset === asset))
     .map(({ id }) => id);
 
-function setUses(id: string, uses: Idea["used_by"]) {
+function takeAway(id: string, asset: string) {
   const idea = ideaOf(id);
-  if (idea) idea.used_by = uses;
-  redraw();
+  if (!idea?.used_by) return;
+  const { directions, assets, links = [] } = idea.used_by;
+  idea.used_by = {
+    directions,
+    assets: assets.filter((name) => name !== asset),
+    links: links.filter((link) => link.asset !== asset),
+  };
 }
 
-async function linkAgain(asset: string, had: string[]) {
-  const entries = [...new Set([...had, ...linksTo(asset)])];
+function putBack(id: string, asset: string, by: string) {
+  takeAway(id, asset);
+  const idea = ideaOf(id);
+  if (!idea) return;
+  const { directions = [], assets = [], links = [] } = idea.used_by ?? {};
+  idea.used_by = { directions, assets: [...assets, asset], links: [...links, { asset, by }] };
+}
+
+async function linkAgain(id: string, asset: string) {
+  await loadIdeas().catch(() => false);
+  const entries = [...new Set([...linksTo(asset), id])];
   const { body, why } = await write("/api/asset/link", { links: [{ asset, entries }] });
-  if (!body) return notify(why, "error");
-  for (const idea of ideas().filter(({ id }) => entries.includes(id))) {
-    const { directions = [], assets = [], links = [] } = idea.used_by ?? {};
-    if (!assets.includes(asset))
-      idea.used_by = { directions, assets: [...assets, asset], links: [...links, { asset, by: PERSON }] };
-  }
+  if (body) for (const entry of entries) putBack(entry, asset, PERSON);
+  else notify(why, "error");
   redraw();
 }
 
-async function unlink({ id, title, used_by: before }: Idea, asset: string) {
-  if (!before) return;
+async function unlink({ id, title, used_by: used }: Idea, asset: string) {
+  const link = used?.links?.find((one) => one.asset === asset);
+  if (!link) return;
   if (blockedBy()) return notify(blockedBy(), "error");
-  setUses(id, {
-    ...before,
-    assets: before.assets.filter((name) => name !== asset),
-    links: before.links?.filter((link) => link.asset !== asset),
-  });
-  document.querySelector<HTMLElement>(".idea-comes")?.focus({ preventScroll: true });
-  const { body, why } = await write<{ entries: string[] }>("/api/asset/unlink", { asset, entries: [id] });
-  if (!body) {
-    setUses(id, before);
-    return notify(why, "error");
-  }
-  notify(`${asset} is no longer linked to ${title}.`, "", {
-    label: "Undo",
-    run: () => void linkAgain(asset, [...body.entries, id]),
-  });
+  takeAway(id, asset);
+  redraw();
+  document.getElementById(SECTION)?.focus({ preventScroll: true });
+  const { body, why } = await write("/api/asset/unlink", { asset, entries: [id] });
+  if (body)
+    return notify(`${asset} is no longer linked to ${title}.`, "", {
+      label: "Undo",
+      run: () => void linkAgain(id, asset),
+    });
+  putBack(id, asset, link.by);
+  redraw();
+  notify(why, "error");
 }
 
 export function handlePanelAssetsAction(action: string | undefined, idea: Idea, asset: string): boolean {
@@ -119,5 +128,5 @@ export function assetsFromIdea(idea: Idea): string {
   const list = tiles.length
     ? `<ul>${(open ? tiles : tiles.slice(0, ASSETS_SHOWN)).map((tile) => assetRow(tile, linked.has(tile.name))).join("")}</ul>${more}`
     : `<p class="muted">no asset yet</p>`;
-  return `<section class="idea-comes" aria-labelledby="idea-comes" tabindex="-1"><h3 id="idea-comes">Assets from this idea</h3>${list}</section>`;
+  return `<section id="${SECTION}" class="idea-comes" aria-labelledby="idea-comes" tabindex="-1"><h3 id="idea-comes">Assets from this idea</h3>${list}</section>`;
 }
