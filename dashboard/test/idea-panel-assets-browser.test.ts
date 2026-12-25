@@ -25,6 +25,7 @@ const NAMES = `[...document.querySelectorAll('${LIST} .asset-name')].map((name) 
 const row = (name: string) => `${LIST} li[data-asset="${name}"]`;
 const text = (selector: string) => `document.querySelector('${selector}').textContent`;
 const act = (action: string, value: string) => `.idea-panel [data-action="${action}"][data-value="${value}"]`;
+const STATES_ARRIVED = ".idea-board .asset-tile .state-chip";
 const UNDO = "#toasts .toast:last-child button";
 
 describe("the panel of an idea shows its assets", {
@@ -42,7 +43,10 @@ describe("the panel of an idea shows its assets", {
   const addIdea = (title: string) =>
     answer<{ id: string; short: string }>(at, "idea", "add", "--title", title, "--note", title);
   const openPanel = (idea: { short: string }) =>
-    browser.open(`${board}?idea=${idea.short}`, `document.querySelector('.idea-panel [data-action="idea-copy"]')`);
+    browser.open(
+      `${board}?idea=${idea.short}`,
+      `document.querySelector('.idea-panel [data-action="idea-copy"]') && document.querySelector('${STATES_ARRIVED}')`,
+    );
   const linkedTo = (asset: string) =>
     readProposals(at.world.store).find((link) => link.state === "created" && link.asset === asset)?.entries ?? [];
   const link = (asset: string, ...ideas: { id: string }[]) =>
