@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { parse } from "./contract.ts";
 import type { ProjectConfig } from "./project/schema.ts";
 import { writeJsonAtomic } from "./runner/files.ts";
-import { carryOverSavedPipeline } from "./runner/queue.ts";
+import { carryOverBeforeASave } from "./runner/queue.ts";
 import { Pipeline, type PipelineStage, PipelineVersions } from "./schema/pipeline.ts";
 import type { AssetSteps, StepsReport } from "./steps.ts";
 import { latestRun, needsOf, STATE_ORDER, stepChip, stepReason } from "./workflow-graph.ts";
@@ -253,7 +253,7 @@ export function savePipeline(
   const document = readPipelineVersions(store);
   const current = document.versions.at(-1)?.n ?? 0;
   if (base !== undefined && base !== current) throw new PipelineChangedElsewhere(current, base);
-  carryOverSavedPipeline(store);
+  carryOverBeforeASave(store);
   const n = current + 1;
   document.versions.push({ n, at: at.toISOString(), pipeline });
   writeJsonAtomic(pipelineFile(store), document);

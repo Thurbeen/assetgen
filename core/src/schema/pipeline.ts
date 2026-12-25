@@ -49,7 +49,7 @@ export const PipelineStage = Type.Object(
     worker: Type.Optional(Type.String({ description: "the worker that runs its steps" })),
     model: Type.Optional(Type.String({ description: "the worker's model or script" })),
     decides: Type.Optional(
-      Type.Enum(DECIDERS, { description: "a gate's decider: owner or editor is a human gate, agent is not" }),
+      Type.Enum(DECIDERS, { description: "the decider the page editor shows for a gate; every gate is the person's" }),
     ),
     reviews: Type.Optional(Type.String({ minLength: 1, description: "what a gate's decider reviews" })),
     input: Type.Optional(Type.String({ description: "what it takes in, as an earlier stage's output names it" })),
@@ -91,7 +91,7 @@ export const PipelineVersions = Type.Object(
         },
         closed,
       ),
-      { description: "every saved pipeline, oldest first; the last one is in use" },
+      { description: "every saved pipeline, oldest first; only the pages read the last one" },
     ),
   },
   { ...closed, title: "Pipeline versions", description: "_pipeline/pipeline.json: a project's saved pipelines" },

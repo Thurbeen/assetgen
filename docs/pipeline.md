@@ -10,10 +10,10 @@ A batch stage says itself where it runs, in `placement`, `gpu`, `account`, `stor
 
 A pipeline saved by an earlier release, `_pipeline/pipeline.json`, used to fill the settings a batch left out. So that no queued batch moves, they are carried over once:
 
-- **When:** the first time a command, the runner or the dashboard reads or adds to the queue of a store with a saved pipeline. A runner does it as it starts; while one works on the store, nothing else does.
+- **When:** the first time a command, the runner or the dashboard reads or adds to the queue of a store with a saved pipeline. A runner does it as it starts. While one works on the store, or when the store cannot be written, a read only shows the settings and writes nothing.
 - **What:** each batch in the queue that is not done gets the settings its saved stage would have filled, in its own file `_pipeline/queue/<name>.json`, only where the batch leaves them out. None of them is part of the job key, so no finished job runs again.
 - **Once:** `_pipeline/pipeline-carried-over.json` records it. A pipeline saved later, in Settings, changes no batch.
-- **Not carried over:** a batch that is done. A later redo or rerun of its stages runs where the batch file says, else locally.
+- **Not carried over:** a batch that is done, and a batch made later, also one that a new approval at gate 1 or gate 2 makes again from its template. They run where the file or the template says, else locally: write `placement` in a template whose stages rent.
 
 The way back: `pipeline.json` is left as it is, and the release before this one reads it again.
 

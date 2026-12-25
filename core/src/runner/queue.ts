@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { parseBatch, parseQueueEntry, parseStoreMarker, type Stop } from "../documents.ts";
 import { readJson } from "../store.ts";
 import { IN_PROCESS_STAGES } from "../stages/index.ts";
-import { carryOver, isCarriedOver, waitsForCarryOver } from "./carry-over.ts";
+import { isCarriedOver, markCarriedOver, waitsForCarryOver, withSavedSettings } from "./carry-over.ts";
 import { own, writeJsonAtomic } from "./files.ts";
 import { isHeld, runnerLockName } from "./lock.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
@@ -117,7 +117,7 @@ export function queueableBatch(store: string, document: unknown, source = "the b
 
 export function addToQueue(store: string, document: unknown, source?: string, stop?: Stop): QueueEntry {
   const batch = queueableBatch(store, document, source);
-  carryOverUnlessARunnerWorks(store);
+  carryOverWhenPossible(store);
   mkdirSync(queueDir(store), { recursive: true });
   const entry: QueueEntry = {
     version: 2,
@@ -130,25 +130,48 @@ export function addToQueue(store: string, document: unknown, source?: string, st
 }
 
 export function carryOverSavedPipeline(store: string): void {
-  if (existsSync(join(store, MARKER)) && !isCarriedOver(store))
-    carryOver(store, entriesInFiles(store), (entry) => writeEntry(store, entry));
+  if (!existsSync(join(store, MARKER)) || isCarriedOver(store)) return;
+  const filled = withSavedSettings(store);
+  for (const file of queueFiles(store)) {
+    const entry = entryIn(file);
+    const carried = filled(entry);
+    if (carried !== entry) writeEntry(store, carried);
+  }
+  markCarriedOver(store);
 }
 
-function carryOverUnlessARunnerWorks(store: string): void {
-  if (waitsForCarryOver(store) && !isHeld(runnerLockName(store))) carryOverSavedPipeline(store);
+const CANNOT_BE_WRITTEN = new Set(["EACCES", "EPERM", "EROFS"]);
+
+function carryOverWhenPossible(store: string): void {
+  if (!waitsForCarryOver(store) || isHeld(runnerLockName(store))) return;
+  try {
+    carryOverSavedPipeline(store);
+  } catch (error) {
+    if (!CANNOT_BE_WRITTEN.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  }
 }
+
+export function carryOverBeforeASave(store: string): void {
+  if (waitsForCarryOver(store) && isHeld(runnerLockName(store)))
+    throw new Refusal("a run works on the store: save the pipeline once it ends");
+  carryOverSavedPipeline(store);
+}
+
+const queueFiles = (store: string): string[] =>
+  existsSync(queueDir(store))
+    ? readdirSync(queueDir(store))
+        .filter((file) => file.endsWith(".json"))
+        .map((file) => join(queueDir(store), file))
+    : [];
+
+const entryIn = (file: string): QueueEntry => parseQueueEntry(readJson(file), file);
 
 export function readQueue(store: string): QueueEntry[] {
-  carryOverUnlessARunnerWorks(store);
-  return entriesInFiles(store);
-}
-
-function entriesInFiles(store: string): QueueEntry[] {
-  if (!existsSync(queueDir(store))) return [];
-  return readdirSync(queueDir(store))
-    .filter((file) => file.endsWith(".json"))
-    .map((file) => parseQueueEntry(readJson(join(queueDir(store), file)), join(queueDir(store), file)))
-    .sort((a, b) => a.added_at.localeCompare(b.added_at) || a.batch.name.localeCompare(b.batch.name));
+  carryOverWhenPossible(store);
+  const entries = queueFiles(store).map(entryIn);
+  return (waitsForCarryOver(store) ? entries.map(withSavedSettings(store)) : entries).sort(
+    (a, b) => a.added_at.localeCompare(b.added_at) || a.batch.name.localeCompare(b.batch.name),
+  );
 }
 
 export function nextBatchName(store: string, prefix: string): string {

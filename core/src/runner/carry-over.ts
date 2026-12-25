@@ -32,7 +32,7 @@ function runSettingsOf(stage: PipelineStage): RunSettings {
   };
 }
 
-export function carryOver(store: string, entries: QueueEntry[], write: (entry: QueueEntry) => void): void {
+export function withSavedSettings(store: string): (entry: QueueEntry) => QueueEntry {
   const saved = readPipelineVersions(store).versions.at(-1);
   const settingsOf = (step: string): RunSettings => {
     const covering = saved?.pipeline.stages.find(({ kind, steps }) => kind !== "gate" && steps.includes(step));
@@ -40,18 +40,21 @@ export function carryOver(store: string, entries: QueueEntry[], write: (entry: Q
   };
   const leavesOut = (stage: BatchStage) =>
     Object.keys(settingsOf(stage.stage)).some((setting) => stage[setting as keyof RunSettings] === undefined);
-  for (const entry of entries)
-    if (entry.state !== "done" && entry.batch.stages.some(leavesOut))
-      write({
-        ...entry,
-        batch: {
-          ...entry.batch,
-          stages: entry.batch.stages.map((stage) => ({ ...settingsOf(stage.stage), ...stage })),
-        },
-      });
+  return (entry) =>
+    entry.state === "done" || !entry.batch.stages.some(leavesOut)
+      ? entry
+      : {
+          ...entry,
+          batch: {
+            ...entry.batch,
+            stages: entry.batch.stages.map((stage) => ({ ...settingsOf(stage.stage), ...stage })),
+          },
+        };
+}
+
+export const markCarriedOver = (store: string) =>
   writeJsonAtomic(carriedOverFile(store), {
     version: 1,
     at: new Date().toISOString(),
-    pipeline_version: saved?.n ?? 0,
+    pipeline_version: readPipelineVersions(store).versions.at(-1)?.n ?? 0,
   } satisfies PipelineCarriedOver);
-}

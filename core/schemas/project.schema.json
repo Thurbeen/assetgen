@@ -300,7 +300,7 @@
               },
               "decides": {
                 "enum": ["owner", "editor", "agent"],
-                "description": "a gate's decider: owner or editor is a human gate, agent is not"
+                "description": "the decider the page editor shows for a gate; every gate is the person's"
               },
               "reviews": {
                 "type": "string",

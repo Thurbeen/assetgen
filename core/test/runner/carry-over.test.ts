@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { forecastStart } from "../../src/estimate.ts";
@@ -152,12 +152,16 @@ test("a pipeline first saved by this release changes no queued batch", () => {
   assert.equal(stageInFile(world).placement, undefined);
 });
 
-test("while another runner works on the store nothing is carried over, and the next read after it does it", async () => {
+test("while another runner works on the store its files stay as they are, a read shows where the batch runs, and a save is refused", async () => {
   const world = storeOfTheReleaseBefore(RENTED);
   const lock = await tryLock(runnerLockName(world.store), "the runner of the release before");
   assert.ok("release" in lock);
-  readQueue(world.store);
+  assert.equal(readQueue(world.store)[0]?.batch.stages[0]?.placement, "rented");
+  assert.throws(() => savePipeline(world.store, { stages: [] }), /no stage/);
+  const mine = { stages: [{ id: "make", label: "Make", kind: "run" as const, steps: ["shape"] }] };
+  assert.throws(() => savePipeline(world.store, mine), /a run works on the store/);
   assert.equal(stageInFile(world).placement, undefined);
+  assert.equal(existsSync(inStore(world, "pipeline-carried-over.json")), false);
   await lock.release();
   readQueue(world.store);
   assert.equal(stageInFile(world).placement, "rented");
@@ -168,4 +172,16 @@ test("a store with no saved pipeline gets no mark", async () => {
   addToQueue(world.store, batch(world, "b1", ["lantern"], [unplaced("shape")]));
   assert.equal((await run(world)).ran, 1);
   assert.equal(existsSync(inStore(world, "pipeline-carried-over.json")), false);
+});
+
+test("a store that cannot be written is still read, with the settings of its saved pipeline", () => {
+  const world = storeOfTheReleaseBefore(RENTED);
+  const folders = [inStore(world, "queue"), inStore(world)];
+  for (const folder of folders) chmodSync(folder, 0o555);
+  try {
+    assert.equal(readQueue(world.store)[0]?.batch.stages[0]?.placement, "rented");
+  } finally {
+    for (const folder of folders) chmodSync(folder, 0o755);
+  }
+  assert.equal(stageInFile(world).placement, undefined);
 });

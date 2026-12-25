@@ -99,7 +99,7 @@
                     },
                     "decides": {
                       "enum": ["owner", "editor", "agent"],
-                      "description": "a gate's decider: owner or editor is a human gate, agent is not"
+                      "description": "the decider the page editor shows for a gate; every gate is the person's"
                     },
                     "reviews": {
                       "type": "string",
@@ -167,7 +167,7 @@
         },
         "additionalProperties": false
       },
-      "description": "every saved pipeline, oldest first; the last one is in use"
+      "description": "every saved pipeline, oldest first; only the pages read the last one"
     }
   },
   "additionalProperties": false,
