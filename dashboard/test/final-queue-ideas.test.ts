@@ -6,7 +6,7 @@ import { readProposals } from "../../core/src/references/proposals-file.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { flatPng } from "../../core/test/references/pictures.ts";
 import { tempDir } from "../../core/test/runner/support.ts";
-import { answer, emptyProject, fileOf, lines, type Side } from "./command-support.ts";
+import { answer, emptyProject, fileOf, lines, refusal, type Side } from "./command-support.ts";
 import { drawnByHand } from "./ideas-store.ts";
 
 const SESSION = ["--session", "evening chat"];
@@ -104,9 +104,39 @@ describe("a picture file given to final queue", () => {
     answer(at, "asset", "link", "rope-coil", rope);
     queue(at, { id: "rope-coil", styles: [glass] });
     assert.deepEqual(queue(at, { id: "rope-coil", styles: [glass] }).linked, []);
+    const agent = "session evening chat";
     assert.deepEqual(
-      readProposals(at.world.store).map(({ asset, entries }) => [asset, entries]),
-      [["rope-coil", [rope, idea]]],
+      readProposals(at.world.store).map(({ asset, entries, proposed_by: by }) => [asset, entries, by === agent]),
+      [
+        ["rope-coil", [rope], false],
+        ["rope-coil", [idea], true],
+      ],
     );
+    answer(at, "asset", "link", "rope-coil", idea);
+    assert.deepEqual(
+      readProposals(at.world.store).map(({ entries }) => entries),
+      [[idea]],
+      "asset link replaces every earlier link",
+    );
+  });
+
+  test("links an asset whose earlier idea was removed since", async () => {
+    const at = emptyProject();
+    drawnByHand(at, "rope-coil");
+    const rope = addIdea(at, "--title", "Rope", "--note", "Thick rope");
+    answer(at, "asset", "link", "rope-coil", rope);
+    answer(at, "idea", "remove", rope);
+    const glass = await pictureFile("glass.png", "#207040");
+    const idea = addIdea(at, glass, "--title", "Glass");
+    assert.deepEqual(queue(at, { id: "rope-coil", styles: [glass] }).linked, [{ asset: "rope-coil", entries: [idea] }]);
+  });
+
+  test("queues nothing when the links cannot be read", async () => {
+    const at = emptyProject();
+    const glass = await pictureFile("glass.png", "#207040");
+    addIdea(at, glass, "--title", "Glass");
+    writeFileSync(join(at.world.store, "_pipeline", "proposals.json"), "{");
+    refusal(at, ...queueing({ id: "lantern", styles: [glass] }));
+    assert.deepEqual(readQueue(at.world.store), []);
   });
 });

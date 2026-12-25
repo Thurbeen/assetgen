@@ -5,6 +5,7 @@ import { forecastBatch, type StartForecast } from "./estimate.ts";
 import { OWNER } from "./decided-by.ts";
 import { type DirectionShown, directionShown } from "./references/direction.ts";
 import { type Linked, linkToIdeasOfPictures } from "./references/links.ts";
+import { readProposals } from "./references/proposals-file.ts";
 import { heldForRelease } from "./runner/hold.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
 
@@ -28,6 +29,8 @@ const picturesGiven = (images: ListedImage[]) =>
     asset: row.id,
     sha256s: Object.values({ ...subject, ...styles }).map(({ sha256 }) => sha256),
   }));
+
+const refuseUnreadableLinks = (store: string) => void readProposals(store);
 
 export async function queueFinalImages(
   store: string,
@@ -57,6 +60,7 @@ export async function queueFinalImages(
   });
   const forecast = options.hold ? {} : forecastBatch(store, batch, agentTask);
   queueableBatch(store, batch);
+  if (listed) refuseUnreadableLinks(store);
   listed?.keepPictures();
   const entry = addToQueue(store, batch, "the final images", options.hold ? heldForRelease() : undefined);
   const linked = await linkToIdeasOfPictures(store, picturesGiven(listed?.images ?? []), agentTask ?? OWNER);

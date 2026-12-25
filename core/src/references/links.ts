@@ -53,38 +53,28 @@ function refuseWhatCannotBeLinked(store: string, links: AssetLink[], queued: Map
   if (reasons.length) throw new Refusal(`${reasons.join("; ")}: nothing was linked`, { code: "not-found" });
 }
 
-function linkWhileHeld(store: string, links: AssetLink[], by: string): { linked: Linked[] } {
-  const queued = queuedKinds(store);
-  refuseWhatCannotBeLinked(store, links, queued);
-  const linked = links.map(({ asset, entries }) => ({ asset, entries: [...new Set(entries)] }));
-  const proposals = readProposals(store);
-  const earlier = new Map(proposals.filter(isOnlyALink).map((row) => [row.asset, row.id]));
-  const rows = new Map(
-    linked.map(({ asset, entries }): [string, Proposal] => {
-      const id = earlier.get(asset) ?? randomBytes(PROPOSAL_ID_BYTES).toString("hex");
-      const kind = queued.get(asset) || manifestKind(store, asset) || UNKNOWN_KIND;
-      return [
-        id,
-        {
-          id,
-          state: "created",
-          name: asset,
-          kind,
-          prompt: "",
-          entries,
-          asset,
-          proposed_by: by,
-          proposed_at: new Date().toISOString(),
-        },
-      ];
-    }),
-  );
-  saveProposals(store, [...new Map([...proposals.map((row) => [row.id, row] as const), ...rows]).values()]);
-  return { linked };
-}
+const newLink = (store: string, queued: Map<string, string>, { asset, entries }: Linked, by: string): Proposal => ({
+  id: randomBytes(PROPOSAL_ID_BYTES).toString("hex"),
+  state: "created",
+  name: asset,
+  kind: queued.get(asset) || manifestKind(store, asset) || UNKNOWN_KIND,
+  prompt: "",
+  entries,
+  asset,
+  proposed_by: by,
+  proposed_at: new Date().toISOString(),
+});
 
 export const linkAssets = (store: string, links: AssetLink[], by: string): Promise<{ linked: Linked[] }> =>
-  changingStyle(store, () => linkWhileHeld(store, links, by));
+  changingStyle(store, () => {
+    const queued = queuedKinds(store);
+    refuseWhatCannotBeLinked(store, links, queued);
+    const linked = links.map(({ asset, entries }) => ({ asset, entries: [...new Set(entries)] }));
+    const relinked = new Set<string | undefined>(linked.map(({ asset }) => asset));
+    const kept = readProposals(store).filter((row) => !(isOnlyALink(row) && relinked.has(row.asset)));
+    saveProposals(store, [...kept, ...linked.map((link) => newLink(store, queued, link, by))]);
+    return { linked };
+  });
 
 export type GivenPictures = { asset: string; sha256s: string[] };
 
@@ -93,7 +83,7 @@ export async function linkToIdeasOfPictures(store: string, given: GivenPictures[
   return changingStyle(store, () => {
     const library = readLibrary(store);
     const proposals = readProposals(store);
-    const found = given
+    const linked = given
       .map(({ asset, sha256s }) => {
         const known = new Set(ideasOf(proposals, asset));
         const entries = library
@@ -102,14 +92,10 @@ export async function linkToIdeasOfPictures(store: string, given: GivenPictures[
         return { asset, entries };
       })
       .filter(({ asset, entries }) => entries.length && FITS_A_ROW.test(asset));
-    if (!found.length) return [];
-    const linkedOnly = proposals.filter(isOnlyALink);
-    linkWhileHeld(
-      store,
-      found.map(({ asset, entries }) => ({ asset, entries: [...ideasOf(linkedOnly, asset), ...entries] })),
-      by,
-    );
-    return found;
+    if (!linked.length) return [];
+    const queued = queuedKinds(store);
+    saveProposals(store, [...proposals, ...linked.map((link) => newLink(store, queued, link, by))]);
+    return linked;
   });
 }
 

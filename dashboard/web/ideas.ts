@@ -630,7 +630,7 @@ function newPage(head: (tools?: string) => string, waiting: string, doorsTo: (ca
     return `${head()}${start}${tabs("board")}${emptyState(
       "ideas",
       "Start with what you have",
-      "Drop mocks, concept images and GIFs anywhere on this page, or write an idea: everything starts as a draft, and nothing is drawn from a draft.",
+      "Drop mocks, concept images and GIFs anywhere on this page, or write an idea: everything starts as a draft, and no asset is created from a draft.",
       { label: "Add ideas", action: "ideas-add", off: blocked !== "" },
       blocked ? reason(blocked) : inForm(),
     )}${wantedWithNoIdea("")}`;

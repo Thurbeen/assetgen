@@ -144,7 +144,7 @@ thurcast asset unlink lantern 1f0c2a9b7d3e
 
 The file is a JSON list: `[{"asset": "lantern", "entries": ["1f0c2a9b7d3e"]}]`. When a row names an unknown asset or idea, nothing is written. Linking an asset again replaces its earlier link; the ideas of its row on the list stay, until `asset unlink` takes them away. `asset unlink` with no idea takes all of them away. The agent proposes the links, the person corrects them. A draft may be linked, because a link feeds no image.
 
-`final queue --list` makes such a link by itself when a picture file of a row is the picture of an idea (the same sha256), a draft too. It adds to the asset's links and replaces none.
+`final queue --list` makes such a link by itself when a picture file of a row is the picture of an idea (the same sha256), a draft too. It adds to the asset's links and replaces none. An idea named by its ID is not matched this way: link it with `asset link`. Nor is an asset whose name is over 80 characters linked.
 
 A link is a `created` row of `_pipeline/proposals.json` with an empty prompt, so the list leaves it out and it does not count towards the 500 waiting rows. A link to an asset created from the list has its own row, so the row that asked for the asset stays as it was. `asset unlink` also takes the ideas out of that row, and its other fields stay. "Assets from this idea" on an idea and "Came from" on an asset show both kinds. `used_by.links` and the `linked_by` of an origin's idea say who made a link; an idea the asset was drawn from has neither, and `asset unlink` does not take it out of the batch's record. Propose a list adds no row for a group whose ideas are exactly those of a linked asset.
 
