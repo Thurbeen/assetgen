@@ -3,16 +3,17 @@ import {
   type Asked,
   type AssetPlan,
   assertCanBeAsked,
+  type PlannedStep,
   planRegenerate,
   regenerateBatches,
   type StepSetting,
 } from "../../core/src/regenerate.ts";
-import { readRequests, recordRequest } from "../../core/src/regenerate-requests.ts";
+import { changingRequests, closeRequest, readRequests, recordRequest } from "../../core/src/regenerate-requests.ts";
 import { queueOnHold } from "../../core/src/runner/hold.ts";
 import { queueBatch } from "../../core/src/runner/local.ts";
 import { queueableBatch, readQueue, Refusal } from "../../core/src/runner/queue.ts";
 import type { Batch, QueueEntry } from "../../core/src/runner/schema.ts";
-import { queueAsRun } from "../../core/src/runner/stage-settings.ts";
+import { type Executor, executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts";
 import { batchTitles, regenerateTitle } from "../../core/src/runner/titles.ts";
 import { audit } from "./access.ts";
 import type { Input, Scope } from "./api.ts";
@@ -25,7 +26,8 @@ import { commandIn, storeOf } from "./scope.ts";
 
 export type Regenerate = Asked & { assets: string[]; comment: string };
 
-export type PlannedAsset = Omit<AssetPlan, "part"> & { batch: string | null };
+export type PlacedStep = PlannedStep & { place?: Executor["place"] };
+export type PlannedAsset = Omit<AssetPlan, "part" | "steps"> & { batch: string | null; steps: PlacedStep[] };
 
 export type QueuedBatch = {
   batch: string;
@@ -56,19 +58,26 @@ export function planOf(scope: Scope, { assets, comment, ...asked }: Regenerate):
   const batches = regenerateBatches(store, plans, comment);
   const entries = batches.map(asIfQueued);
   const names = new Set(batches.map(({ name }) => name));
+  const asRun = queueAsRun(store, undefined, entries).flatMap(({ batch }) => (names.has(batch.name) ? [batch] : []));
   const renting = new Set(
-    queueAsRun(store, undefined, entries)
-      .filter(({ batch }) => names.has(batch.name) && batch.stages.some(({ placement }) => placement === "rented"))
-      .map(({ batch }) => batch.name),
+    asRun.filter(({ stages }) => stages.some(({ placement }) => placement === "rented")).map(({ name }) => name),
   );
-  const batchOf = (asset: string) => batches.find((batch) => batch.assets.some(({ id }) => id === asset))?.name ?? null;
+  const batchOf = (asset: string) => asRun.find((batch) => batch.assets.some(({ id }) => id === asset));
+  const placed = ({ part: _part, ...plan }: AssetPlan): PlannedAsset => {
+    const batch = batchOf(plan.asset);
+    const steps = plan.steps.map((step): PlacedStep => {
+      const stage = step.does === "runs" && batch?.stages.find((each) => each.stage === step.step);
+      return stage ? { ...step, place: executorOf(stage).place } : step;
+    });
+    return { ...plan, steps, batch: batch?.name ?? null };
+  };
   return {
     batches,
     renting,
     planned: {
       comment,
       title: regenerateTitle(named, comment),
-      assets: plans.map(({ part: _part, ...plan }) => ({ ...plan, batch: batchOf(plan.asset) })),
+      assets: plans.map(placed),
       costs: [...renting].map((name) => dryRunOf(scope, name, entries)),
     },
   };
@@ -188,17 +197,37 @@ async function regenerateAsked(scope: Scope, who: string, body: unknown) {
   return inWords(() => queuePlan(scope, planOf(scope, { ...asked, sets, newSeed })));
 }
 
-export async function regenerateOnThePage(scope: Scope, control: AccessControl, who: string, body: unknown) {
-  const { agentTask } = scope;
-  const record = (code: number) => audit(control, who, "regenerate", agentTask ? [agentTask] : [], code);
+async function dismissAsked(scope: Scope, who: string, body: unknown) {
+  if (!isObject(body)) return wrongUsage("send a JSON object");
+  const id = textIn(body.id, "id");
+  const store = storeOf(scope);
   try {
-    if (agentTask !== undefined)
-      throw new Refused(403, `only a person asks for this on the page; refused for ${agentTask}`);
-    const answer = await regenerateAsked(scope, who, body);
-    record(0);
-    return answer;
+    return await changingRequests(store, () => ({
+      request: closeRequest(store, id, { state: "dismissed", reason: `withdrawn by ${who} on the page` }),
+    }));
   } catch (error) {
-    record(1);
+    if (error instanceof Refusal) throw new Refused(409, error.message);
     throw error;
   }
 }
+
+type PersonAct = (scope: Scope, who: string, body: unknown) => Promise<unknown>;
+
+const byAPerson =
+  (action: string, act: PersonAct) => async (scope: Scope, control: AccessControl, who: string, body: unknown) => {
+    const { agentTask } = scope;
+    const record = (code: number) => audit(control, who, action, agentTask ? [agentTask] : [], code);
+    try {
+      if (agentTask !== undefined)
+        throw new Refused(403, `only a person asks for this on the page; refused for ${agentTask}`);
+      const answer = await act(scope, who, body);
+      record(0);
+      return answer;
+    } catch (error) {
+      record(1);
+      throw error;
+    }
+  };
+
+export const regenerateOnThePage = byAPerson("regenerate", regenerateAsked);
+export const dismissOnThePage = byAPerson("regenerate-dismiss", dismissAsked);

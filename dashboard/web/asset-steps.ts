@@ -357,7 +357,7 @@ export function stepLine(
   return `<ol class="step-line">${rows.join("")}</ol>`;
 }
 
-function valueText(value: unknown): string {
+export function valueText(value: unknown): string {
   if (value === undefined) return "not set";
   return typeof value === "string" ? value : JSON.stringify(value);
 }
@@ -457,7 +457,7 @@ export function whatMadeIt(step: StepFacts, cost: CostBasis): string {
   return `<h3>${esc(step.label)} · what made it</h3><dl class="made-it">${rows.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>`;
 }
 
-const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+export const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const dayOf = ({ at }: VersionHeading) => dayFormat.format(new Date(at));
 
 const versionName = (heading: VersionHeading) =>

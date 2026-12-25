@@ -63,7 +63,7 @@ function byStage(planned: DryRunReport["stages"]): PlannedStage[] {
   return [...stages.values()];
 }
 
-function planOrRefusal(dashboard: Dashboard, config: Config): DryRunReport {
+function planOrRefusal(dashboard: Dashboard, config: Config, only?: string): DryRunReport {
   if (!existsSync(config.store))
     throw new Refused(
       409,
@@ -72,15 +72,15 @@ function planOrRefusal(dashboard: Dashboard, config: Config): DryRunReport {
   if (!existsSync(join(config.store, MARKER)))
     throw new Refused(409, "nothing can be run on this store: it only shows what another program makes");
   try {
-    return dryRunOf({ dashboard, config, env: process.env });
+    return dryRunOf({ dashboard, config, env: process.env }, only);
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
   }
 }
 
-export function runPlan(dashboard: Dashboard, config: Config): RunPlan {
-  const plan = planOrRefusal(dashboard, config);
+export function runPlan(dashboard: Dashboard, config: Config, only?: string): RunPlan {
+  const plan = planOrRefusal(dashboard, config, only);
   const refused = plan.would_refuse ?? plan.unpriced[0] ?? null;
   const onHold = stepsAndBatches(config)
     .batches.filter(({ step }) => step === "release")
@@ -103,12 +103,13 @@ const LOCK_POLL_MS = 25;
 const LOG_LINES_SHOWN = 3;
 const LOGS_KEPT = 50;
 
-function batchRunArgv(dashboard: Dashboard, config: Config, stamp: string): string[] {
+function batchRunArgv(dashboard: Dashboard, config: Config, stamp: string, only?: string): string[] {
   const batchRun = [
     process.execPath,
     CLI,
     "batch",
     "run",
+    ...(only === undefined ? [] : [only]),
     "--wait-for-gpu",
     ...(dashboard.configFile ? ["--config", dashboard.configFile] : []),
     ...(dashboard.storeFromOutside ? ["--store", config.store] : ["--project", config.id]),
@@ -144,11 +145,16 @@ export function lockWaitOf(env: NodeJS.ProcessEnv): number {
   return Number.isInteger(asked) && asked >= 1 && asked <= LOCK_WAIT_MAX_MS ? asked : LOCK_WAIT_MS;
 }
 
-async function startDetached(dashboard: Dashboard, config: Config, who: string): Promise<{ log: string }> {
+async function startDetached(
+  dashboard: Dashboard,
+  config: Config,
+  who: string,
+  only?: string,
+): Promise<{ log: string }> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const log = runLog(process.env, stamp);
   const out = openSync(log, "a");
-  const [command, ...args] = batchRunArgv(dashboard, config, stamp) as [string, ...string[]];
+  const [command, ...args] = batchRunArgv(dashboard, config, stamp, only) as [string, ...string[]];
   const env = { ...process.env, [RUN_STARTED_BY]: who };
   const child = spawn(command, args, { detached: true, stdio: ["ignore", out, out], env });
   closeSync(out);
@@ -175,6 +181,12 @@ async function startDetached(dashboard: Dashboard, config: Config, who: string):
   return { log };
 }
 
+function batchNamedIn(body: unknown): string | undefined {
+  const { batch } = (body ?? {}) as { batch?: unknown };
+  if (batch === undefined || (typeof batch === "string" && batch !== "")) return batch;
+  throw new Refused(400, "batch must be the name of a batch");
+}
+
 export async function startRun(
   dashboard: Dashboard,
   config: Config,
@@ -185,14 +197,15 @@ export async function startRun(
 ) {
   if (agentTask !== undefined) {
     audit(control, who, "run-start", [], 1);
-    throw new Refused(403, `only a person starts a run, on the Pipeline page; refused for ${agentTask}`);
+    throw new Refused(403, `only a person starts a run, on the dashboard page; refused for ${agentTask}`);
   }
-  const plan = runPlan(dashboard, config);
+  const only = batchNamedIn(body);
+  const plan = runPlan(dashboard, config, only);
   if ((body as { dry_run?: unknown } | null)?.dry_run === true) return plan;
   throttle(control.actionsPerMinute);
   try {
     if (plan.refused) throw new Refused(409, plan.refused);
-    const { log } = await startDetached(dashboard, config, who);
+    const { log } = await startDetached(dashboard, config, who, only);
     audit(control, who, "run-start", [], 0);
     return { ...plan, started: true, log };
   } catch (error) {

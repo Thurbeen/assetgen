@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test, type TestContext } from "node:test";
-import { tempDir } from "../../core/test/runner/support.ts";
-import { answer, lines, refusal } from "./command-support.ts";
+import { batch, stage, tempDir } from "../../core/test/runner/support.ts";
+import { answer, fileOf, lines, refusal } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 import {
   type Planned,
@@ -32,14 +32,14 @@ describe("a request recorded in the interface", () => {
     const { server, base } = await startDashboard(["--config", at.config], { env: at.world.env });
     t.after(() => server.kill());
     const page = `${base}/p/demo/api/regenerate`;
-    const post = async (body: unknown, more: Record<string, string> = { Origin: base }) => {
+    const post = async (body: unknown, more: Record<string, string> = { Origin: base }, path = "") => {
       const headers = {
         "Content-Type": "application/json",
         "X-Thurcast-Fleet": "1",
         "X-Thurcast-Secret": SECRET,
         Connection: "close",
       };
-      const response = await fetch(page, {
+      const response = await fetch(`${page}${path}`, {
         method: "POST",
         headers: { ...headers, ...more },
         body: JSON.stringify(body),
@@ -91,6 +91,52 @@ describe("a request recorded in the interface", () => {
     assert.equal((await post({ mode: "agent", assets: ["anvil"], comment: "flat" })).status, 409);
     assert.equal((await post({ mode: "agent", assets: ["lantern"], comment: " " })).status, 400);
     assert.equal((await post({ mode: "all", assets: ["lantern"], comment: "x" })).status, 400);
+  });
+
+  test("a person withdraws a request on the page, and an agent cannot", async (t) => {
+    const { at, post, read } = await withThePage(t);
+    const { body } = await post({ mode: "agent", assets: ["lantern"], comment: "flat" });
+    const { id } = body.request as Request;
+    const refused = await post({ id }, {}, "/dismiss");
+    assert.equal(refused.status, 403);
+    assert.match(String(refused.body.error), /^only a person /);
+    assert.equal((await post({ id }, undefined, "/dismiss")).status, 200);
+    const { requests } = await read<{ requests: (Request & { reason: string })[] }>("/requests");
+    assert.equal(requests[0]?.state, "dismissed");
+    assert.match(requests[0]?.reason ?? "", /^withdrawn by .+ on the page$/);
+    assert.equal(queuedIn(at).length, 1);
+    assert.equal((await post({ id }, undefined, "/dismiss")).status, 409);
+    assert.equal((await post({}, undefined, "/dismiss")).status, 400);
+  });
+
+  test("a start that names a batch plans that batch alone, and refuses one that cannot start", async (t) => {
+    const { at, post } = await withThePage(t);
+    for (const [name, asset, ...more] of [
+      ["pots-1", "teapot"],
+      ["cups-1", "mug"],
+      ["jars-1", "jar", "--hold"],
+    ] as [string, string, ...string[]][]) {
+      const work = batch(at.world, name, [asset], [stage("picture", { params: { seed: 1 } })]);
+      answer(at, "batch", "add", fileOf(`${name}.json`, work), ...more);
+    }
+    const start = (body: object) => post(body, undefined, "/../runs/start");
+    const planned = async (body: object) =>
+      ((await start({ dry_run: true, ...body })).body as { stages: { assets: string[] }[] }).stages
+        .flatMap(({ assets }) => assets)
+        .sort();
+    assert.deepEqual(await planned({}), ["mug", "teapot"]);
+    assert.deepEqual(await planned({ batch: "pots-1" }), ["teapot"]);
+    for (const [name, status] of [
+      ["jars-1", 409],
+      ["--store", 409],
+      ["", 400],
+      [7, 400],
+    ])
+      assert.equal((await start({ batch: name })).status, status, `batch ${name}`);
+    assert.deepEqual(
+      queuedIn(at).flatMap(({ name, state }) => (state === "done" ? [name] : [])),
+      ["props-1"],
+    );
   });
 
   test("the page queues another seed or typed settings at once, and reads the plan with the recorded settings", async (t) => {
