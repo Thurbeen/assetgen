@@ -15,7 +15,7 @@ import { queueRerun, queueStageOnly, rerunSource, resumeWithForecast } from "../
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
-import { readingManifestsOnce } from "../../core/src/store.ts";
+import { type ManifestsRead, noManifestsRead, readingManifestsOnce } from "../../core/src/store.ts";
 import { stopWaiting } from "../../core/src/rental/waiting.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import {
@@ -85,36 +85,34 @@ function ordered(config: Config, steps: Step[]): Step[] {
     .map(({ step }) => step);
 }
 
-const LIVE_REPORT_TTL_MS = 4000;
-const liveReports = new Map<string, { at: number; report: StepsReport }>();
-const sharedRead = new Map<string, StepsReport>();
-let sharingARead = 0;
+export type StoreRead = { manifests: ManifestsRead; reports: Map<string, StepsReport> };
 
-export function readingTheStoreOnce<T>(work: () => T): T {
-  sharingARead++;
+export const nothingRead = (): StoreRead => ({ manifests: noManifestsRead(), reports: new Map() });
+
+let sharedRead: StoreRead | undefined;
+
+export function readingTheStoreOnce<T>(work: () => T, alreadyRead = nothingRead()): T {
+  if (sharedRead) return work();
+  sharedRead = alreadyRead;
   try {
-    return readingManifestsOnce(work);
+    return readingManifestsOnce(work, alreadyRead.manifests);
   } finally {
-    if (--sharingARead === 0) sharedRead.clear();
+    sharedRead = undefined;
   }
 }
 
-function readStore(config: Config, now: number): StepsReport {
-  const kept = sharingARead ? sharedRead.get(config.id) : undefined;
+export function reportOf(config: Config): StepsReport {
+  const kept = sharedRead?.reports.get(config.id);
   if (kept) return kept;
-  const report = stepsReport(config.store, now, { findings: config.qa.findings, reviewed: config.qa.reviewed });
-  if (sharingARead) sharedRead.set(config.id, report);
+  const { findings, reviewed } = config.qa;
+  const report = stepsReport(config.store, Date.now(), { findings, reviewed });
+  sharedRead?.reports.set(config.id, report);
   return report;
 }
 
-export function reportOf(config: Config): StepsReport {
-  const now = Date.now();
-  const kept = liveReports.get(config.id);
-  if (kept && now - kept.at < LIVE_REPORT_TTL_MS) return kept.report;
-  const report = readStore(config, now);
-  if (report.live) liveReports.set(config.id, { at: now, report });
-  return report;
-}
+export const changesWithTheClock = ({ assets, rentals }: StepsReport): boolean =>
+  rentals.instances.some(({ state }) => state !== "deleted") ||
+  assets.some(({ runs }) => runs.some(({ steps }) => steps.some(({ state }) => state === "running")));
 
 export const steps = (config: Config) => stepsOf(config, reportOf(config));
 
@@ -185,17 +183,7 @@ const runnerWorksOn = (config: Config) => isHeld(runnerLockName(config.store));
 
 export const stepsAndBatches = (config: Config) => withBatches(config, reportOf(config), runnerWorksOn(config));
 
-const gzipped = new WeakMap<StepsReport, { runnerWorks: boolean; body: Buffer }>();
-
-export function gzippedSteps(config: Config): Buffer {
-  const report = reportOf(config);
-  const runnerWorks = runnerWorksOn(config);
-  const kept = gzipped.get(report);
-  if (kept?.runnerWorks === runnerWorks) return kept.body;
-  const body = gzipSync(JSON.stringify(withBatches(config, report, runnerWorks)));
-  gzipped.set(report, { runnerWorks, body });
-  return body;
-}
+export const gzippedSteps = (config: Config): Buffer => gzipSync(JSON.stringify(stepsAndBatches(config)));
 
 const TRAINING_LANES = DEFAULT_WORKFLOW.lanes.filter((lane) => lane.id === "adapters");
 

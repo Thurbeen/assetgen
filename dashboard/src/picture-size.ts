@@ -10,6 +10,8 @@ const PNG_SIZE_END = 24;
 const UNKNOWN: Size = { width: null, height: null };
 const sizes = new Map<string, Size>();
 
+export const forgetPictureSizes = () => sizes.clear();
+
 function sizeInHeader(path: string): Size {
   const header = Buffer.alloc(PNG_SIZE_END);
   const file = openSync(path, "r");

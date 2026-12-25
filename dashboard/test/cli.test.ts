@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import {
@@ -247,6 +247,7 @@ describe("the command line cannot start", () => {
 describe("a command and its route share one function", () => {
   const routes = ROUTES as Record<string, unknown>;
   const SERVER_SOURCE = readFileSync(SERVER, "utf8");
+  const REPORTS_SOURCE = readFileSync(join(dirname(SERVER), "report-answers.ts"), "utf8");
 
   test("every command that names a route runs that route's operation and answers with what it returns", async () => {
     const routed = Object.entries(COMMANDS).filter(([, command]) => command.route);
@@ -301,8 +302,13 @@ describe("a command and its route share one function", () => {
 
   test("the server answers every one of those routes through the same table", () => {
     assert.ok(SERVER_SOURCE.includes("await ROUTES[route](scope, body)"), "a personal write runs its table entry");
-    for (const route of Object.keys(ROUTES))
-      assert.ok(route in PERSONAL_WRITES || SERVER_SOURCE.includes(`ROUTES["${route}"]`), route);
+    const answeredPerProject = "GET /api/start";
+    for (const route of Object.keys(ROUTES).filter((each) => each !== answeredPerProject))
+      assert.ok(
+        route in PERSONAL_WRITES ||
+          [SERVER_SOURCE, REPORTS_SOURCE].some((source) => source.includes(`ROUTES["${route}"]`)),
+        route,
+      );
   });
 });
 

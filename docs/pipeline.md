@@ -224,7 +224,7 @@ A stage review appends to `_pipeline/reviews.json`. The entry names every output
 
 Approvals of a live store stay on the Review page. A stage with a `started_at` and no later `ended_at` is running unless `<batch>.done` was written after it started. Older records have neither: `ended_at` is then `finished` read as local time.
 
-The dashboard caches a live report and its gzipped body for 4 seconds, since a large store gives several megabytes of steps.
+The dashboard keeps one report per project, and the answers made from it, until a file of the store, its bulk folder or a file the project's config names changes, or the runner starts or stops. Before each answer it compares the size and times of those files. It follows a linked folder too, so a link from the store to a large folder or a slow disk slows down that project's reports. While a step runs or a rented machine is up, the report is also read again after 4 seconds, because its costs and times move with the clock. Each project's reports are computed in a thread of their own (`dashboard/src/report-worker.ts`), so small answers and other projects do not wait for them. Each answer has an `ETag`; asked again with `If-None-Match`, an answer that did not change comes back as 304 with no body.
 
 ### What the runner keeps for it
 
