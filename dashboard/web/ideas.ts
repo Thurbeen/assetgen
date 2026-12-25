@@ -595,9 +595,12 @@ function tabs(shown: Tab): string {
 }
 
 let drawnPage = "";
+let drawnAddress = "";
 
 export function ideasPage(...asked: Parameters<typeof newPage>): string {
-  if (!drawnPage || !holdsDrawing()) drawnPage = newPage(...asked);
+  if (drawnAddress === location.href && holdsDrawing()) return drawnPage;
+  drawnAddress = location.href;
+  drawnPage = newPage(...asked);
   return drawnPage;
 }
 
