@@ -21,13 +21,6 @@ import { Refused } from "../src/review.ts";
 import { settingsAction } from "../src/settings.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
-const closeSocketsLeftIdleWhileSpawnSyncBlocked = () => new Promise((resolve) => setTimeout(resolve, 20));
-
-const fetch = async (...request: Parameters<typeof globalThis.fetch>) => {
-  await closeSocketsLeftIdleWhileSpawnSyncBlocked();
-  return globalThis.fetch(...request);
-};
-
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 const SERVER = join(import.meta.dirname, "..", "src", "server.ts");
 const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];

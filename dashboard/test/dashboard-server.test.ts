@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 
+const LONGER_THAN_THE_SERVER_KEEPS_AN_IDLE_CONNECTION_MS = 7000;
+
+const blockThisProcess = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 describe("a test dashboard server", () => {
   let squatter: Server;
   let squatterPort: number;
@@ -43,5 +47,22 @@ describe("a test dashboard server", () => {
     const res = await fetch(`${dashboard.base}/`, { redirect: "manual" });
     assert.notEqual(await res.text(), "someone else");
     assert.equal(res.status, 302);
+  });
+
+  test("answers a test that a slow command blocked for longer than an idle connection lasts", async () => {
+    const dashboard = await startDashboard([], { env: env() });
+    started.push(dashboard);
+    const ask = async () => {
+      const res = await fetch(`${dashboard.base}/`);
+      await res.arrayBuffer();
+      return res.status;
+    };
+    const leaveAReusedConnectionIdle = async () => {
+      await ask();
+      await ask();
+    };
+    await leaveAReusedConnectionIdle();
+    blockThisProcess(LONGER_THAN_THE_SERVER_KEEPS_AN_IDLE_CONNECTION_MS);
+    assert.equal(await ask(), 200);
   });
 });
