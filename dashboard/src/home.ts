@@ -169,9 +169,13 @@ export function home(input: HomeInput) {
     };
   });
   const failedSteps = stagesOf(sound.filter(({ step }) => step.state === "failed")).map((group): HomeItem => {
-    const { error } = (group[0] as Located).step;
+    const { error, kind } = (group[0] as Located).step;
+    const why = error ? ` (${error})` : "";
     return {
-      text: `${subject(group)}: failed and will not retry${error ? ` (${error})` : ""}`,
+      text:
+        kind === "gate"
+          ? `${subject(group)}: did not pass, and a new run does not repeat it${why}`
+          : `${subject(group)}: failed, and the next run tries again${why}`,
       who: "the runner",
       action: runsLink,
     };
@@ -180,7 +184,7 @@ export function home(input: HomeInput) {
     const { refusal } = (group[0] as (typeof refused)[number]).run;
     const assets = plural(new Set(group.map(({ asset }) => asset)).size, "asset");
     return {
-      text: `Batch for ${assets}: failed and will not retry (refused${refusal ? `: ${refusal}` : ""})`,
+      text: `Batch for ${assets}: refused, and every run refuses it until it is fixed${refusal ? ` (${refusal})` : ""}`,
       who: "the runner",
       action: runsLink,
     };

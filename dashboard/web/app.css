@@ -2351,6 +2351,13 @@ details.rules ul {
   color: #ffc9d0;
   overflow-wrap: anywhere;
 }
+.failed-next {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.failed-next code {
+  user-select: all;
+}
 .badge.s-queued {
   color: var(--state-queued-ink);
   background: var(--state-queued-fill);
