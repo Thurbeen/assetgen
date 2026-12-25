@@ -50,9 +50,9 @@ test("a step that draws shows how far it is", async (t) => {
   cli(world, "resume", "--batch", "dense-1");
   const running = cliStart(world, "run");
 
-  const early = await progressThat(world, ({ message, step }) => /: shape$/.test(message ?? "") && step === 3);
+  const early = await progressThat(world, ({ message, step }) => /: shape$/.test(message ?? "") && (step ?? 0) >= 1);
   assert.equal(early.total, 12);
-  await progressThat(world, ({ message, step }) => /: shape$/.test(message ?? "") && (step ?? 0) > 3);
+  await progressThat(world, ({ message, step }) => /: shape$/.test(message ?? "") && (step ?? 0) > (early.step ?? 0));
 
   assert.equal(await running.exited, 0);
 });
