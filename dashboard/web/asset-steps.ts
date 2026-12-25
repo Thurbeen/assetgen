@@ -49,9 +49,12 @@ export type StepFacts = {
   error: string | null;
 };
 
+export type HeldStep = { version: number; step: string; round: string; kept: boolean; batch: string | null };
+
 type AssetStepsReport = {
   asset: string;
   versions: VersionHeading[];
+  held: HeldStep[];
   version: number | null;
   steps: StepFacts[];
 };
@@ -75,18 +78,19 @@ type StepPair = {
 };
 type Comparison = { asset: string; a: VersionHeading; b: VersionHeading; steps: StepPair[] };
 
-type Read = <Answer>(path: string) => Promise<Answer>;
+export type Read = <Answer>(path: string) => Promise<Answer>;
+export type ShownVersion = Pick<VersionHeading, "version" | "at" | "comment" | "started_from">;
 export type AssetVersions = {
   asset: string;
-  versions: VersionHeading[];
-  current?: number | null;
+  versions: ShownVersion[];
+  held: HeldStep[];
   steps: Map<number, StepFacts[]>;
   problem?: string;
 };
 
 type Answered = { problem?: string };
 
-function latestAnswer<Answer extends Answered>() {
+export function latestAnswer<Answer extends Answered>() {
   let opened: string | undefined;
   let held: { key: string; answer: Answer } | undefined;
   let turns = 0;
@@ -99,9 +103,15 @@ function latestAnswer<Answer extends Answered>() {
       held = undefined;
       turns += 1;
     },
-    async load(key: string, force: boolean, ask: () => Promise<Answer>, unread: Answer) {
+    async load(
+      key: string,
+      force: boolean,
+      ask: () => Promise<Answer>,
+      unread: Answer,
+      isEnough: (known: Answer) => boolean = () => true,
+    ) {
       const known = of(key);
-      if (key === opened && known && !known.problem && !force) return;
+      if (key === opened && known && !known.problem && !force && isEnough(known)) return;
       opened = key;
       const turn = ++turns;
       const answer = await ask().catch((error: Error) => ({ ...(of(key) ?? unread), problem: error.message }));
@@ -114,17 +124,22 @@ const openedVersions = latestAnswer<AssetVersions>();
 export const versionsOfAsset = openedVersions.of;
 export const forgetVersions = openedVersions.forget;
 
-async function readVersions(asset: string, read: Read): Promise<AssetVersions> {
-  const query = `/api/asset-steps?asset=${encodeURIComponent(asset)}`;
-  const current = await read<AssetStepsReport>(query);
-  const others = current.versions.filter(({ version }) => version !== current.version);
-  const reports = await Promise.all(others.map(({ version }) => read<AssetStepsReport>(`${query}&version=${version}`)));
-  const steps = new Map([current, ...reports].map(({ version, steps }) => [version ?? 0, steps]));
-  return { asset, versions: current.versions, current: current.version, steps };
+async function readVersions(asset: string, version: number | undefined, kept: Map<number, StepFacts[]>, read: Read) {
+  const query = `/api/asset-steps?asset=${encodeURIComponent(asset)}${version === undefined ? "" : `&version=${version}`}`;
+  const { versions, held, version: answered, steps } = await read<AssetStepsReport>(query);
+  return { asset, versions, held, steps: new Map([...kept, [answered ?? 0, steps]]) };
 }
 
-export const loadVersions = (asset: string, force: boolean, read: Read) =>
-  openedVersions.load(asset, force, () => readVersions(asset, read), { asset, versions: [], steps: new Map() });
+export function loadVersions(asset: string, version: number | undefined, force: boolean, read: Read) {
+  const kept = (!force && openedVersions.of(asset)?.steps) || new Map<number, StepFacts[]>();
+  return openedVersions.load(
+    asset,
+    force,
+    () => readVersions(asset, version, kept, read),
+    { asset, versions: [], held: [], steps: new Map() },
+    ({ steps }) => version === undefined || steps.has(version),
+  );
+}
 
 const PAIR = /^([1-9]\d*)-([1-9]\d*)$/;
 export const pairText = (a: number | string, b: number | string) => `${a}-${b}`;
@@ -144,29 +159,27 @@ export const loadComparison = (asset: string, pair: string, force: boolean, read
 
 export type Asked = { version: string | null; model: string | null; stage: string | null };
 
-export function chosenVersion({ versions, current, steps }: AssetVersions, { version, model, stage }: Asked) {
-  const newestWith = (has: (step: StepFacts) => boolean) =>
-    versions.findLast((each) => steps.get(each.version)?.some(has));
-  const named = versions.find((each) => String(each.version) === version);
-  const withModel = model === null ? undefined : newestWith(({ files }) => files.some(({ path }) => path === model));
+const folderOf = (path: string) => path.split("/").slice(1, 3).join("/");
+const holdsFile = (path: string) => (held: HeldStep) => `${held.step}/${held.round}` === folderOf(path);
+
+type Choice = { versions: number[]; current: number | null; held: HeldStep[] };
+
+export function chosenVersion({ versions, current, held }: Choice, { version, model, stage }: Asked) {
+  const newestWith = (has: (held: HeldStep) => boolean) => {
+    const found = held.filter(has).map((each) => each.version);
+    return found.length ? Math.max(...found) : undefined;
+  };
+  const named = versions.find((each) => String(each) === version);
+  const withModel = model === null ? undefined : newestWith(holdsFile(model));
   const withStep = stage === null ? undefined : newestWith(({ step }) => step === stage);
-  const kept = versions.find(({ version }) => version === current);
-  return named ?? withModel ?? withStep ?? kept ?? versions.at(-1);
+  return named ?? withModel ?? withStep ?? current ?? versions.at(-1);
 }
 
 export type Owner = { version: number; batch: string | null };
 
-const ownersKnown = new WeakMap<AssetVersions, Map<string, Owner>>();
-
-export function ownersOfFiles(found: AssetVersions): Map<string, Owner> {
-  const known = ownersKnown.get(found);
-  if (known) return known;
-  const owners = new Map<string, Owner>();
-  for (const [version, made] of found.steps)
-    for (const { kept, files, batch } of made)
-      if (!kept) for (const { path } of files) owners.set(path, { version, batch: batch?.title ?? null });
-  ownersKnown.set(found, owners);
-  return owners;
+export function ownerOf({ held }: AssetVersions, path: string): Owner | undefined {
+  const isOwn = holdsFile(path);
+  return held.find((each) => !each.kept && isOwn(each));
 }
 
 export const ownerText = ({ version, batch }: Owner) => [`Version ${version}`, batch].filter(Boolean).join(" · ");
@@ -210,10 +223,10 @@ const TO_COME: ChipState[] = ["queued", "running", "blocked"];
 const isToCome = ({ state }: StripStep) => TO_COME.includes(state);
 const isUnfinished = (now: StripStep) => isToCome(now) || now.state === "waiting-for-you";
 
-function versionOfLiveState({ versions, steps }: AssetVersions, now: StripStep): number | undefined {
+function versionOfLiveState({ versions, held }: AssetVersions, now: StripStep): number | undefined {
   const newest = versions.at(-1)?.version;
   const holds = (version: number | undefined, isMade = false) =>
-    steps.get(version ?? 0)?.some(({ step, kept }) => step === now.step && !(isMade && kept));
+    held.some((each) => each.version === version && each.step === now.step && !(isMade && each.kept));
   if (holds(newest) || isToCome(now)) return newest;
   const made = versions.findLast(({ version }) => holds(version, true))?.version;
   return made === undefined || now.state === "waiting-for-you" ? (made ?? newest) : undefined;
@@ -253,11 +266,11 @@ export function stationsOf(
 }
 
 const REVISION_LENGTH = 7;
-const MIB_PER_GB = 1024;
+export const MIB_PER_GB = 1024;
 const SECONDS_PER_MINUTE = 60;
 const LEAST_CENT = 0.01;
 
-const NOT_RECORDED = `<span class="not-recorded">not recorded</span>`;
+export const NOT_RECORDED = `<span class="not-recorded">not recorded</span>`;
 const orMissing = (value: string | null | undefined) => (value ? esc(value) : NOT_RECORDED);
 const notRecorded = (what: string) => `<span class="not-recorded">${what}: not recorded</span>`;
 const orNotRecorded = (what: string, value: string | null | undefined) => (value ? esc(value) : notRecorded(what));
@@ -269,7 +282,8 @@ export function secondsText(seconds: number): string {
   return `${Math.floor(whole / SECONDS_PER_MINUTE)} min ${String(whole % SECONDS_PER_MINUTE).padStart(2, "0")} s`;
 }
 
-const costText = (cost: number) => (cost === 0 ? "nothing billed" : `$${cost.toFixed(cost < LEAST_CENT ? 4 : 2)}`);
+export const costText = (cost: number) =>
+  cost === 0 ? "nothing billed" : `$${cost.toFixed(cost < LEAST_CENT ? 4 : 2)}`;
 const gigabytes = (mib: number) => `${Number((mib / MIB_PER_GB).toFixed(1))} GB`;
 
 function modelLine({ model: { name, repository, revision }, tool }: ComparedStep): string {
@@ -311,7 +325,7 @@ function timeText(step: ComparedStep): string {
 
 const billText = ({ cost }: ComparedStep) => orNotRecorded("cost", cost === null ? null : costText(cost));
 
-const MADE_OUTSIDE = "made outside Thurcast";
+export const MADE_OUTSIDE = "made outside Thurcast";
 
 export const factLines = (step: ComparedStep): string[] =>
   step.made_outside
@@ -467,23 +481,20 @@ export function whatMadeIt(step: StepFacts, cost: CostBasis): string {
 }
 
 export const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
-const dayOf = ({ at }: VersionHeading) => dayFormat.format(new Date(at));
+const dayOf = ({ at }: ShownVersion) => dayFormat.format(new Date(at));
 
-const versionName = (heading: VersionHeading) =>
+const versionName = (heading: ShownVersion) =>
   `<b>Version ${heading.version}</b> <span class="version-day">${dayOf(heading)}</span>`;
 
-export const versionInFull = (heading: VersionHeading) =>
+export const versionInFull = (heading: ShownVersion) =>
   `<p class="version-full">${versionName(heading)}${heading.comment ? ` <q>${esc(heading.comment)}</q>` : ""}</p>`;
 
-export const versionEntry = (heading: VersionHeading, href: string, isShown: boolean) =>
-  `<a class="chip" data-nav href="${esc(href)}"${heading.comment ? ` data-comment="${esc(heading.comment)}"` : ""}${isShown ? ` aria-current="true"` : ""}>${versionName(heading)}${heading.comment ? ` <q>${esc(heading.comment)}</q>` : ""}</a>`;
-
-export function pairToCompare(versions: VersionHeading[], shown: VersionHeading | undefined): string | undefined {
+export function pairToCompare(versions: ShownVersion[], shown: ShownVersion | undefined): string | undefined {
   if (versions.length < 2 || !shown) return undefined;
   const at = versions.indexOf(shown);
   const from = versions.find(({ version }) => version === shown.started_from) ?? versions[at - 1];
   if (from) return pairText(from.version, shown.version);
-  return versions[at + 1] && pairText(shown.version, (versions[at + 1] as VersionHeading).version);
+  return versions[at + 1] && pairText(shown.version, (versions[at + 1] as ShownVersion).version);
 }
 
 const arrow = (old: string, now: string) => `${old} → ${now}`;
@@ -530,10 +541,10 @@ function totalsText({ totals }: VersionHeading): string {
 
 type ComparisonLinks = {
   open: (version: number) => string;
-  versions: VersionHeading[];
+  versions: ShownVersion[];
 };
 
-function versionPicker(side: "a" | "b", pair: string, versions: VersionHeading[]): string {
+function versionPicker(side: "a" | "b", pair: string, versions: ShownVersion[]): string {
   if (versions.length < 3) return "";
   const [first, second] = pair.split("-");
   const [picked, other] = side === "a" ? [first, second] : [second, first];

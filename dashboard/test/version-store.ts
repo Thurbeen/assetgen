@@ -1,0 +1,235 @@
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { sha256Of } from "../../core/src/references/library.ts";
+import { writeRiggedModel } from "../../core/test/mesh/rigged.ts";
+import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
+import { batch, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+
+type Made = {
+  stage: string;
+  state?: string;
+  isApproved?: boolean;
+  seed?: number;
+  params?: Record<string, unknown>;
+  files?: Record<string, string>;
+  from?: string[];
+  error?: string;
+  run?: object | null;
+  model?: string;
+};
+type Round = { version: number; at: string; redoOf?: string; comment?: string; steps: Made[] };
+
+export const HANDLE = "the handle is too thick";
+export const GLASS = "more detail on the glass";
+export const RENT_IT = "run it rented, the small card ran out";
+export const MANY = 40;
+
+const HERE = { place: "this-computer", gpu: { name: "RTX 3070", memory_mib: 8192 } };
+const RENTED = { place: "rented", machine: "box-1", gpu: { name: "RTX 4090", memory_mib: 24_576 } };
+const PICTURE_MODEL = { name: "picture model", repository: "example/picture-model", revision: "9be02d1f" };
+const SHAPE_MODEL = { name: "shape model", repository: "example/shape-model", revision: "a41c9e77" };
+
+function record(
+  { stage, state = "checked", seed, params = {}, error, run, model }: Made,
+  files: object,
+  inputs: object,
+) {
+  return {
+    state,
+    job_key: sha256Of(Buffer.from(JSON.stringify([stage, seed, params, inputs, files]))),
+    inputs,
+    params: { ...(seed === undefined ? {} : { seed }), ...params },
+    tool: { name: stage === "picture" ? "painter" : "shaper", version: "1.0.0" },
+    image: null,
+    outputs: files,
+    metrics: {},
+    provenance: { model_revision: model ?? null, tool_versions: {}, seed: seed ?? null, assetgen_commit: "unknown" },
+    ...(error ? { error } : {}),
+    ...(run ? { run } : {}),
+  };
+}
+
+type Approval = {
+  asset: string;
+  round: string;
+  stage: string;
+  decision: "approved";
+  comment: string;
+  outputs: object;
+  by: string;
+  at: string;
+};
+
+function listAssets(world: World, ids: string[]) {
+  const props = batch(world, `props-${ids[0]}`, ids, [stage("picture")], { title: "Props" });
+  const entry = { version: 2, state: "done", added_at: "2026-11-01T10:00:00.000Z", batch: props };
+  writeFileSync(join(world.store, "_pipeline", "queue", `${props.name}.json`), JSON.stringify(entry));
+}
+
+function writeAsset(store: string, id: string, rounds: Record<string, Round>): Approval[] {
+  const approvals: Approval[] = [];
+  const made = new Map<string, string>();
+  const written = Object.entries(rounds).map(([round, { version, at, redoOf, comment, steps }]) => {
+    const stages = steps.map((step) => {
+      const files = Object.entries(step.files ?? {}).map(([name, source]) => {
+        const path = `${step.stage}/${round}/${name}`;
+        mkdirSync(dirname(join(store, id, path)), { recursive: true });
+        cpSync(source, join(store, id, path));
+        const sha256 = sha256Of(readFileSync(source));
+        made.set(path, sha256);
+        return [path, sha256] as const;
+      });
+      const inputs = (step.from ?? []).map((path) => [
+        `${path.split("/")[0]}/${path.split("/")[2]}`,
+        made.get(path) ?? "",
+      ]);
+      const outputs = Object.fromEntries(files);
+      if (step.isApproved)
+        approvals.push({
+          asset: id,
+          round,
+          stage: step.stage,
+          decision: "approved",
+          comment: "",
+          outputs,
+          by: "owner",
+          at,
+        });
+      return [step.stage, record(step, outputs, Object.fromEntries(inputs))] as const;
+    });
+    return [
+      round,
+      {
+        created_at: at,
+        version,
+        ...(redoOf ? { redo_of: redoOf } : {}),
+        ...(comment ? { comment } : {}),
+        stages: Object.fromEntries(stages),
+      },
+    ] as const;
+  });
+  mkdirSync(join(store, id), { recursive: true });
+  const manifest = { version: 2, project: "Demo", id, kind: "prop", rounds: Object.fromEntries(written) };
+  writeFileSync(join(store, id, "manifest.json"), JSON.stringify(manifest));
+  return approvals;
+}
+
+export async function storeOfVersions(otherAssets = 0): Promise<{ world: World; config: string }> {
+  const world = makeWorld();
+  const { store } = world;
+  const folder = scratchFolder();
+  mkdirSync(join(store, "_pipeline", "queue"), { recursive: true });
+  const drawing = (name: string, level: number) =>
+    writePng(folder, name, 320, 320, (x, y) => [level, (x * 7) % 256, (y * 5) % 256, 255]);
+  const cubes = await writeGlb(folder, "cube", [cube()]);
+  const rigged = await writeRiggedModel(folder);
+  const day = (date: number, hour = 12) => new Date(Date.UTC(2026, 11, date, hour)).toISOString();
+  const paint = (seed: number, prompt: string, isApproved: boolean, level: number): Made => ({
+    stage: "picture",
+    seed,
+    isApproved,
+    params: { prompt },
+    files: { "front.png": drawing(`picture-${seed}`, level) },
+    run: { seconds: 38, where: HERE, model: PICTURE_MODEL },
+  });
+  const shape = (seed: number, resolution: number, more: Partial<Made> = {}): Made => ({
+    stage: "shape",
+    seed,
+    params: { resolution },
+    from: ["picture/r2/front.png"],
+    files: { "model.glb": cubes, "still.png": drawing(`shape-${seed}`, 40 + seed) },
+    run: { seconds: 290, where: HERE, model: SHAPE_MODEL },
+    ...more,
+  });
+  const lantern = writeAsset(store, "lantern", {
+    r1: { version: 1, at: day(12), steps: [paint(41, "a brass lantern", true, 60)] },
+    r2: {
+      version: 2,
+      at: day(14),
+      redoOf: "r1",
+      comment: HANDLE,
+      steps: [paint(57, "a brass lantern thin wire handle", true, 160)],
+    },
+    "r2-1": { version: 3, at: day(15), steps: [shape(7, 512)] },
+    "r2-2": { version: 3, at: day(15, 13), steps: [shape(8, 512)] },
+    "final-4": {
+      version: 4,
+      at: day(16),
+      redoOf: "r2-2",
+      comment: GLASS,
+      steps: [
+        shape(8, 1024, {
+          state: "failed",
+          files: {},
+          error: "out of GPU memory\nat the second pass",
+          run: { seconds: 124, where: HERE, model: SHAPE_MODEL },
+        }),
+      ],
+    },
+    "final-5": {
+      version: 5,
+      at: day(17),
+      redoOf: "final-4",
+      comment: RENT_IT,
+      steps: [
+        shape(8, 1024, { run: { seconds: 182, where: RENTED, model: SHAPE_MODEL, cost: { usd: 0.3 } } }),
+        {
+          stage: "game",
+          from: ["shape/final-5/model.glb"],
+          files: { "game.glb": rigged, "still.png": drawing("game", 220) },
+          run: { seconds: 190, where: RENTED, model: SHAPE_MODEL, cost: { usd: 0.11 } },
+        },
+      ],
+    },
+  });
+  const old = (seed: number, more: Partial<Made> = {}): Made => ({
+    stage: "picture",
+    seed,
+    params: { steps: 4 },
+    model: "example/picture-model@9be02d1f",
+    files: { "front.png": drawing(`old-${seed}`, seed) },
+    run: null,
+    ...more,
+  });
+  const november = (date: number) => new Date(Date.UTC(2026, 10, date, 12)).toISOString();
+  const anvil = writeAsset(store, "anvil", {
+    r1: { version: 1, at: november(3), steps: [old(12, { isApproved: true })] },
+    r2: { version: 2, at: november(5), redoOf: "r1", steps: [old(30)] },
+    r3: { version: 3, at: november(9), redoOf: "r2", steps: [old(30)] },
+  });
+  const manyDays = (n: number) => new Date(Date.UTC(2026, 10, 3 + n, 12)).toISOString();
+  const lamps = Array.from({ length: MANY }, (_, index): [string, Round] => {
+    const n = index + 1;
+    const isFailed = n === 6 || n === 29;
+    const model = n % 5 === 0 ? { "model.glb": cubes, "still.png": drawing(`many-${n}`, n * 5) } : undefined;
+    return [
+      `r${n}`,
+      {
+        version: n,
+        at: manyDays(n),
+        ...(n > 1 ? { redoOf: `r${n - 1}` } : {}),
+        steps: [
+          {
+            ...paint(n, "an oil lamp", n % 9 === 0, n * 6),
+            ...(isFailed ? { state: "failed", files: {}, error: "no memory left" } : {}),
+            ...(model ? { stage: "shape", files: model } : {}),
+          },
+        ],
+      },
+    ];
+  });
+  const oilLamp = writeAsset(store, "oil-lamp", Object.fromEntries(lamps));
+  writeAsset(store, "teapot", { r1: { version: 1, at: day(2), steps: [paint(3, "a teapot", false, 90)] } });
+  const crate = drawing("crate", 120);
+  const crates = Array.from({ length: otherAssets }, (_, n) => `crate-${String(n + 1).padStart(3, "0")}`);
+  for (const id of crates)
+    writeAsset(store, id, {
+      r1: { version: 1, at: day(1), steps: [{ stage: "picture", files: { "front.png": crate } }] },
+    });
+  listAssets(world, ["lantern", "anvil", "oil-lamp", "teapot", ...crates]);
+  const reviews = { version: 2, entries: [...lantern, ...anvil, ...oilLamp] };
+  writeFileSync(join(store, "_pipeline", "reviews.json"), JSON.stringify(reviews));
+  const config = join(tempDir("versions-config"), "dashboard.json");
+  writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store }] }));
+  return { world, config };
+}

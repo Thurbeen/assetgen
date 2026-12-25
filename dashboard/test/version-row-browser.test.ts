@@ -1,0 +1,372 @@
+import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
+import { startDashboard } from "./dashboard-server.ts";
+import { GLASS, HANDLE, MANY, RENT_IT, storeOfVersions } from "./version-store.ts";
+
+const chromium = findChromium();
+const viewportOf = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
+const LAPTOP = viewportOf("laptop");
+const PHONE = viewportOf("phone-390");
+const BOTH = [LAPTOP, PHONE];
+const OTHER_ASSETS = 500;
+
+const ROW = "document.querySelector('.version-row')";
+const ENTRIES = "[...document.querySelectorAll('.version-entry:not([hidden])')]";
+const SHOWN = `document.querySelector('.version-entry a[aria-current="true"] b')?.textContent`;
+const READING = `Object.fromEntries([...document.querySelectorAll('.version-reading dt')].map((dt) => [dt.textContent, dt.nextElementSibling.textContent.replace(/\\s+/g, ' ').trim()]))`;
+const STEPS = "[...document.querySelectorAll('.step-line b')].map((e) => e.textContent)";
+const PICTURE = "decodeURIComponent(document.querySelector('.asset-hero .asset-lit img')?.src ?? '')";
+const VIEW = "document.querySelector('.turntable-view')";
+const LOADED = `${VIEW}?.dataset.loaded === 'true'`;
+const MODEL = "decodeURIComponent(document.querySelector('[data-turntable][data-model]')?.dataset.model ?? '')";
+const NAME = "document.querySelector('.asset-view h2')?.textContent";
+const param = (name: string) => `new URL(location).searchParams.get('${name}')`;
+const isShown = (version: number) => `${SHOWN} === 'Version ${version}'`;
+const ASKED = `performance.getEntriesByType('resource').map((e) => ({ url: decodeURIComponent(e.name), at: e.startTime, bytes: e.transferSize }))`;
+const ROUND_NAMES = /\br\d+(-\d+)?\b|\bfinal-\d+\b/i;
+const CORAL = `(() => {
+  const probe = document.createElement('i');
+  probe.style.color = 'var(--coral)';
+  document.body.append(probe);
+  const tone = getComputedStyle(probe).color;
+  probe.remove();
+  return [...document.querySelectorAll('body *')]
+    .filter((e) => e.getBoundingClientRect().width > 1 && !e.closest('[inert]') && [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderTopColor].includes(tone))
+    .map((e) => e.textContent.trim());
+})()`;
+
+type Asked = { url: string; at: number; bytes: number };
+type Entry = { name: string; says: string[]; current: boolean; preview: string };
+const DRAWN = `${ENTRIES}.map((e) => ({
+  name: e.querySelector('b').textContent,
+  says: [...e.querySelectorAll('a > :is(small, .version-state)')].map((s) => s.textContent),
+  current: e.classList.contains('is-current') && e.querySelector('em')?.textContent === 'current',
+  preview: e.querySelector('.version-preview').textContent || decodeURIComponent(e.querySelector('.version-preview img').dataset.src),
+}))`;
+
+describe("Assets: the row of versions under the picture", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let browser: Browser;
+  let dashboard: { server: ChildProcess; base: string };
+  let assets: string;
+
+  const open = async (viewport: Viewport, query: string, ready = ROW) => {
+    await browser.viewport(viewport);
+    await browser.open(`${assets}?${query}`, ready);
+  };
+  const pick = (version: number) =>
+    browser.evaluate(`document.querySelector('.version-entry[data-version="${version}"] a').click()`);
+  const reading = () => browser.evaluate<Record<string, string>>(READING);
+  const asked = () => browser.evaluate<Asked[]>(ASKED);
+
+  before(async () => {
+    const { world, config } = await storeOfVersions(OTHER_ASSETS);
+    rmSync(join(world.store, "anvil", "picture", "r1", "front.png"));
+    dashboard = await startDashboard(["--config", config], { env: world.env });
+    assets = `${dashboard.base}/p/demo/assets`;
+    browser = await Browser.launch(chromium as string, { webgl: true });
+    await browser.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+  });
+
+  after(async () => {
+    await browser?.close();
+    dashboard?.server.kill();
+  });
+
+  for (const viewport of BOTH) {
+    test(`five versions stand in order, oldest first, and the current one is marked, at ${viewport.name}`, async () => {
+      await open(viewport, "type=2d&asset=lantern", `${isShown(5)} && ${PICTURE}`);
+      const drawn = await browser.evaluate<Entry[]>(DRAWN);
+      assert.deepEqual(
+        drawn.map(({ name, says, current }) => [name, ...says, current]),
+        [
+          ["Version 1", "12 Dec", "approved", "first version", false],
+          ["Version 2", "14 Dec", "approved", `“${HANDLE}”`, false],
+          ["Version 3", "15 Dec · 2 tries", "checked", "added: shape, 2 tries", false],
+          ["Version 4", "16 Dec", "failed", `“${GLASS}”`, false],
+          ["Version 5", "17 Dec", "checked", `“${RENT_IT}”`, true],
+        ],
+      );
+      assert.equal(drawn[3]?.preview, "no result");
+      assert.match(drawn[4]?.preview ?? "", /game\/final-5\/still\.png\?w=160/);
+      const layout = await browser.evaluate<Record<string, boolean>>(`(() => {
+        const row = ${ROW}.getBoundingClientRect();
+        const list = document.querySelector('.version-list');
+        const hero = document.querySelector('.asset-hero');
+        return {
+          page: document.documentElement.scrollWidth > innerWidth,
+          hero: hero.scrollWidth > hero.clientWidth,
+          rowWithin: row.left >= 0 && row.right <= innerWidth,
+          scrollsInside: list.scrollWidth > list.clientWidth,
+          under: document.querySelector('.asset-lit').getBoundingClientRect().bottom <= row.top,
+        };
+      })()`);
+      assert.deepEqual(layout, {
+        page: false,
+        hero: false,
+        rowWithin: true,
+        scrollsInside: viewport === PHONE,
+        under: true,
+      });
+      const text = await browser.evaluate<string>(`${ROW}.innerText`);
+      assert.match(text, /5 versions/);
+      assert.match(text, /2 approved · 1 failed/);
+      assert.equal(
+        await browser.evaluate("document.querySelector('.version-now').textContent"),
+        "Version 5 of 5 · current",
+      );
+    });
+
+    test(`nothing covers the picture, one control is coral, and no stored name is text, at ${viewport.name}`, async () => {
+      await open(
+        viewport,
+        "type=2d&asset=lantern",
+        `${isShown(5)} && ${PICTURE} && document.querySelector('.regenerate-open')`,
+      );
+      const covered = await browser.evaluate<string[]>(`(() => {
+        const r = document.querySelector('.asset-hero .asset-lit').getBoundingClientRect();
+        const points = [0.1, 0.5, 0.9].flatMap((x) => [0.05, 0.4, 0.75].map((y) => [r.x + r.width * x, r.y + r.height * y]));
+        return points.map(([x, y]) => document.elementFromPoint(x, y)).filter((e) => !e?.closest('.asset-lit')).map((e) => e?.className ?? 'none');
+      })()`);
+      assert.deepEqual(covered, []);
+      const coral = await browser.evaluate<string[]>(CORAL);
+      assert.equal(coral.length, 1, coral.join(" | "));
+      for (const version of [5, 4, 3, 2, 1]) {
+        await pick(version);
+        await browser.until(isShown(version), `Version ${version}`);
+        const seen = await browser.evaluate<string>(
+          "[document.querySelector('.asset-view').innerText, ...[...document.querySelectorAll('.asset-view :is([aria-label], [title])')].flatMap((e) => [e.ariaLabel ?? '', e.title])].join('\\n')",
+        );
+        assert.doesNotMatch(seen, ROUND_NAMES);
+      }
+    });
+
+    test(`picking Version 2 changes the picture, the reading line, the steps and the address, and a reload keeps it, at ${viewport.name}`, async () => {
+      await open(viewport, "type=2d&asset=lantern", isShown(5));
+      await pick(2);
+      const isSecond = `${isShown(2)} && /picture\\/r2\\/front/.test(${PICTURE}) && ${param("version")} === '2' && ${STEPS}.join() === 'Picture'`;
+      await browser.until(isSecond, "Version 2");
+      const said = await reading();
+      assert.match(said["Version 2"] ?? "", /14 Dec 2026.*approved.*started from Version 1/);
+      assert.match(said.Changed ?? "", /prompt: \+ “thin wire handle”/);
+      assert.match(said.Changed ?? "", /seed 41 → 57/);
+      assert.equal(said.Why, `“${HANDLE}”, your comment when you regenerated`);
+      assert.match(
+        said["Made with"] ?? "",
+        /^picture model, revision 9be02d1 · this computer, RTX 3070 8 GB · 38 s · cost not recorded/,
+      );
+      assert.equal(
+        await browser.evaluate("document.querySelector('.version-now').textContent"),
+        "Version 2 of 5 · Version 5 is current",
+      );
+      await browser.open(await browser.evaluate<string>("location.href"), isSecond);
+    });
+
+    test(`a failed version has its place, its fault and no result, at ${viewport.name}`, async () => {
+      await open(viewport, "type=2d&asset=lantern&version=4", isShown(4));
+      assert.equal(
+        await browser.evaluate("document.querySelector('.asset-hero .no-result').textContent"),
+        "Version 4 made no result. The shape step failed.",
+      );
+      const said = await reading();
+      assert.match(said.Changed ?? "", /^resolution 512 → 1024/);
+      assert.match(said.Why ?? "", new RegExp(`^“${GLASS}”`));
+      assert.match(said.Fault ?? "", /^out of GPU memory after 2 min 04 s on this computer, RTX 3070 8 GB/);
+      assert.equal(said["Made with"], undefined);
+    });
+
+    test(`the link in the reading line opens every step in Details, at ${viewport.name}`, async () => {
+      await open(viewport, "type=2d&asset=lantern&version=3", `${isShown(3)} && ${STEPS}.length`);
+      await browser.evaluate("document.querySelector('.version-reading [data-action=\"asset-details\"]').click()");
+      await browser.until("document.querySelector('.step-line').getBoundingClientRect().width > 0", "the steps");
+    });
+
+    test(`an asset from before the feature says what is not recorded, at ${viewport.name}`, async () => {
+      await open(viewport, "type=2d&asset=anvil&version=2", isShown(2));
+      const second = await reading();
+      assert.match(second.Changed ?? "", /^seed 12 → 30/);
+      assert.equal(second.Why, "not recorded");
+      assert.match(second["Made with"] ?? "", /place not recorded · time not recorded · cost not recorded/);
+      await pick(3);
+      await browser.until(isShown(3), "Version 3");
+      assert.equal((await reading()).Changed, "nothing recorded differs from Version 2");
+      const [first] = await browser.evaluate<Entry[]>(DRAWN);
+      assert.equal(first?.preview, "file not on this computer");
+      assert.equal(await browser.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
+    });
+
+    test(`a long row opens at the version on show and scrolls inside itself, at ${viewport.name}`, async () => {
+      await open(viewport, "type=2d&asset=oil-lamp&version=20", isShown(20));
+      const seen = await browser.evaluate<{ inView: boolean; sideways: boolean; long: boolean }>(`(() => {
+        const list = document.querySelector('.version-list').getBoundingClientRect();
+        const at = document.querySelector('.version-entry[data-version="20"]').getBoundingClientRect();
+        return { inView: at.left >= list.left && at.right <= list.right, sideways: document.documentElement.scrollWidth > innerWidth, long: ${ENTRIES}.length === ${MANY} };
+      })()`);
+      assert.deepEqual(seen, { inView: true, sideways: false, long: true });
+      const months = await browser.evaluate(
+        "[...document.querySelectorAll('.version-month')].map((e) => e.textContent)",
+      );
+      assert.deepEqual(months, ["Nov", "Dec"]);
+      if (viewport === PHONE)
+        assert.match(await browser.evaluate("document.querySelector('.version-older').innerText"), /^‹ \d+ older$/);
+      await browser.key("Home");
+      await browser.until(isShown(1), "the oldest");
+      await browser.key("End");
+      await browser.until(isShown(MANY), "the newest");
+      const last = `(() => { const list = document.querySelector('.version-list').getBoundingClientRect(); const e = ${ENTRIES}.at(-1).getBoundingClientRect(); return e.right <= list.right + 1 && e.left >= list.left; })()`;
+      assert.equal(await browser.evaluate(last), true);
+    });
+  }
+
+  const SEEN_FROM = `[${VIEW}.dataset.azimuth, Number(${VIEW}.dataset.distance).toFixed(3)]`;
+  const press = (label: string) =>
+    browser.evaluate(
+      `[...document.querySelectorAll('.model-viewer button')].find((b) => [b.textContent.trim(), b.ariaLabel, b.title].includes(${JSON.stringify(label)})).click()`,
+    );
+
+  test("P and N go from model to model with the same angle and zoom, also over a version with no result", async () => {
+    await open(LAPTOP, "type=3d&asset=lantern&version=3", `${isShown(3)} && ${LOADED}`);
+    await press("Side");
+    const side = await browser.evaluate<string[]>(SEEN_FROM);
+    await browser.key("n");
+    await browser.until(`${isShown(4)} && !${VIEW}`, "the failed version");
+    await browser.key("n");
+    await browser.until(`${isShown(5)} && /game\\/final-5/.test(${MODEL}) && ${LOADED}`, "the model of Version 5");
+    assert.equal((await browser.evaluate<string[]>(SEEN_FROM))[0], side[0]);
+    await browser.key("p");
+    await browser.key("p");
+    await browser.until(`${isShown(3)} && ${LOADED}`, "the model of Version 3");
+    assert.deepEqual(await browser.evaluate(SEEN_FROM), side);
+    await browser.key("p");
+    await browser.until(`${isShown(2)} && /picture\\/r2/.test(${PICTURE})`, "the picture of a version with no model");
+  });
+
+  test("the keys that were there do what they did", async () => {
+    await open(LAPTOP, "type=3d&asset=lantern", `${isShown(5)} && ${LOADED}`);
+    const pressed = `[...document.querySelectorAll('.mv-surface button')].find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent`;
+    await browser.key("4");
+    assert.equal(await browser.evaluate(pressed), "Mesh only");
+    await browser.key("1");
+    assert.equal(await browser.evaluate(pressed), "Texture");
+    await browser.evaluate("document.querySelector('.mv-clips button, .mv-animations button').click()");
+    await browser.until(`${VIEW}.dataset.drawing === 'true'`, "the clip to play");
+    await browser.evaluate("document.activeElement.blur()");
+    await browser.key(" ");
+    await browser.until(`${VIEW}.dataset.drawing === 'false'`, "Space to stop it");
+    const moment = "document.querySelector('.mv-moment input').value";
+    const at = await browser.evaluate<string>(moment);
+    await browser.key(".");
+    assert.notEqual(await browser.evaluate(moment), at);
+    await browser.key(",");
+    assert.equal(Number(await browser.evaluate(moment)).toFixed(2), Number(at).toFixed(2));
+    await browser.key("i");
+    await browser.until("document.querySelector('.asset-details').getBoundingClientRect().width", "the details");
+    await browser.key("i");
+    await open(LAPTOP, "type=2d&asset=lantern&version=2", `${isShown(2)} && document.querySelector('a[data-go=next]')`);
+    await browser.key("ArrowRight");
+    await browser.until(`${NAME} !== 'lantern'`, "the next asset");
+    assert.equal(await browser.evaluate(param("version")), null);
+    await browser.key("k");
+    await browser.until(`${NAME} === 'lantern' && ${isShown(5)}`, "the asset before, at its current version");
+    await browser.key("c");
+    await browser.until("document.querySelector('.asset-compare .compare-step')", "the comparison");
+    await browser.key("Escape");
+    await browser.until(ROW, "the asset again");
+    await browser.key("Escape");
+    await browser.until("!document.querySelector('.asset-view')", "the list");
+  });
+
+  test("tries stand inside their version, and each one opens large", async () => {
+    await open(LAPTOP, "type=3d&asset=lantern&version=3", `${isShown(3)} && ${LOADED}`);
+    const tries = "[...document.querySelectorAll('.version-reading .version-try')]";
+    assert.deepEqual(await browser.evaluate(`${tries}.map((e) => e.textContent)`), ["seed 7", "seed 8"]);
+    for (const [index, folder] of ["r2-1", "r2-2"].entries()) {
+      await browser.evaluate(`${tries}[${index}].click()`);
+      await browser.until(`${MODEL}.includes('/${folder}/') && ${LOADED} && ${isShown(3)}`, `try ${index + 1}`);
+      assert.equal(await browser.evaluate(`${tries}[${index}].getAttribute('aria-current')`), "true");
+    }
+  });
+
+  test("a filter narrows the row, says so, and P and N follow it", async () => {
+    await open(LAPTOP, "type=3d&asset=lantern", isShown(5));
+    const filters = "[...document.querySelectorAll('.version-filters button')]";
+    assert.deepEqual(await browser.evaluate(`${filters}.map((e) => e.textContent)`), [
+      "all 5",
+      "with a model 2",
+      "approved 2",
+    ]);
+    await browser.evaluate(`${filters}[1].click()`);
+    await browser.until(`${ENTRIES}.length === 2`, "the versions with a model");
+    assert.match(await browser.evaluate(`${ROW}.innerText`), /showing 2 of 5/);
+    await browser.key("p");
+    await browser.until(isShown(3), "the model before");
+    await browser.evaluate(`${filters}[0].click()`);
+    await browser.until(`${ENTRIES}.length === 5`, "every version");
+  });
+
+  test("an asset with one version has no row", async () => {
+    await open(LAPTOP, "asset=teapot", `${PICTURE} && ${STEPS}.length`);
+    assert.equal(await browser.evaluate(`Boolean(${ROW})`), false);
+  });
+
+  test("an old address that names a file or a step opens the version that holds it", async () => {
+    await open(LAPTOP, "type=3d&asset=lantern&model=lantern/shape/r2-1/model.glb", `${isShown(3)} && ${LOADED}`);
+    assert.match(await browser.evaluate(MODEL), /r2-1/);
+    await open(LAPTOP, "type=2d&asset=lantern&stage=picture", isShown(5));
+    await open(LAPTOP, "type=2d&asset=lantern&version=9", isShown(5));
+    await browser.until(`${STEPS}.length`, "the steps of the current version");
+  });
+
+  const PREVIEW = /\/thumb\/oil-lamp\/.*w=160/;
+  const previews = async () => (await asked()).filter(({ url }) => PREVIEW.test(url));
+
+  for (const version of [MANY, 20])
+    test(`${MANY} versions ask for one line and the previews in view, opened at Version ${version}`, async () => {
+      await open(LAPTOP, `type=2d&asset=oil-lamp&version=${version}`, `${isShown(version)} && ${STEPS}.length`);
+      await browser.until("document.querySelector('.version-preview img[src]')?.complete", "a preview");
+      await browser.evaluate("new Promise((done) => setTimeout(done, 600))");
+      const all = await asked();
+      const line = all.filter(({ url }) => url.includes("/api/asset-versions"));
+      const drawn = all.filter(({ url }) => PREVIEW.test(url));
+      const steps = all.filter(({ url }) => url.includes("/api/asset-steps"));
+      const large = all.filter(({ url }) => /\/(img|file)\/oil-lamp\//.test(url));
+      assert.equal(line.length, 1);
+      assert.ok((line[0]?.bytes ?? 0) <= 64 * 1024, `the line is ${line[0]?.bytes} bytes`);
+      assert.equal(steps.length, 1, "the step report of the version on show only");
+      assert.ok(drawn.length > 5 && drawn.length <= 14, `${drawn.length} previews`);
+      const bytes = [...line, ...drawn].reduce((sum, each) => sum + each.bytes, 0);
+      assert.ok(bytes > 0 && bytes <= 600 * 1024, `${bytes} bytes`);
+      assert.equal(large.length, 1, large.map(({ url }) => url).join("\n"));
+      assert.ok(
+        drawn.every(({ at }) => at >= (large[0]?.at ?? Infinity)),
+        "the picture on show is asked first",
+      );
+    });
+
+  test(`scrolling the whole row asks for each preview once`, async () => {
+    await open(LAPTOP, "type=2d&asset=oil-lamp", isShown(MANY));
+    await browser.evaluate(`(async () => {
+      const list = document.querySelector('.version-list');
+      for (let left = list.scrollWidth; left > -400; left -= 400) {
+        list.scrollLeft = left;
+        await new Promise((done) => setTimeout(done, 60));
+      }
+    })()`);
+    const every = "[...document.querySelectorAll('.version-preview img')].every((e) => e.src && e.complete)";
+    await browser.until(every, "every preview");
+    await browser.key("Home");
+    await browser.until(isShown(1), "the oldest");
+    const drawn = await previews();
+    assert.equal(new Set(drawn.map(({ url }) => url)).size, drawn.length, "each once");
+    assert.equal(drawn.length, MANY - 2, "one for each version with a result");
+    const bytes = drawn.reduce((sum, each) => sum + each.bytes, 0);
+    assert.ok(bytes <= 1.6 * 1024 * 1024, `${bytes} bytes`);
+  });
+});

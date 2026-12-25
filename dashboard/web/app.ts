@@ -19,7 +19,7 @@ import {
   type Drawing,
   loadComparison,
   loadVersions,
-  ownersOfFiles,
+  ownerOf,
   ownerText,
   pairText,
   pairToCompare,
@@ -30,8 +30,7 @@ import {
   type StepFacts,
   type StripStep,
   stepLine,
-  type VersionHeading,
-  versionEntry,
+  type ShownVersion,
   versionInFull,
   versionsOfAsset,
   whatMadeIt,
@@ -89,6 +88,21 @@ import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPag
 import { ICONS, type IconKey, stepIcon } from "./icons.ts";
 import { type Modelled, type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
 import { showStill } from "./idea-assets.ts";
+import {
+  forgetLine,
+  initVersionRow,
+  type LineEntry,
+  lineOf,
+  lineProblem,
+  loadLine,
+  modelIn,
+  noResultText,
+  pictureIn,
+  settleVersionRow,
+  versionKeys,
+  versionNow,
+  versionRow,
+} from "./version-row.ts";
 import { NEXT_ON_OTHERS } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
@@ -939,9 +953,25 @@ async function loadAssetVersions(force: boolean) {
   const wanted = galleryAsset();
   const pair = comparedPair();
   if (!pair) forgetComparison();
-  if (wanted === null) return forgetVersions();
-  await Promise.all([loadVersions(wanted, force, getJson), pair && loadComparison(wanted, pair, force, getJson)]);
-  if (galleryAsset() === wanted) render();
+  if (wanted === null) {
+    forgetLine();
+    return forgetVersions();
+  }
+  const named = shownNumber(wanted) ?? (Number(filters().get("version")) || undefined);
+  const first = shownVersions(wanted) && !isRecorded(wanted, named) ? undefined : named;
+  const renderIfOpen = () => {
+    if (galleryAsset() === wanted) render();
+  };
+  await Promise.all([
+    loadLine(wanted, force, getJson).then(renderIfOpen),
+    loadVersions(wanted, first, force, getJson).then(renderIfOpen),
+    pair && loadComparison(wanted, pair, force, getJson).then(renderIfOpen),
+  ]);
+  if (galleryAsset() !== wanted) return;
+  if (first !== undefined && !shownVersions(wanted)) await loadVersions(wanted, undefined, force, getJson);
+  const shown = shownNumber(wanted);
+  if (galleryAsset() === wanted && isRecorded(wanted, shown)) await loadVersions(wanted, shown, false, getJson);
+  renderIfOpen();
 }
 
 let loadsInFlight = 0;
@@ -1569,6 +1599,7 @@ function render() {
   showGrid(keepGrid);
   keepCurrentInFilm();
   dockTurntable(turntableSlotOnPage(), keepTurntable);
+  settleVersionRow();
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1750,7 +1781,7 @@ function filters(): URLSearchParams {
   return new URLSearchParams(location.search);
 }
 
-const OF_ONE_ASSET = ["version", "round", "compare"];
+const OF_ONE_ASSET = ["version", "round", "compare", "picture"];
 const comparedPair = () => (galleryAsset() === null ? null : filters().get("compare"));
 
 function hrefHere(changes: Record<string, string | null>): string {
@@ -2449,15 +2480,44 @@ const shownVersions = (asset: string): AssetVersions | undefined => {
   return found?.versions.length ? found : undefined;
 };
 
-function shownVersion(asset: string): VersionHeading | undefined {
+const isRecorded = (asset: string, number: number | undefined) =>
+  shownVersions(asset)?.versions.some(({ version }) => version === number) ?? false;
+
+function shownNumber(asset: string): number | undefined {
+  const line = lineOf(asset);
   const found = shownVersions(asset);
+  if (!line && !(lineProblem(asset) && found)) return undefined;
   const params = filters();
   const asked = { version: params.get("version"), model: params.get("model"), stage: params.get("stage") };
-  return found && chosenVersion(found, asked);
+  const needsTheSteps = asked.version === null && (asked.model !== null || asked.stage !== null);
+  if (needsTheSteps && !versionsOfAsset(asset)) return undefined;
+  const versions = (line ?? found)?.versions.map(({ version }) => version) ?? [];
+  return chosenVersion({ versions, current: line?.current ?? null, held: found?.held ?? [] }, asked);
 }
 
-const stepsShown = (asset: string): StepFacts[] =>
-  shownVersions(asset)?.steps.get(shownVersion(asset)?.version ?? 0) ?? [];
+const shownEntry = (asset: string): LineEntry | undefined =>
+  lineOf(asset)?.versions.find(({ version }) => version === shownNumber(asset));
+
+const asShown = ({ version, at, why, changed }: LineEntry): ShownVersion => ({
+  version,
+  at,
+  comment: why?.said ?? null,
+  started_from: changed?.since ?? null,
+});
+
+function shownVersion(asset: string): ShownVersion | undefined {
+  const entry = shownEntry(asset);
+  const recorded = shownVersions(asset)?.versions.find(({ version }) => version === shownNumber(asset));
+  return recorded ?? (entry && asShown(entry));
+}
+
+function versionsWithQueued(asset: string): AssetVersions | undefined {
+  const found = shownVersions(asset);
+  const queued = lineOf(asset)?.versions.filter(({ version }) => !isRecorded(asset, version)) ?? [];
+  return found && { ...found, versions: [...found.versions, ...queued.map(asShown)] };
+}
+
+const stepsShown = (asset: string): StepFacts[] => shownVersions(asset)?.steps.get(shownNumber(asset) ?? 0) ?? [];
 
 function givenLabel(asset: string, stage: string): string | undefined {
   const label = stageStepOf(asset, stage)?.label;
@@ -2466,7 +2526,7 @@ function givenLabel(asset: string, stage: string): string | undefined {
 
 function assetStations(asset: string): Station[] {
   const { strip = [], next } = boardRow(asset) ?? {};
-  return stationsOf(shownVersions(asset), shownVersion(asset)?.version, strip, next).map((station) =>
+  return stationsOf(versionsWithQueued(asset), shownNumber(asset), strip, next).map((station) =>
     station.facts ? station : { ...station, label: givenLabel(asset, station.stage) ?? station.label },
   );
 }
@@ -2501,6 +2561,8 @@ function assetStages(asset: string): string {
   const problem = shownVersions(asset) ? undefined : versionsOfAsset(asset)?.problem;
   const unread = problem ? `<p class="muted">What made each step could not be read: ${esc(problem)}</p>` : "";
   const version = shownVersion(asset);
+  if (isRecorded(asset, version?.version) && !shownVersions(asset)?.steps.has(version?.version ?? 0))
+    return `${version ? versionInFull(version) : ""}<p class="muted" role="status">Loading the steps…</p>`;
   const now = chosenStation(asset);
   if (!now) return `${refused}${unread}`;
   const stationHref = ({ stage, round }: Station) => {
@@ -2576,34 +2638,51 @@ type ModelFile = Pick<StepFile, "name" | "path" | "url">;
 const recordedModels = (asset: string): ModelVersion[] =>
   state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.models : [];
 
-function versionLinks(asset: string, shown: ModelFile | undefined): string {
-  const found = shownVersions(asset);
-  if (!found || found.versions.length < 2) return "";
-  const current = shownVersion(asset);
-  const entries = found.versions.map((heading) => {
-    const model = shown && resultModel(found.steps.get(heading.version) ?? [], shown.path);
-    const href = hrefHere({ version: String(heading.version), round: null, model: model?.path ?? null });
-    return versionEntry(heading, href, heading === current);
+function rowOf(asset: string, shownFile: string | undefined): string {
+  const line = lineOf(asset);
+  const entry = shownEntry(asset);
+  if (!line || !entry) return "";
+  const { current } = line;
+  const isComparable = entry.results.length > 0 && isRecorded(asset, entry.version);
+  const isOlder = current !== null && current !== entry.version;
+  const other = { round: null, model: null, picture: null };
+  return versionRow({
+    line,
+    shown: entry.version,
+    shownFile,
+    waitsForYou: entry.current && boardRow(asset)?.state === "waiting-for-you",
+    compareWithCurrent: isComparable && isOlder ? hrefHere({ compare: pairText(entry.version, current) }) : undefined,
+    links: {
+      version: (version) => hrefHere({ ...other, version: String(version) }),
+      made: (version, kind, path) =>
+        hrefHere({ ...other, version: String(version), [kind]: path, ...(kind === "model" ? { type: "3d" } : {}) }),
+    },
   });
-  return `<div class="model-versions" role="group" aria-label="Versions of the asset"><div class="gallery-views" data-keep-scroll="versions">${entries.join("")}</div></div>`;
 }
 
 function fromAnotherVersion(asset: string, path: string | undefined, what: string): string {
   const found = shownVersions(asset);
-  const current = shownVersion(asset);
-  const owner = path && found ? ownersOfFiles(found).get(path) : undefined;
-  if (!owner || !current || owner.version === current.version) return "";
+  const current = shownNumber(asset);
+  const owner = path && found ? ownerOf(found, path) : undefined;
+  if (!owner || current === undefined || owner.version === current || !found?.steps.has(current)) return "";
   const isKept = stepsShown(asset).some(({ files }) => files.some((file) => file.path === path));
   return isKept
     ? ""
-    : `<p class="note other-version">Version ${current.version} has no ${what} of its own: this is the one of Version ${owner.version}.</p>`;
+    : `<p class="note other-version">Version ${current} has no ${what} of its own: this is the one of Version ${owner.version}.</p>`;
 }
+
+const modelFile = (path: string): ModelFile => ({ path, name: path.split("/").at(-1) ?? path, url: fileUrl(path) });
 
 function finishedModel(asset: string): ModelFile | undefined {
   const asked = filters().get("model");
   const newest = boardRow(asset)?.model?.model;
-  const ofVersion = asked === null ? resultModel(stepsShown(asset), newest) : undefined;
-  if (ofVersion) return { ...ofVersion, url: fileUrl(ofVersion.path) };
+  const line = lineOf(asset);
+  const entry = shownEntry(asset);
+  const ofVersion = line && entry ? modelIn(line, entry, [asked, newest]) : undefined;
+  if (ofVersion && (asked === null || ofVersion.path === asked)) return modelFile(ofVersion.path);
+  const ofSteps = resultModel(stepsShown(asset), newest);
+  if (asked === null && ofSteps) return modelFile(ofSteps.path);
+  if (asked === null && entry) return undefined;
   const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
   const made = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
   const models: ModelFile[] = [
@@ -2612,35 +2691,56 @@ function finishedModel(asset: string): ModelFile | undefined {
   ];
   const found = models.findLast((file) => file.path === asked);
   if (!found && asked && state.timelineOf !== asset) return undefined;
-  return found ?? models.findLast((file) => file.path === newest);
+  return found ?? (ofVersion ? modelFile(ofVersion.path) : models.findLast((file) => file.path === newest));
 }
 
 const MOST_PICTURES = 12;
 
 type ShownPicture = { view: string; path: string };
 
-function versionPictures(asset: string, current: ShownPicture[]): ShownPicture[] {
+const viewIn = (path: string) => (path.split("/").at(-1) ?? path).replace(/\.[^.]+$/, "");
+
+function picturesOfSteps(asset: string, drawn: ShownPicture[]): ShownPicture[] {
   const made = resultPictures(stepsShown(asset));
-  const isOfThisVersion = current.some(({ path }) => made.some((file) => file.path === path));
-  if (isOfThisVersion || !made.length) return current;
+  const isOfThisVersion = drawn.some(({ path }) => made.some((file) => file.path === path));
+  if (isOfThisVersion || !made.length) return drawn;
   const rounds = state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.rounds : [];
   const views = new Map(rounds.flatMap(({ images }) => images.map(({ path, view }) => [path, view] as const)));
-  return made.slice(0, MOST_PICTURES).map(({ path, name }) => ({
-    path,
-    view: views.get(path) ?? name.replace(/\.[^.]+$/, ""),
-  }));
+  return made.slice(0, MOST_PICTURES).map(({ path }) => ({ path, view: views.get(path) ?? viewIn(path) }));
+}
+
+function versionPictures(asset: string, drawn: ShownPicture[]): { pictures: ShownPicture[]; first?: ShownPicture } {
+  const entry = shownEntry(asset);
+  const path = entry && pictureIn(entry, filters().get("picture"));
+  const known = shownVersions(asset)?.steps.has(entry?.version ?? 0) ? picturesOfSteps(asset, drawn) : drawn;
+  if (!path) return { pictures: known };
+  const first = known.find((picture) => picture.path === path);
+  if (first) return { pictures: known, first };
+  const ofLine = { path, view: viewIn(path) };
+  const isOfThisVersion = shownVersions(asset)?.steps.has(entry.version);
+  const others = isOfThisVersion ? known.filter(({ view }) => view !== ofLine.view) : [];
+  return { pictures: [ofLine, ...others].slice(0, MOST_PICTURES), first: ofLine };
 }
 
 function pictureLabel(asset: string, { view, path }: ShownPicture): string {
   const found = shownVersions(asset);
-  const owner = found && ownersOfFiles(found).get(path);
+  const owner = found && ownerOf(found, path);
   return owner ? `${view} · Version ${owner.version}` : view;
 }
 
 function assetHero(id: string, drawn: ShownPicture[]): string {
-  if (filters().has("version") && !versionsOfAsset(id))
+  if (filters().has("version") && !lineOf(id) && !lineProblem(id))
     return `<div class="asset-hero">${waitingFor("gallery", "Loading the version…")}</div>`;
-  const current = versionPictures(id, drawn);
+  const entry = shownEntry(id);
+  const problem = lineProblem(id) ?? (shownVersions(id) && versionsOfAsset(id)?.problem);
+  const outdated = problem
+    ? `<p class="note other-version" role="status">The versions could not be read again: ${esc(problem)}</p>`
+    : "";
+  const hero = (stage: string, shownFile?: string) =>
+    `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(id)}">${outdated}${stage}${rowOf(id, shownFile)}</div>`;
+  if (entry && !entry.results.length)
+    return hero(`<div class="asset-lit no-result"><p>${esc(noResultText(entry))}</p></div>`);
+  const { pictures: current, first } = versionPictures(id, drawn);
   lightboxGroups.gallery = current.map((i) => ({
     src: img(i.path),
     label: `${id} · ${pictureLabel(id, i)}`,
@@ -2651,15 +2751,12 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
   const picked = heroView?.asset === id && heroView.type === type ? heroView : undefined;
   const chosen = picked?.view;
   const showsModel = model !== undefined && (picked ? chosen === undefined : type === "3d");
-  const index = Math.max(
-    0,
-    current.findIndex((i) => i.view === chosen),
-  );
-  const shown = current[index];
+  const shown = current.find((i) => i.view === chosen) ?? first ?? current[0];
+  const index = shown ? current.indexOf(shown) : 0;
   const path = shown?.path ?? boardRow(id)?.picture;
   const label = shown ? pictureLabel(id, shown) : "";
   const picture = path
-    ? `<img decoding="async" width="640" height="640" src="${esc(img(path))}" alt="">`
+    ? `<img data-keep="hero:${esc(path)}" decoding="async" width="640" height="640" src="${esc(img(path))}" alt="">`
     : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
   const stage = showsModel
     ? turntableSlot(model.url, id, "turntable-slot")
@@ -2677,12 +2774,9 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
       : model && path
         ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
         : "";
-  const problem = shownVersions(id)?.problem;
-  const outdated = problem
-    ? `<p class="note other-version" role="status">The versions could not be read again: ${esc(problem)}</p>`
-    : "";
   const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
-  return `<div class="asset-hero">${outdated}${versionLinks(id, showsModel ? model : undefined)}${showsModel ? fromAnotherVersion(id, model.path, "3D model") : fromAnotherVersion(id, path, "picture")}${stage}${views}</div>`;
+  const note = showsModel ? fromAnotherVersion(id, model.path, "3D model") : fromAnotherVersion(id, path, "picture");
+  return hero(`${note}${stage}${views}`, showsModel ? model.path : path);
 }
 
 const showsAssetDetails = () => state.assetDetails ?? filters().has("stage");
@@ -2698,7 +2792,11 @@ function neighbourLinks(id: string, listed: string[]): string {
 }
 
 function compareLink(asset: string): string {
-  const pair = pairToCompare(shownVersions(asset)?.versions ?? [], shownVersion(asset));
+  const versions = shownVersions(asset)?.versions ?? [];
+  const pair = pairToCompare(
+    versions,
+    versions.find(({ version }) => version === shownNumber(asset)),
+  );
   return pair
     ? `<a class="btn ghost compare-versions" data-nav href="${esc(hrefHere({ compare: pair }))}" aria-label="Compare versions" title="Compare versions">${icon("compare")}<span class="wide-only">Compare versions</span></a>`
     : "";
@@ -2711,19 +2809,14 @@ function pickedPair(): string | undefined {
 
 function comparedVersions(asset: string, pair: string): string {
   const found = shownVersions(asset);
-  const open = (version: number) => {
-    const model =
-      shownType() === "3d"
-        ? resultModel(found?.steps.get(version) ?? [], filters().get("model") ?? undefined)
-        : undefined;
-    return hrefHere({ compare: null, round: null, version: String(version), model: model?.path ?? null });
-  };
+  const open = (version: number) =>
+    hrefHere({ compare: null, round: null, model: null, picture: null, version: String(version) });
   const view = comparisonView(asset, pair, assetDrawing(asset), { open, versions: found?.versions ?? [] });
   return `<div class="asset-compare" data-keep-scroll="asset-compare" tabindex="-1">${view}</div>`;
 }
 
 const versionToRegenerate = (asset: string) =>
-  state.steps?.runner && !comparedPair() ? shownVersion(asset)?.version : undefined;
+  state.steps?.runner && !comparedPair() && isRecorded(asset, shownNumber(asset)) ? shownNumber(asset) : undefined;
 
 function mainActionOf(asset: string): "review" | "regenerate" | undefined {
   const timeline = state.timelineOf === asset ? state.timeline : undefined;
@@ -2747,9 +2840,15 @@ function assetWindow(id: string, listed: string[], { meta = "", decide = "", her
       ? ""
       : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Steps, pictures, prompt and commands (I)">${icon("advanced")}<span class="wide-only">Details</span></button>`;
   const pair = comparedPair();
+  const line = lineOf(id);
+  const number = shownNumber(id);
+  const now =
+    !pair && line && number !== undefined && line.versions.length > 1
+      ? `<span class="version-now">${esc(versionNow(line, number))}</span>`
+      : "";
   const controls = pair ? "" : `${regenerateOf(id)}${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
   const closeHref = pair ? hrefHere({ compare: null }) : assetHref(undefined, "gallery");
-  const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div>${pair ? "" : openRequests(id)}</header>`;
+  const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div>${now}</div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div>${pair ? "" : openRequests(id)}</header>`;
   if (pair) return `${bar}${comparedVersions(id, pair)}`;
   return `${bar}
   <article class="gallery-asset">${hero}${details === undefined ? "" : `<div id="asset-details" class="asset-details" data-keep-scroll="asset-details"${isOpen ? "" : " hidden"}>${details}</div>`}</article>`;
@@ -2783,9 +2882,9 @@ function galleryAssetView(listed: string[]): string {
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
   const found = shownVersions(id);
-  const owners = found ? ownersOfFiles(found) : new Map();
   const version = shownVersion(id);
   const batch = stepsShown(id).findLast((step) => !step.kept && step.batch)?.batch?.title ?? null;
+  const isOneOfMany = (lineOf(id)?.versions.length ?? 0) > 1;
   const rounds = timeline.rounds
     .map((r, n) => {
       lightboxGroups[`round-${n}`] = r.images.map((i) => ({
@@ -2793,14 +2892,14 @@ function galleryAssetView(listed: string[]): string {
         label: `${id} · ${pictureLabel(id, i)}`,
         view: i.view,
       }));
-      const owner = r.images.map(({ path }) => owners.get(path)).find(Boolean);
+      const owner = r.images.map(({ path }) => found && ownerOf(found, path)).find(Boolean);
       return `<li data-round="${esc(r.round)}"><div class="label">${icon("history", "sm")} ${owner ? esc(ownerText(owner)) : `<span class="not-recorded">version: not recorded</span>`} <span class="faint">· ${esc(new Date(r.at).toLocaleString())}</span>${r.current ? ` <span class="chip new current">current</span>` : ""}</div>
         <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(pictureLabel(id, i))}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
     .join("");
   const waiting = asset?.status === "to-review" || asset?.status === "partly";
   return shown({
-    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc([timeline.kind, ...(version ? [ownerText({ version: version.version, batch })] : [])].join(" · "))}</span>`,
+    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc([timeline.kind, ...(version ? (isOneOfMany ? [batch].filter(Boolean) : [ownerText({ version: version.version, batch })]) : [])].join(" · "))}</span>`,
     decide: asset
       ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : `<span><span class="wide-only">Open in </span>Review</span>`}</a>`
       : row?.state === "waiting-for-you" && state.steps?.runner
@@ -3676,10 +3775,8 @@ document.addEventListener("click", (event) => {
   if (nav && !event.metaKey && !event.ctrlKey) {
     event.preventDefault();
     if (nav.matches(".asset-view .crumb a")) return closeAsset();
-    if (nav.matches(".stage-model")) {
-      heroView = undefined;
-      if (narrowWindow.matches) state.assetDetails = false;
-    }
+    if (nav.matches(".stage-model, .version-entry a, .version-try")) heroView = undefined;
+    if (nav.matches(".stage-model") && narrowWindow.matches) state.assetDetails = false;
     navigate(nav.getAttribute("href") ?? "/");
     if (nav.matches(".line-step")) document.querySelector(".asset-stage")?.scrollIntoView({ block: "nearest" });
     return;
@@ -3820,7 +3917,7 @@ document.addEventListener("click", (event) => {
       assetsShown += ASSET_PAGE;
       return render();
     case "asset-details":
-      state.assetDetails = !showsAssetDetails();
+      state.assetDetails = Boolean(target.closest(".version-reading")) || !showsAssetDetails();
       return render();
     case "hero-view":
       heroView = {
@@ -4048,7 +4145,15 @@ function assetKey(event: KeyboardEvent) {
   const press = (selector: string) => document.querySelector<HTMLElement>(`.asset-view ${selector}`)?.click();
   const next = () => press("[data-go=next]");
   const previous = () => press("[data-go=previous]");
-  const keys: Record<string, () => void> = { j: next, k: previous, i: () => press("[data-action=asset-details]") };
+  const hasItsOwnEnds = event.target instanceof Element && event.target.closest(".asset-details, input");
+  const movesItsOwnEnds = hasItsOwnEnds && ["Home", "End"].includes(event.key);
+  const keys: Record<string, () => void> = {
+    ...(movesItsOwnEnds ? {} : versionKeys()),
+    c: () => press(".compare-versions"),
+    j: next,
+    k: previous,
+    i: () => press(".asset-bar [data-action=asset-details]"),
+  };
   const pictureKeys = { ArrowRight: next, ArrowLeft: previous };
   const run = (turntableSlotOnPage() ? keys : { ...keys, ...pictureKeys })[event.key];
   if (!run) return;
@@ -4339,6 +4444,7 @@ async function refreshWorkflow() {
 }
 
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
+initVersionRow(render);
 initRental({ base: BASE, toast, refresh: render });
 initCapabilities({ base: BASE, toast, render });
 initNewAsset({
