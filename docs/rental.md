@@ -277,7 +277,7 @@ A worker reports `gpu_samples` in its result: one per second with its utilisatio
 
 ## Events
 
-Each change of an instance record is published in the runner's [event stream](runner.md#events) as `thurcast.rental.requested`, `.starting`, `.running`, `.deleted`, `.waiting` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `interrupted`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
+Each change of an instance record is published in the runner's [event stream](runner.md#events) as `thurcast.rental.requested`, `.starting`, `.running`, `.deleted`, `.waiting` or `.refused`. The subject is the instance's name; the correlation is the batch. `deleted` carries why in `ended`: `drained`, `budget`, `max-age`, `interrupted`, `refused`, `stopped`, `start-timeout` or `watchdog`. The watchdog's own deletions are not published.
 
 ## RunPod
 

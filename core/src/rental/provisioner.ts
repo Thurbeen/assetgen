@@ -73,6 +73,7 @@ type Session = {
   limitReason?: string;
 };
 
+const PROVIDER_CLOCK_AHEAD_MS = 5_000;
 const INTERRUPTING = new Set<InstanceEnd>(["interrupted", "stopped", "max-age"]);
 
 type Ceiling = { name: string; ceiling: number; spent: () => number };
@@ -514,14 +515,22 @@ export function openRentals({
   ): Promise<{ url: string } | { problem: string; ended: InstanceEnd }> {
     const allowedMs = startTimeoutMs(rentals, group.spec.startup_seconds);
     const deadline = Date.now() + allowedMs;
-    const limitReached = (): { problem: string; ended: InstanceEnd } | undefined => {
+    const atTheCeiling = ({ name, ceiling }: Pick<Ceiling, "name" | "ceiling">) => ({
+      problem: `${name} ${usd(ceiling)} was reached while the instance ${instance.id} was starting: it was deleted`,
+      ended: "budget" as const,
+    });
+    const atItsOldest = { problem: tooOld(instance.id), ended: "max-age" as const };
+    const limitReached = () => {
       const reached = ceilingsOf(group, account).find(({ ceiling, spent }) => spent() >= ceiling);
-      if (reached)
-        return {
-          problem: `${reached.name} ${usd(reached.ceiling)} was reached while the instance ${instance.id} was starting: it was deleted`,
-          ended: "budget",
-        };
-      return Date.now() >= oldestAt(record) ? { problem: tooOld(instance.id), ended: "max-age" } : undefined;
+      if (reached) return atTheCeiling(reached);
+      return Date.now() >= oldestAt(record) ? atItsOldest : undefined;
+    };
+    const limitTheProviderStoppedAt = () => {
+      const stopAt = Date.parse(record.stop_at ?? "");
+      if (!(Date.now() + PROVIDER_CLOCK_AHEAD_MS >= stopAt)) return undefined;
+      return stopAt >= oldestAt(record)
+        ? atItsOldest
+        : atTheCeiling(nearestCeiling(group, account, record.price_per_hour));
     };
     for (;;) {
       if (stopping) return { problem: "the runner was stopped", ended: "stopped" };
@@ -533,7 +542,8 @@ export function openRentals({
         .catch((error: unknown) => (error instanceof ProviderError ? instance : Promise.reject(error)));
       if (!now || ["stopped", "failed", "deleted"].includes(now.status))
         return (
-          limitReached() ?? {
+          limitReached() ??
+          limitTheProviderStoppedAt() ?? {
             problem: `the instance ${instance.id} ended as ${now?.status ?? "deleted"} before its worker answered`,
             ended: "interrupted",
           }

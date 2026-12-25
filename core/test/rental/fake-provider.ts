@@ -28,6 +28,8 @@ export type FakeBehaviour = {
   cut_input_transfers: number;
   prices_down: boolean;
   ignore_stop_at: boolean;
+  stop_early_ms: number;
+  billed_share: number;
   silent_posts: number;
   lost_post_answers: number;
   silent_questions: number;
@@ -127,6 +129,8 @@ const behaviour: FakeBehaviour = {
   cut_input_transfers: 0,
   prices_down: false,
   ignore_stop_at: false,
+  stop_early_ms: 0,
+  billed_share: 1,
   silent_posts: 0,
   lost_post_answers: 0,
   silent_questions: 0,
@@ -372,7 +376,7 @@ function addPod(body: Record<string, unknown>): Pod {
     status: "PROVISIONING",
     image: body["image"] as string,
     gpu: { id: gpu.id, count },
-    cost: Number(((behaviour.prices[gpu.id]?.[cloud] ?? 0) * count).toFixed(4)),
+    cost: Number(((behaviour.prices[gpu.id]?.[cloud] ?? 0) * count * behaviour.billed_share).toFixed(4)),
     body,
     createdAt: new Date().toISOString(),
     startedAt: null,
@@ -389,7 +393,7 @@ function addPod(body: Record<string, unknown>): Pod {
         stopWorker(pod);
         pod.status = "EXITED";
       },
-      Math.min(Date.parse(String(body["stopAt"])) - Date.now(), MAX_TIMER_MS),
+      Math.min(Date.parse(String(body["stopAt"])) - behaviour.stop_early_ms - Date.now(), MAX_TIMER_MS),
     ).unref();
   return pod;
 }
