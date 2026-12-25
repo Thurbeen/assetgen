@@ -144,7 +144,7 @@ describe("Assets: the inspector turns the finished model on the lit stage", {
   test("the view buttons show before the rounds load, keep their labels, and the focused model keeps focus", async () => {
     await browser.viewport(DESKTOP);
     await reducedMotion(false);
-    await browser.open(page, "document.querySelector('.asset-tile')");
+    await browser.open(`${page}?type=3d`, "document.querySelector('.asset-tile')");
     await browser.evaluate(
       "(() => { const real = window.fetch; window.fetch = (url, init) => String(url).includes('/api/asset?') ? new Promise((done) => { window.releaseRounds = () => done(real(url, init)); }) : real(url, init); })()",
     );
