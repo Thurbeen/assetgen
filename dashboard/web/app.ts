@@ -998,7 +998,7 @@ async function loadOpenPanels() {
   const stage = filters().get("stage");
   await Promise.all([
     stage ? loadWholeRow(stage) : undefined,
-    stage ? loadCapabilities().catch(() => undefined) : undefined,
+    stage ? loadCapabilities().catch(readTrackLater) : undefined,
   ]);
   render();
 }
@@ -5408,22 +5408,24 @@ function nextDecision(): string {
 }
 
 function problemOf({ name, title, standing, reason, failure }: Problem): string {
-  if (!failure)
-    return `<p class="problem">${title ? esc(title) : commandName(name)} was refused${reason ? `: ${esc(reason)}` : ""}</p>`;
+  const refusal =
+    standing === "refused"
+      ? `<p class="problem">${title ? esc(title) : commandName(name)} was refused${reason ? `: ${esc(reason)}` : ""}</p>`
+      : "";
+  if (!failure) return refusal;
   const { asset, step, kind, error, others } = failure;
   const made = { kind: "stage" as const, stage: step, state: "done" };
   const next = failedStepNext(asset, { name, standing }, { kind, stage: step, state: "failed" }, [made]);
-  return `<p class="problem">${commandName(asset)} ${commandName(step)}<br>${esc(error)}</p>${next}${others ? `<p class="note">${counted(others, "other failure", "other failures")} in this batch.</p>` : ""}`;
+  return `<p class="problem">${commandName(asset)} ${commandName(step)}<br>${esc(error)}</p>${next}${others ? `<p class="note">${counted(others, "other failure", "other failures")} in this batch.</p>` : ""}${refusal}`;
 }
 
 function failedPanel({ failed, refused, problemBatches, firstProblems }: Track): string {
-  const heading = Object.entries({ Failed: failed, Refused: refused })
-    .filter(([, count]) => count > 0)
-    .map(([word, count]) => `${word} <span class="mono">${count}</span>`)
-    .join(" ");
-  if (!heading) return "";
+  const kinds = Object.entries({ Failed: failed, Refused: refused }).filter(([, count]) => count > 0);
+  if (!kinds.length) return "";
+  const heading = kinds.map(([word, count]) => `${word} <span class="mono">${count}</span>`).join(" ");
+  const label = kinds.map(([word]) => word).join(" and ");
   const more = problemBatches - firstProblems.length;
-  return `<section class="panel" aria-label="Failed"><h3>${heading}</h3>${firstProblems.map(problemOf).join("")}${more > 0 ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.runs}">See ${counted(more, "more batch", "more batches")} on Activity</a>` : ""}</section>`;
+  return `<section class="panel" aria-label="${label}"><h3>${heading}</h3>${firstProblems.map(problemOf).join("")}${more > 0 ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.runs}">See ${counted(more, "more batch", "more batches")} on Activity</a>` : ""}</section>`;
 }
 
 const REASONS_SHOWN = 3;

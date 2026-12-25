@@ -26,6 +26,9 @@ const PROBLEMS_SHOWN = 3;
 
 const trackStep = ({ needs: _needs, shown: _shown, ...step }: PathStep): TrackStep => step;
 
+export const countRefused = (batches: Pick<PathBatch, "standing">[]) =>
+  batches.filter(({ standing }) => standing === "refused").length;
+
 const isProblem = ({ failure, standing }: PathBatch) => failure !== undefined || standing === "refused";
 
 export const problemOf = ({ name, title, standing, reason, failure }: Problem): Problem => ({
@@ -54,7 +57,7 @@ export function trackOf(config: Config): Track {
     finished: answers.finished.assets,
     blocked: answers.blocked,
     failed: answers.failed,
-    refused: problems.filter(({ failure }) => !failure).length,
+    refused: countRefused(problems),
     problemBatches: problems.length,
     firstProblems: problems.slice(0, PROBLEMS_SHOWN).map(problemOf),
   };

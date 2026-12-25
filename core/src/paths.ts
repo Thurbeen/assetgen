@@ -111,12 +111,14 @@ const placeAsked = (placement: Step["placement"]): Place | undefined =>
 const didRun = ({ state, run, started_at: startedAt }: Step) =>
   state === "done" || state === "running" || run?.where !== undefined || startedAt !== undefined;
 
-const placeRecorded = (step: Step): Place | undefined =>
-  step.run?.where?.placement ?? (step.rental && didRun(step) ? "rented" : undefined);
+const placeItRan = (step: Step): Place | undefined => {
+  if (!didRun(step)) return undefined;
+  return step.run?.where?.placement ?? (step.rental ? "rented" : placeAsked(step.placement));
+};
 
 function placesOf(steps: Step[]): Place[] {
-  const recorded = unique(steps.flatMap((step) => placeRecorded(step) ?? []));
-  if (recorded.length) return recorded;
+  const ran = unique(steps.flatMap((step) => placeItRan(step) ?? []));
+  if (ran.length) return ran;
   const asked = unique(steps.flatMap(({ placement }) => placeAsked(placement) ?? []));
   return asked.length || !steps.length ? asked : ["local"];
 }

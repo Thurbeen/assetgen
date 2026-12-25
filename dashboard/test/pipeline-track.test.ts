@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
-import { problemOf } from "../src/pipeline-track.ts";
+import { countRefused, problemOf } from "../src/pipeline-track.ts";
 import { thurcast } from "./command-support.ts";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 
@@ -70,6 +70,7 @@ test("a live update carries only the first line of a refusal and of an error", (
   assert.equal(problemOf(refused).reason, "the loom is broken");
   const failure = { asset: "mat", step: "weave", kind: "stage", error: "a hole\n  in row 3", others: 0 } as const;
   assert.equal(problemOf({ ...refused, failure }).failure?.error, "a hole");
+  assert.equal(countRefused([refused, refused, { standing: "failed" }]), 2);
 });
 
 test("the paths name the few assets the track draws, and a stage in full names them all", async () => {

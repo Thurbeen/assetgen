@@ -221,7 +221,7 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     }
   });
 
-  test("a panel whose settings could not be read once gets them later", async () => {
+  test("an open panel whose commands could not be read once gets them later", async () => {
     const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `const send = window.fetch;
         window.refused = 0;
@@ -235,7 +235,11 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
         "document.querySelector('.stage-panel')",
       );
       await browser.until("window.refused > 0", "the read that fails", 20_000);
-      await browser.until(CONTROLS, "the settings", 20_000);
+      await browser.until(
+        `/thurcast /.test(document.querySelector('.stage-panel .pf-doors')?.textContent ?? "")`,
+        "the commands of the stage",
+        20_000,
+      );
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     }

@@ -64,7 +64,7 @@ const SHOWN = `(() => {
     })),
     decision: text(document, '.next-decision'),
     finished: text(document, '[aria-label="Finished"]'),
-    failed: text(document, '[aria-label="Failed"]'),
+    failed: text(document, '[aria-label^="Failed"], [aria-label="Refused"]'),
     blocked: text(document, '[aria-label="Blocked"]'),
     page: document.querySelector('main').innerText,
     wide: document.documentElement.scrollWidth > innerWidth,
@@ -314,9 +314,12 @@ describe("the Pipeline page is drawn from the batches", {
       const refusal = { name: "rugs-1", title: "Winter rugs", standing: "refused", reason: "the loom is broken" };
       await send({ failed: 0, refused: 1 }, [refusal]);
       assert.equal(await failed(), "Refused 1Winter rugs was refused: the loom is broken");
+      assert.ok(await browser.evaluate(`document.querySelector('section[aria-label="Refused"]') !== null`));
       const failure = { asset: "chest", step: "fold", kind: "stage", error: "the mesh has a hole", others: 5 };
       await send({ failed: 6, refused: 1 }, [{ name: "boxes-1", standing: "failed", failure }, refusal]);
       assert.match(await failed(), /^Failed 6 Refused 1\s*chest fold.*5 other failures in this batch/);
+      await send({ failed: 6, refused: 1 }, [{ ...refusal, failure }]);
+      assert.match(await failed(), /^Failed 6 Refused 1.*the mesh has a hole.*was refused: the loom is broken/);
       await send({ failed: 0, refused: 0 }, []);
       assert.equal(await failed(), "");
     } finally {

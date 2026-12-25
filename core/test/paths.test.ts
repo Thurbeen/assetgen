@@ -162,16 +162,19 @@ describe("the assets of a step and those that finished their path", () => {
       if (step.state === "done") step.run = { ...step.run, where: { place: "rented", placement: "rented" } };
       else delete step.run;
     }
-    const [queued] = asked.filter(({ stage }) => stage === "fold");
-    assert.ok(queued);
-    Object.assign(queued, { state: "queued", placement: "local", run: undefined });
+    const [queued, ranBeforePlacesWereRecorded] = asked.filter(
+      ({ stage, kind }) => stage === "fold" && kind === "stage",
+    );
+    assert.ok(queued && ranBeforePlacesWereRecorded);
+    Object.assign(ranBeforePlacesWereRecorded, { placement: "cpu", run: undefined });
+    Object.assign(queued, { state: "queued", placement: "local", run: undefined, started_at: undefined });
     for (const step of asked.filter(({ stage }) => stage === "crease")) {
       step.placement = "rented";
       delete step.run;
     }
     assert.deepEqual(
       pathsOf(report).paths[0]?.steps.map(({ where }) => where),
-      [["rented"], ["rented"]],
+      [["cpu", "rented"], ["rented"]],
     );
   });
 });
