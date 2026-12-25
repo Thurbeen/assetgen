@@ -85,7 +85,7 @@ function glbParts(bytes: Buffer): { json: Gltf; rest: Buffer } {
   const end = GLB_HEADER_BYTES + GLB_CHUNK_HEADER_BYTES + length;
   if (bytes.readUInt32LE(GLB_HEADER_BYTES + 4) !== GLB_JSON || end > bytes.length) throw new NotTheFormat();
   const json = JSON.parse(bytes.toString("utf8", GLB_HEADER_BYTES + GLB_CHUNK_HEADER_BYTES, end)) as Gltf;
-  if (typeof json.asset !== "object" || json.asset === null) throw new NotTheFormat();
+  if (typeof json?.asset !== "object" || json.asset === null) throw new NotTheFormat();
   return { json, rest: bytes.subarray(end) };
 }
 

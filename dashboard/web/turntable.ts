@@ -64,16 +64,16 @@ let docked: Viewer | undefined;
 const SLOT = "[data-turntable][data-model]";
 export const turntableSlotOnPage = () => document.querySelector<HTMLElement>(SLOT);
 
-type Held = { focused: HTMLElement | undefined; partsScrolled: number };
+type Held = { focused: HTMLElement | undefined; scrolled: number[] };
 
-const partsOf = (viewer: Viewer | undefined) => viewer?.root.querySelector(".mv-parts");
+const scrollersOf = (viewer: Viewer | undefined) => [...(viewer?.root.querySelectorAll(".mv-tools, .mv-parts") ?? [])];
 
 export const heldInTurntable = (): Held => ({
   focused: docked?.root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined,
-  partsScrolled: partsOf(docked)?.scrollTop ?? 0,
+  scrolled: scrollersOf(docked).map(({ scrollTop }) => scrollTop),
 });
 
-export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled }: Held) {
+export function dockTurntable(slot: HTMLElement | null, { focused, scrolled }: Held) {
   const url = slot?.dataset.model;
   if (!slot || !url) {
     docked?.close();
@@ -87,7 +87,7 @@ export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled
     docked = openViewer(url, label, pose);
   }
   if (!docked.window.open && docked.root.parentElement !== slot) slot.replaceChildren(docked.root);
-  partsOf(docked)?.scrollTo(0, partsScrolled);
+  for (const [index, scroller] of scrollersOf(docked).entries()) scroller.scrollTo(0, scrolled[index] ?? 0);
   if (focused?.isConnected) focused.focus({ preventScroll: true });
 }
 
@@ -124,6 +124,9 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
     if (event.altKey || event.ctrlKey || event.metaKey || !VIEWER_KEYS.has(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
+  });
+  root.addEventListener("mousedown", (event) => {
+    if ((event.target as Element).closest("button")) event.preventDefault();
   });
   root.addEventListener("touchstart", (event) => event.stopPropagation(), { passive: true });
   const closers: (() => void)[] = [];
@@ -275,7 +278,7 @@ async function show(
   };
   const reset = () => {
     lookFrom(MODEL_VIEWS["Three-quarter"]);
-    isHeld = false;
+    isHeld = Boolean(player?.moment().isPlaying);
     pace();
     settle();
   };
@@ -339,10 +342,11 @@ async function show(
   if (!isOpen()) return disposeAll(model, three);
   const textures = await loaded.parser.getDependencies("texture");
   if (!isOpen()) return disposeAll(model, three);
+  const clipsInFile: { name?: string }[] = loaded.parser.json.animations ?? [];
   const { meshes, facts, bounds } = readModel(three, model, {
     unreadTextures: textures.filter((texture) => !texture).length,
     bytes: file.byteLength,
-    clips: loaded.animations.map(({ name }, index) => name || `clip ${index + 1}`),
+    clips: clipsInFile.map(({ name }, index) => name || `clip ${index + 1}`),
     materialInFile: (material) => loaded.parser.associations.get(material)?.materials,
   });
   const dress = dressModel(three, model, meshes, facts);
@@ -432,7 +436,7 @@ async function show(
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       event.stopPropagation();
-      run();
+      if (event.key !== " " || !event.repeat) run();
     };
     root.addEventListener("keydown", onClipKey);
     document.addEventListener("keydown", onClipKey);

@@ -6749,12 +6749,9 @@ body:has(.rv-bar) .toasts {
 .mv-clips {
   flex: 0 0 100%;
   display: flex;
-  gap: 6px 10px;
+  flex-wrap: wrap;
+  gap: 6px;
   min-width: 0;
-  overflow-x: auto;
-}
-.mv-clips .chip {
-  flex: none;
 }
 .mv-playback,
 .mv-moment,

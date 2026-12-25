@@ -117,6 +117,8 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
   const overlays = new Map<Three.Mesh, Three.Mesh>();
   const skeleton = facts.bones ? new three.SkeletonHelper(root) : undefined;
 
+  if (skeleton) skeleton.frustumCulled = false;
+
   const flatOf = (material: Three.Material) => {
     const known = flat.get(material);
     if (known) return known;

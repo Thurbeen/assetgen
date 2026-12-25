@@ -17,6 +17,9 @@ const SIDEWAYS = viewportOf("landscape-667");
 const DANCER = "desk-robot";
 const STILL = "grey-crate";
 const NAMES = CLIPS_AT_24_FRAMES.map(({ name }) => name);
+const MANY = "tin-soldier";
+const NINE = ["stand", "stroll", "camping", "swing", "bow", "startle", "tumble", "drop", "cheer"];
+const UNNAMED = "tin-drum";
 const LOOPS = "sway";
 const ENDS = "topple";
 const ENDS_AT = 0.75;
@@ -86,6 +89,19 @@ describe("the animations of a model", {
     const still = writePng(folder, "still", 64, 48, (x, y) => [200, x * 4, y * 4, 255]);
     const models = {
       [DANCER]: await writeRiggedModel(folder, CLIPS_AT_24_FRAMES, "dancer"),
+      [MANY]: await writeRiggedModel(
+        folder,
+        NINE.map((name, index) => ({
+          ...(CLIPS_AT_24_FRAMES[index % 3] as (typeof CLIPS_AT_24_FRAMES)[number]),
+          name,
+        })),
+        "soldier",
+      ),
+      [UNNAMED]: await writeRiggedModel(
+        folder,
+        [{ ...(CLIPS_AT_24_FRAMES[0] as (typeof CLIPS_AT_24_FRAMES)[number]), name: "" }],
+        "drum",
+      ),
       [STILL]: await writeGlb(folder, "crate", [cube()]),
     };
     const rows = Object.entries(models).map(([id, model]) => ({
@@ -140,6 +156,35 @@ describe("the animations of a model", {
       }
     });
   }
+
+  test("nine clips are all seen on a phone without moving their row", async () => {
+    await open(MANY, PHONE);
+    const outside = await browser.evaluate<string[]>(
+      `(() => { const row = document.querySelector('.mv-clips').getBoundingClientRect(); return ${CLIPS}.filter((b) => { const r = b.getBoundingClientRect(); return r.right > row.right + 1 || r.left < row.left - 1; }).map((b) => b.textContent); })()`,
+    );
+    assert.deepEqual(outside, []);
+  });
+
+  test("a clip without a name has the same name on the page and in the commands", async () => {
+    await open(UNNAMED);
+    const shown = answer(at, "run", "show", UNNAMED) as { models: { animations: string[] }[] };
+    assert.deepEqual(await browser.evaluate(`${CLIPS}.map((b) => b.textContent.trim())`), shown.models[0]?.animations);
+  });
+
+  test("the loop switched off before the first play stays off", async () => {
+    await open(DANCER);
+    await click(LOOP);
+    await click(labelled("Play"));
+    assert.equal(await browser.evaluate(pressed(LOOP)), false);
+  });
+
+  test("Space pauses a clip right after it was chosen with the mouse", async () => {
+    await open(DANCER);
+    await browser.clickAt('.mv-clips button[value="0"]');
+    await browser.until(`${TIME} > 0.1`, "the clip to run");
+    await browser.key(" ");
+    await browser.until(labelled("Play"), "Space to pause the clip");
+  });
 
   test("a model without clips shows nothing for them", async () => {
     await open(STILL);
@@ -250,6 +295,8 @@ describe("the animations of a model", {
       await browser.until(`${VIEW}.dataset.turning === "true"`, "the model to turn by itself");
       await click(clipNamed(LOOPS));
       assert.equal(await browser.evaluate(`${VIEW}.dataset.turning`), "false");
+      await click(labelled("Reset the view"));
+      assert.equal(await browser.evaluate(`${VIEW}.dataset.turning`), "false", "nor after a reset");
     } finally {
       await motion("reduce");
     }
@@ -264,6 +311,12 @@ describe("the animations of a model", {
     await browser.key(" ");
     await browser.until(labelled("Play"), "Space to pause in Review");
     assert.ok(await browser.evaluate(isOnTop(BAR)));
+    await browser.evaluate("document.activeElement.blur()");
+    await browser.key(" ");
+    await browser.until(labelled("Pause"), "Space to play with nothing focused");
+    await browser.evaluate(`${BAR}.focus()`);
+    await browser.key("r");
+    await browser.until("document.activeElement.matches('.inbox-detail textarea')", "R to open the note from the bar");
   });
 
   test("the list counts the clips of a model, and the commands name them", async () => {
@@ -279,6 +332,8 @@ describe("the animations of a model", {
       [
         [DANCER, NAMES],
         [STILL, []],
+        [UNNAMED, ["clip 1"]],
+        [MANY, NINE],
       ],
     );
     const shown = answer(at, "run", "show", DANCER) as { models: { animations: string[] }[] };

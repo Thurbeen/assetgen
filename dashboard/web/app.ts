@@ -3766,7 +3766,7 @@ document.addEventListener("change", (event) => {
 document.addEventListener("keydown", (event) => {
   const typing =
     event.target instanceof HTMLTextAreaElement ||
-    event.target instanceof HTMLInputElement ||
+    (event.target instanceof HTMLInputElement && !event.target.closest(".mv-moment")) ||
     event.target instanceof HTMLSelectElement;
   if (state.switcherOpen && event.key === "Escape") {
     toggleSwitcher(false);
@@ -3860,6 +3860,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
     r: () => gridBar.querySelector<HTMLElement>("[data-action=grid-redo]")?.click(),
     Escape: clearSelection,
   };
+  const zoom = document.querySelector<HTMLElement>(".rv-zoom");
   const oneByOne: Record<string, () => void> = {
     a: () => press("[data-action=step-approve], [data-action=step-qa], [data-action=inbox-approve-images]"),
     r: () => {
@@ -3868,7 +3869,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
       else press("[data-action=inbox-redo-images]");
     },
     c: compareWhileHeld,
-    " ": () => document.querySelector<HTMLElement>(".rv-zoom")?.click(),
+    ...(zoom ? { " ": () => zoom.click() } : {}),
     ArrowRight: () => stepInboxItem(1),
     ArrowLeft: () => stepInboxItem(-1),
   };

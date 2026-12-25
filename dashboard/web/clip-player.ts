@@ -47,7 +47,7 @@ export function clipPlayer(three: typeof Three, model: Three.Object3D, clips: Th
   const choose = (index: number) => {
     const clip = clips[index];
     if (!clip) return;
-    if (index !== chosen) loops = loopsInFile(clip);
+    if (index !== (chosen ?? 0)) loops = loopsInFile(clip);
     chosen = index;
     mixer.stopAllAction();
     mixer.clipAction(clip).play();
