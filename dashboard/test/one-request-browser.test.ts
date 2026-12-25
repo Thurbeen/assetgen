@@ -137,6 +137,23 @@ describe("an open page asks for no more than it needs", {
     assert.equal(timesAsked("/events"), 1);
   });
 
+  test("a For agents panel opened before the summary came stays open when the page is drawn again", async () => {
+    const fold = "document.querySelector('.agents-fold')";
+    for (const path of ["/api/summary", "/api/direction"]) held.add(path);
+    await browser.open(`${project}/settings/style`, fold);
+    await browser.evaluate(`${fold}.querySelector("summary").click()`);
+    await browser.until(`${fold}.open`, "the panel to open", GIVE_UP_MS);
+    release("/api/summary");
+    await until(() => timesAsked("/api/direction") > 0, "the direction to be asked for");
+    release("/api/direction");
+    await browser.until(
+      `!document.querySelector(".style-facts").textContent.includes("Loading")`,
+      "the direction to be drawn",
+      GIVE_UP_MS,
+    );
+    assert.equal(await browser.evaluate(`${fold}.open`), true);
+  });
+
   test("a page opened in a hidden tab opens its event stream when it is shown", async () => {
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });

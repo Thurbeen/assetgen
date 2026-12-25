@@ -1190,7 +1190,7 @@ function onRoute() {
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
   if (route() !== shownRoute) {
-    closeDoors();
+    if (shownRoute) closeDoors();
     defaultModes.clear();
     state.inboxAt = undefined;
     reviewPlaces = [];
