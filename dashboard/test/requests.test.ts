@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { forgetReads, readShared, post } from "../web/requests.ts";
 
@@ -50,4 +52,21 @@ test("a failed read is told to all who share it, and is asked again", async () =
   await assert.rejects(second, /no network/);
   await assert.rejects(readShared("/api/inbox"), /no network/);
   assert.equal(failing.mock.callCount(), 2);
+});
+
+const ASKS_ON_ITS_OWN: Record<string, string> = {
+  "app.ts": "the icons are read once, and an estimate writes nothing",
+  "capabilities.ts": "keeps its one answer",
+  "pipeline.ts": "a check writes nothing",
+  "requests.ts": "shares the requests of all others",
+  "turntable.ts": "reads a model file",
+  "welcome.ts": "is a page of its own",
+};
+
+test("every file of the page asks through the shared requests, or is listed with its reason", () => {
+  const web = join(import.meta.dirname, "..", "web");
+  const asking = readdirSync(web).filter(
+    (file) => file.endsWith(".ts") && /\bfetch\(/.test(readFileSync(join(web, file), "utf8")),
+  );
+  assert.deepEqual(asking.sort(), Object.keys(ASKS_ON_ITS_OWN).sort());
 });

@@ -4,6 +4,7 @@ import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 import { changedSettings, type Edits, fieldsOf, settingFields, type StepSettings } from "./regenerate-fields.ts";
 import { mayRent, type Plan, planView, rents } from "./regenerate-plan.ts";
+import { readShared } from "./requests.ts";
 
 type Mode = "agent" | "new-seed" | "settings";
 type Subject = { assets: string[]; version?: string };
@@ -79,7 +80,7 @@ const planPath = ({ assets, version, from }: Draft, changes: Record<string, stri
   })}`;
 
 async function readPlan(path: string): Promise<Plan> {
-  const res = await fetch(path);
+  const res = await readShared(path);
   const answer = (await res.json().catch(() => ({}))) as Plan & { error?: string };
   if (!res.ok) throw new Error(answer.error ?? `the plan could not be read: ${res.status}`);
   return answer;
@@ -339,7 +340,7 @@ async function followTheShownAsset() {
   const awaited = asset === null ? undefined : followed.get(asset);
   if (asset === null || !awaited || document.hidden) return;
   if (Date.now() > awaited.until) return stopFollowing(asset);
-  const res = await fetch(`${base}/api/asset-steps?asset=${encodeURIComponent(asset)}`);
+  const res = await readShared(`${base}/api/asset-steps?asset=${encodeURIComponent(asset)}`);
   if (!res.ok) return;
   const read = await res.text();
   const { versions } = JSON.parse(read) as { versions: { version: number }[] };
@@ -380,7 +381,7 @@ async function queuedText({ assets = [], batches = [] }: Answer, mayStart: boole
 }
 
 export async function loadRequests(): Promise<boolean> {
-  const res = await fetch(`${base}/api/regenerate/requests`);
+  const res = await readShared(`${base}/api/regenerate/requests`);
   if (!res.ok) return false;
   const found = ((await res.json()) as { requests: Request[] }).requests.filter(({ state }) => state === "open");
   if (JSON.stringify(found) === JSON.stringify(requests)) return false;
