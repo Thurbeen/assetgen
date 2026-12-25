@@ -2389,10 +2389,11 @@ function assetAgents(asset: string): string {
   );
 }
 
-function ranStep(asset: string, { stage, round }: Station): Step | undefined {
+function ranStep(asset: string, { stage, round, facts }: Station): Step | undefined {
+  if (!shownVersions(asset)) return stageStepOf(asset, stage);
   const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
   const steps = runs.flatMap((run) => run.steps.filter((step) => step.kind === "stage" && step.stage === stage));
-  return round === undefined ? stageStepOf(asset, stage) : steps.findLast((step) => step.round === round);
+  return facts ? steps.findLast((step) => step.round === round) : steps.at(-1);
 }
 
 function stepBlock(asset: string, station: Station): string {
@@ -2412,7 +2413,7 @@ function stepBlock(asset: string, station: Station): string {
     : `<p class="muted">No file yet.</p>`;
   const log = ran?.log ? `<details class="log"><summary>Log</summary><pre>${esc(ran.log)}</pre></details>` : "";
   const source = outputs.find((file) => file.media === "image")?.path ?? outputs[0]?.path;
-  const round = facts?.round ?? ran?.round;
+  const round = facts?.round ?? (ran?.outputs.length ? ran.round : undefined);
   return block(`${files}${log}${source ? provenancePanel(source, { namesTheRun: false }) : ""}
     <div class="stage-actions">${round ? rerunButton(asset, name, round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this step</button></div>`);
 }
@@ -6059,7 +6060,10 @@ async function askWithEstimate(
     toast(`No estimate, nothing sent: ${(found as { error?: string } | null)?.error ?? res.status}`, "error");
     return undefined;
   }
-  return choose(`<h3>${esc(what)}</h3>${estimateNote(found as RunEstimate | null)}${more}`, ok);
+  return choose(
+    `<h3>${esc(what)}</h3>${estimateNote(found as RunEstimate | null, galleryAsset() === null ? "stage" : "step")}${more}`,
+    ok,
+  );
 }
 
 async function confirmEstimate(query: Record<string, string>, what: string, ok: string): Promise<boolean> {

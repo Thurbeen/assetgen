@@ -115,6 +115,11 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
 
     run("drum-1", "drum", [stage("picture", { params: { seed: 1 } })]);
 
+    run("horn-1", "horn", [stage("picture", { params: { seed: 1 } }), stage("shape", { needs: ["picture"] })]);
+    run("horn-2", "horn", [stage("picture", { params: { seed: 2 } })], { round: "r2" });
+    const waiting = batch(at.world, "horn-3", ["horn"], [stage("shape", { params: { seed: 2 } })], { round: "r2" });
+    answer(at, "batch", "add", fileOf("b.json", waiting));
+
     const painted = [stage("picture", { params: { seed: 5 } }), stage("texture", { needs: ["picture"] })];
     run("whistle-1", "whistle", painted);
     for (const seed of [6, 7])
@@ -249,6 +254,7 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       const question = await browser.evaluate<string>("document.querySelector('dialog[open]').innerText");
       assert.match(question, /Version 2 stays as it is/);
       assert.doesNotMatch(question, ROUND_NAMES);
+      assert.doesNotMatch(question, /\bstage\b/i);
       await browser.key("Escape");
       await open(viewport, "asset=lantern&compare=1-2", COMPARING);
       assert.doesNotMatch(await browser.evaluate("document.querySelector('.asset-view').innerText"), ROUND_NAMES);
@@ -354,6 +360,16 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     await browser.until(`${param("stage")} === 'picture'`, "the picked step");
     assert.equal(await browser.evaluate(`Boolean(${model})`), true);
     assert.match(await browser.evaluate<string>(note), /the one of Version 1/);
+  });
+
+  test("a step that did not run on the newest version offers no file of an older one", async () => {
+    await open(LAPTOP, "asset=horn", `${FACTS_READY} && ${CURRENT} === 'Version 2'`);
+    await openDetails();
+    await click('.step-line [data-stage="shape"]');
+    const block = "document.querySelector('.asset-step[data-step=\"shape\"]')";
+    await browser.until(`${block}?.querySelector('[data-action="stage-only"]')`, "the step that waits to run");
+    assert.match(await browser.evaluate(`${block}.innerText`), /No file yet/);
+    assert.equal(await browser.evaluate(`Boolean(${block}.querySelector('[data-action="rerun"]'))`), false);
   });
 
   test("an asset opened again from the list shows the version made meanwhile", async () => {

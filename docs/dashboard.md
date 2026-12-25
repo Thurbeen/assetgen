@@ -133,7 +133,7 @@ One viewer (`dashboard/web/turntable.ts`) shows every model: an opened 3D asset,
 | Play or pause (`Space`), previous and next frame (`,` and `.`), the time bar | Stops at any moment and goes frame by frame, at the rate the file's keys fit: 24, 25, 30 or 60 a second, else 30. With the bar focused, the arrows step by a frame. |
 | Loop, speed | Loop starts as the file says, in `extras.loop` of the animation, else on. With it off the clip stays at its end. Half and quarter speed stay for the next clip. |
 
-The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions of its model lists them by round above the stage. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
+The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions lists them above the model. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
 
 A list beside or under the model gives its triangles, vertices, meshes, materials, textures with their size, bones, animations, dimensions and file size. It counts what is drawn, so a mesh used twice counts twice, and says so when the file has no texture, bones or animations. Dimensions are in metres, the unit of a `.glb`. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves. A clip never plays by itself, and playing one holds the camera still.
 

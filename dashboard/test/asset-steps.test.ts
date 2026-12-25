@@ -296,3 +296,31 @@ test("an asset and a comparison that are opened again are read again", async () 
   );
   assert.match(compareShown("1-2"), /Open Version 3/);
 });
+
+async function secondCell(a: StepFacts, b: StepFacts, changed: object) {
+  const nothing = { settings: [], model: null, place: null, seconds: null, cost: null };
+  const step = { step: "shape", label: "Shape", a, b, same_record: false, same_settings: true };
+  const report = { ...compared(1, 2), steps: [{ ...step, changed: { ...nothing, ...changed } }] };
+  await loadComparison(
+    "lantern",
+    "1-2",
+    true,
+    answers(() => report),
+  );
+  const html = comparisonView("lantern", "1-2", DRAWING, { open: String, versions: [] });
+  return html.slice(html.lastIndexOf('<div class="compare-cell">'));
+}
+
+test("a change that reads the same on both sides is not marked as a difference", async () => {
+  const [a, b] = [shape(), shape({ where: { ...RENTED, machine: "box-2" } })];
+  const cell = await secondCell(a, b, { place: { old: a.where, new: b.where } });
+  assert.match(plain(cell), /Rented · NVIDIA A40 48 GB/);
+  assert.doesNotMatch(cell, /→|class="diff"/);
+});
+
+test("a model added over one Thurcast made says so in the comparison", async () => {
+  const added = shape({ made_outside: { with: null, licence: null } });
+  const cell = await secondCell(shape(), added, { model: { old: shape().model, new: added.model } });
+  assert.match(plain(cell), /made outside Thurcast/);
+  assert.doesNotMatch(cell, /billed|→/);
+});

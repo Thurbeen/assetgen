@@ -466,14 +466,16 @@ function differences(a: StepFacts, b: StepFacts, { changed, same_settings }: Ste
     ({ key, old, new: now }) =>
       `<small class="diff"><span class="mono">${esc(key)}</span>: ${esc(arrow(valueText(old), valueText(now)))}</small>`,
   );
-  return [
-    same_settings ? `<small class="same">same settings</small>` : "",
-    ...settings,
-    changed.model ? diff(arrow(modelLine(a), modelLine(b))) : "",
-    changed.place ? diff(arrow(whereLine(a.where), whereLine(b.where))) : "",
-    oldToNew(timeText(a), timeText(b)),
-    oldToNew(billText(a), billText(b)),
-  ].join("");
+  const facts =
+    a.made_outside || b.made_outside
+      ? [smallLines(b)]
+      : [
+          changed.model ? oldToNew(modelLine(a), modelLine(b)) : "",
+          changed.place ? oldToNew(whereLine(a.where), whereLine(b.where)) : "",
+          oldToNew(timeText(a), timeText(b)),
+          oldToNew(billText(a), billText(b)),
+        ];
+  return [same_settings ? `<small class="same">same settings</small>` : "", ...settings, ...facts].join("");
 }
 
 function pairRow(pair: StepPair, versions: [number, number], drawing: Drawing): string {

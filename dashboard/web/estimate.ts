@@ -27,9 +27,9 @@ export function estimateText({ runsOn, seconds, cost }: RunEstimate): string {
   return `${where} · ${time} · ${price}`;
 }
 
-export const estimateNote = (estimate: RunEstimate | null | undefined) =>
+export const estimateNote = (estimate: RunEstimate | null | undefined, unit: "stage" | "step" = "stage") =>
   estimate
-    ? `<p class="mono note run-estimate" data-estimate>${estimateText(estimate)}</p><p class="faint">From the median of the last runs of the same stage and worker in this store. Local runs cost nothing.</p>`
+    ? `<p class="mono note run-estimate" data-estimate>${estimateText(estimate)}</p><p class="faint">From the median of the last runs of the same ${unit} and worker in this store. Local runs cost nothing.</p>`
     : `<p class="mono note run-estimate" data-estimate>Nothing is queued by this now: it runs nothing and costs $0.00.</p>`;
 
 const sumOrNull = (values: (number | null)[]) =>
