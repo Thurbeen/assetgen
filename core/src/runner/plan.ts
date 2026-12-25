@@ -428,8 +428,9 @@ function redoneStep(placed: PlacedStep[], stage: string, decisions: Reviewed["de
   const redone = placed.findLast(
     (step) => step.stage === stage && (round === undefined ? answers(step.record) : step.round === round),
   );
-  const decision = redone && decisions.get(redone.record);
-  if (!decision || decision.state !== "redo" || (round === undefined && decision.answeredBy)) return undefined;
+  if (!redone) return undefined;
+  const decision = decisions.get(redone.record);
+  if (decision?.state !== "redo" || (round === undefined && decision.answeredBy)) return undefined;
   const { comment, requestedAt } = decision;
   return { redone, comment, ...(requestedAt === undefined ? {} : { requestedAt }) };
 }
