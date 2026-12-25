@@ -6,7 +6,7 @@ import { batch, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { answer, emptyProject, fileOf } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { BODY, CLIP, LAMP, writeRiggedModel } from "./model-fixtures.ts";
+import { BODY, CLIP, LAMP, writeRiggedModel } from "../../core/test/mesh/rigged.ts";
 import { decodePng } from "../src/thumbnail.ts";
 
 const chromium = findChromium();

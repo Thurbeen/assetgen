@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Document, NodeIO } from "@gltf-transform/core";
-import { cube, type Shape, writePng } from "../../core/test/mesh/shapes.ts";
+import { cube, type Shape, writePng } from "./shapes.ts";
 
 const GREEN = [40, 200, 80, 255] as const;
 const RED = [0.8, 0.05, 0.05, 1] as [number, number, number, number];
