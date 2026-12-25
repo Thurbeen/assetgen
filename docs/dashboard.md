@@ -97,7 +97,7 @@ Whether a result is 2D or 3D is read from its files (`core/src/result-type.ts`),
 | Assets | Picks the tab. Without it, 2D is shown, or 3D when the opened asset has only a model. A 3D card shows the render its stage made, never the drawing. |
 | Review | Keeps only those results. Without it everything that waits is shown, so no decision is hidden. The switch appears when both types wait. |
 
-`kind=` narrows both tabs. `thurcast asset list --type 3d --kind KIND` gives the same list with absolute paths, and `thurcast status` counts both sides.
+`kind=` narrows both tabs. `thurcast asset list --type 3d --kind KIND` gives the same list with absolute paths and the names of each model's animations, and `thurcast status` counts both sides.
 
 `thurcast asset add-model ASSET MODEL.glb --still RENDER.png` adds a model made elsewhere. It copies the files into the asset's `references/` folder and queues a batch of one `game` stage that runs in-process, which gives the result a round, a place on the board and a review. The `.glb` must hold its textures and buffers. A model packed with Draco, Meshopt or KTX2 is refused, because the viewer has no decoder for it.
 
@@ -121,11 +121,14 @@ One viewer (`dashboard/web/turntable.ts`) shows every model: an opened 3D asset,
 | Front, Side, Back, Three-quarter | One press gives the view. |
 | Texture, Colours, No texture, Mesh only (`1` to `4`) | The surface as made, its flat material colours, plain grey under the same light, or the lines of the mesh alone with no surface behind them. Texture and Colours are offered only when the file has them. |
 | Triangle lines (`5`) | The edges of the triangles over the surface. |
-| Parts and more | Each part with its triangle count, to hide or show. The skeleton, back faces and clips appear only when the file has them. |
+| Parts and more | Each part with its triangle count, to hide or show. The skeleton and back faces appear only when the file has them. |
+| Animations | Each clip of the file by its name: one press plays it from its beginning, and the chosen one is marked. A model without clips shows no such row. |
+| Play or pause (`Space`), previous and next frame (`,` and `.`), the time bar | Stops at any moment and goes frame by frame, at the rate the file's keys fit: 24, 25, 30 or 60 a second, else 30. With the bar focused, the arrows step by a frame. |
+| Loop, speed | Loop starts as the file says, in `extras.loop` of the animation, else on. With it off the clip stays at its end. Half and quarter speed stay for the next clip. |
 
 The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions of its model lists them by round above the stage. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
 
-A list beside or under the model gives its triangles, vertices, meshes, materials, textures with their size, bones, animations, dimensions and file size. It counts what is drawn, so a mesh used twice counts twice, and says so when the file has no texture, bones or animations. Dimensions are in metres, the unit of a `.glb`. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves.
+A list beside or under the model gives its triangles, vertices, meshes, materials, textures with their size, bones, animations, dimensions and file size. It counts what is drawn, so a mesh used twice counts twice, and says so when the file has no texture, bones or animations. Dimensions are in metres, the unit of a `.glb`. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves. A clip never plays by itself, and playing one holds the camera still.
 
 `CAPABILITIES` in `core/src/capabilities.ts` lists each capability once. `test/capabilities.test.ts` reads the routes from `src/server.ts` and its sub-routers, and the verbs from both command lines. It fails when a route or a verb has no entry, or when an entry names something that does not exist. A route that only the page uses goes in `PAGE_PLUMBING`, and every POST route needs its body in `POST_BODIES`. `test/docs.test.ts` fails when a doc names a route that is not in the registry, or links to a missing file or heading.
 

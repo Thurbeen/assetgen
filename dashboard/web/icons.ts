@@ -79,6 +79,11 @@ export const ICONS = {
   cloud: "cloud",
   person: "user-check",
   agent: "bot",
+  play: "play",
+  pause: "pause",
+  previousFrame: "step-back",
+  nextFrame: "step-forward",
+  loop: "repeat",
   advanced: "sliders-horizontal",
 } as const;
 

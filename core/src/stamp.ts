@@ -140,6 +140,8 @@ function attempt<T>(work: () => T): T | undefined {
   }
 }
 
+export const gltfIn = (path: string): Gltf | undefined => attempt(() => glbParts(glbHead(path)).json);
+
 export function stampedBytes(path: string, stamp: Stamp): Buffer | undefined {
   const format = formatOf(path);
   return format && attempt(() => format.write(readFileSync(path), stamp));

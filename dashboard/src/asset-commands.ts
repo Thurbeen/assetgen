@@ -32,6 +32,7 @@ type Row = {
   model?: string;
   still?: string;
   made_from?: string;
+  animations?: string[];
 };
 type AssetList = { type: ResultType | null; kind: string | null; assets: Row[]; add_model: string };
 
@@ -53,6 +54,7 @@ function listAssets(scope: Scope, type: ResultType | null, kind: string | null):
       ...(picture ? { picture: absolute(config, picture) } : {}),
       ...(model ? { model: absolute(config, model.model) } : {}),
       ...(model?.still ? { still: absolute(config, model.still) } : {}),
+      ...(model ? { animations: model.animations } : {}),
       ...(model?.made_from ? { made_from: absolute(config, model.made_from) } : {}),
     }));
   return { type, kind, assets, add_model: commandIn(scope, "asset add-model ASSET MODEL.glb --still RENDER.png") };
@@ -61,8 +63,15 @@ function listAssets(scope: Scope, type: ResultType | null, kind: string | null):
 function listLines({ type, assets, add_model }: AssetList): string {
   if (assets.length)
     return assets
-      .map(({ asset, kind, types, state, model }) =>
-        [asset, types.join(" and ").toUpperCase(), kind, state ?? "no run", ...(model ? [model] : [])].join("  "),
+      .map(({ asset, kind, types, state, model, animations }) =>
+        [
+          asset,
+          types.join(" and ").toUpperCase(),
+          kind,
+          state ?? "no run",
+          ...(model ? [model] : []),
+          ...(animations?.length ? [`animations: ${animations.join(", ")}`] : []),
+        ].join("  "),
       )
       .join("\n");
   return type === "3d" ? `no 3D model yet: a 3D stage makes one, or add a finished one with ${add_model}` : "no asset";
@@ -137,7 +146,7 @@ const addModel: Command["run"] = async ({ args, values, scope }): Promise<Added>
 export const ASSET_COMMANDS: Record<string, Command> = {
   "asset list": {
     usage: "asset list",
-    help: "every asset with its kind, its state and whether it has 2D pictures, a 3D model or both, with the absolute path of its picture, model and render; --type 2d or --type 3d for one side, --kind KIND for one kind",
+    help: "every asset with its kind, its state and whether it has 2D pictures, a 3D model or both, with the absolute path of its picture, model and render, and the names of the animations the model holds; --type 2d or --type 3d for one side, --kind KIND for one kind",
     run: ({ values, scope }) => listAssets(scope(), typeNamed(values.type), values.kind ?? null),
     line: listLines,
   },

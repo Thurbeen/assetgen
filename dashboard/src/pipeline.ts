@@ -11,6 +11,8 @@ import {
   readPipelineVersions,
   savePipeline,
 } from "../../core/src/pipeline.ts";
+import { fileIn } from "../../core/src/bulk.ts";
+import { clipsOfModel } from "../../core/src/model-clips.ts";
 import { modelOf, type ResultType, typesOf } from "../../core/src/result-type.ts";
 import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import type { Config } from "./config.ts";
@@ -145,7 +147,7 @@ export function board(config: Config) {
         url: runUrl(row.asset, row.batch),
         types: asset ? typesOf(asset) : (["2d"] satisfies ResultType[]),
         ...(picture ? { picture } : {}),
-        ...(model ? { model } : {}),
+        ...(model ? { model: { ...model, animations: clipsOfModel(fileIn(config.store, model.model)) } } : {}),
       };
     }),
   };
