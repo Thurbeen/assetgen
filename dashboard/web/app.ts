@@ -987,7 +987,11 @@ async function loadPage(force: boolean) {
   if (r === "style" && state.summary?.palette && (force || !state.palette))
     state.palette = await getJson<PaletteState>("/api/palette");
   if (r === "style") void loadDirection().then(render, () => undefined);
-  if (r === "ideas") await Promise.all([loadIdeasPage(), loadCapabilities().catch(() => undefined)]);
+  if (r === "ideas") {
+    const ideasLoaded = loadIdeasPage();
+    void loadCapabilities().then(render, () => undefined);
+    await ideasLoaded;
+  }
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
   if (r === "workflow")
     [state.start, state.stages] = await Promise.all([
@@ -1466,7 +1470,7 @@ function render() {
   patch(regions.bar, appBar());
   const keepTurntable = heldInTurntable();
   const keepGrid = { focus: focusedInGrid(), scroll: scrollY };
-  const canDraw = state.summary !== undefined || state.summaryTried || onAssetGrid();
+  const canDraw = state.summary !== undefined || state.summaryTried || onGrid();
   patch(regions.main, canDraw ? views[r]() : `${head()}${waitingFor("live", "Loading…")}`);
   coverList();
   followFocus();
@@ -4081,19 +4085,20 @@ async function loadNames() {
   render();
 }
 
-async function startWithTheList() {
+async function startWithTheGrid() {
   addIcons().catch(() => undefined);
   loadNames().catch(() => undefined);
   await onRoute();
   await picturesInViewDrawn();
   await loadSummary();
   if (onAssetGrid()) await load(true).catch(() => undefined);
+  else if (route() === "ideas") render();
   else onRoute();
   connect();
 }
 
 function start() {
-  if (onAssetGrid()) return startWithTheList();
+  if (onGrid()) return startWithTheGrid();
   connect();
   return Promise.all([addIcons().catch(() => undefined), loadSummary()]).then(onRoute);
 }

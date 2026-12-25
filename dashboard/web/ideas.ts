@@ -219,9 +219,8 @@ function putFullIdInAddress() {
   history.replaceState(null, "", `${location.pathname}?${params}`);
 }
 
-export async function loadIdeasPage(): Promise<boolean> {
-  if (tabNow() === "board") void loadAssetStates().catch(() => undefined);
-  const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList(), loadProjectName()]);
+async function loadIdeasAndTabs(): Promise<boolean> {
+  const loads = await Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
   putFullIdInAddress();
   if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;
   const failed = loads.find((load) => load.status === "rejected");
@@ -229,8 +228,18 @@ export async function loadIdeasPage(): Promise<boolean> {
   return false;
 }
 
+export function loadIdeasPage(): Promise<boolean> {
+  const loaded = loadIdeasAndTabs();
+  void loadAssetStates().catch(() => undefined);
+  void loadProjectName().catch(() => undefined);
+  return loaded;
+}
+
 export async function refreshIdeasPage() {
-  if (!isBusy() && (await loadIdeasPage())) redraw();
+  if (isBusy()) return;
+  const loaded = loadIdeasAndTabs();
+  if (tabNow() === "board") void loadAssetStates().catch(() => undefined);
+  if (await loaded) redraw();
 }
 
 function closeWhenGone(before: Idea[]) {
