@@ -16,6 +16,7 @@ import type { Batch, QueueEntry } from "./schema.ts";
 import { resumeBatch } from "./stop.ts";
 import { RERUN, type TitleOf } from "./titles.ts";
 import { type RunReport, runQueue } from "./runner.ts";
+import { isRoundOf } from "../versions.ts";
 
 const EXIT_FAILED = 1;
 
@@ -113,7 +114,32 @@ function couldHaveMade(batch: Batch, { asset, stage }: StageOnly, { tool, image,
   );
 }
 
-const startedRound = (batch: Batch, round: string) => round === batch.round || round.startsWith(`${batch.round}-`);
+export function batchThatRan(
+  queue: QueueEntry[],
+  request: StageOnly,
+  { round, record }: { round: string; record: StageRecord },
+): Batch | undefined {
+  const { asset, stage } = request;
+  const batches = queue
+    .map(({ batch }) => batch)
+    .filter((batch) => {
+      const definition = batch.stages.find((candidate) => candidate.stage === stage);
+      const worker = own(batch.workers, definition?.worker ?? "");
+      return (
+        batch.assets.some(({ id }) => id === asset) &&
+        worker?.image === record.image &&
+        canonicalJson(worker.tool) === canonicalJson(record.tool)
+      );
+    });
+  const makers = () => batches.filter((batch) => couldHaveMade(batch, request, record));
+  return (
+    batches.find(({ name }) => name === record.run?.batch) ??
+    makers().findLast((batch) => startedRound(batch, round)) ??
+    makers().at(-1)
+  );
+}
+
+const startedRound = (batch: Batch, round: string) => isRoundOf(batch.round, round);
 
 function sourceBatch(queue: QueueEntry[], request: StageOnly, made?: { round: string; record: StageRecord }): Batch {
   const { asset, stage } = request;
@@ -215,7 +241,8 @@ export function rerunBatch(store: string, request: Rerun): Batch {
   const source = sourceBatch(queue, request, { round, record });
   const prefix = `${source.name}.${request.asset}.${request.stage}${RERUN}`;
   const earlier = queue.filter((queued) => queued.batch.name.startsWith(prefix)).length;
-  const batch = aloneBatch(source, request, `${prefix}${earlier + 1}`, { ...params, ...request.params });
+  const { regenerates: _saidOfAnotherVersion, ...repeated } = source;
+  const batch = aloneBatch(repeated, request, `${prefix}${earlier + 1}`, { ...params, ...request.params });
   const target = targetPlan(store, batch, request);
   if (target?.kind === "done")
     throw new Refusal(

@@ -14,6 +14,7 @@ type FakeJob = {
     fail?: string;
     crash?: boolean;
     files?: string[];
+    draws_from?: string[];
     copies?: Record<string, string>;
     redo_comments?: string[];
     half_result?: boolean;
@@ -56,8 +57,10 @@ if (!job.params.fail) {
   const inputs = Object.entries(job.inputs).map(
     ([name, input]) => `${name}=${readFileSync(join(dir, input.path), "utf8")}`,
   );
+  const params: Record<string, unknown> = job.params;
+  const drawnFrom = (job.params.draws_from ?? []).map((key) => ` ${key} ${JSON.stringify(params[key])}`).join("");
   for (const file of job.params.files ?? [job.stage]) {
-    const bytes = `${file} of ${job.asset} from [${inputs.join("|")}] redo [${(job.params.redo_comments ?? []).join("|")}]`;
+    const bytes = `${file} of ${job.asset} from [${inputs.join("|")}] redo [${(job.params.redo_comments ?? []).join("|")}]${drawnFrom}`;
     mkdirSync(join(dir, job.output_dir), { recursive: true });
     const name = file.includes(".") ? file : `${file}.txt`;
     writeFileSync(join(dir, job.output_dir, name), bytes);

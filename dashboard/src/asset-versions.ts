@@ -9,7 +9,13 @@ import { fileWithinRound, reviewedManifest } from "../../core/src/runner/plan.ts
 import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
 import { batchTitles, dayOf, stepLabel } from "../../core/src/runner/titles.ts";
 import { mediaOf, type StepFile } from "../../core/src/steps.ts";
-import { type AssetVersion, type VersionStep, type VersionTotals, versionsOf } from "../../core/src/versions.ts";
+import {
+  type AssetVersion,
+  lastOfEachStage,
+  type VersionStep,
+  type VersionTotals,
+  versionsOf,
+} from "../../core/src/versions.ts";
 import type { Scope } from "./api.ts";
 import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
@@ -177,7 +183,7 @@ function readVersions(scope: Scope, asset: string): { reading: Reading; versions
   }
 }
 
-function versionNamed(asset: string, versions: AssetVersion[], number: number): AssetVersion {
+export function versionNamed(asset: string, versions: AssetVersion[], number: number): AssetVersion {
   const found = versions.find((version) => version.number === number);
   if (found) return found;
   const known = versions.map((version) => version.number).join(", ") || "none yet";
@@ -200,16 +206,6 @@ export function assetSteps(scope: Scope, asset: string, number: number | undefin
     version: chosen?.number ?? null,
     steps: (chosen?.steps ?? []).map((step) => factsOf(reading, step)),
   };
-}
-
-function lastOfEachStage(steps: VersionStep[]): Map<string, VersionStep> {
-  const last = new Map<string, VersionStep>();
-  for (const step of steps) {
-    const before = last.get(step.stage);
-    const isUnfinishedRepeat = before && Object.keys(step.record.outputs).length === 0;
-    if (!isUnfinishedRepeat) last.set(step.stage, step);
-  }
-  return last;
 }
 
 function stagesOfBoth(a: string[], b: string[]): string[] {

@@ -312,13 +312,27 @@
               "takes": {
                 "type": "object",
                 "additionalProperties": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "minItems": 1
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
+                    {
+                      "type": "object",
+                      "patternProperties": {
+                        "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "minProperties": 1
+                    }
+                  ]
                 },
-                "description": "the outputs taken from a stage named in needs, by that stage; every output of a stage it does not name"
+                "description": "the outputs taken from a stage named in needs, by that stage: a list of outputs, or the output each input name stands for; every output of a stage it does not name"
               },
               "params": {
                 "type": "object",
@@ -444,11 +458,15 @@
                       "type": "string",
                       "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
                       "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                    },
+                    "gate": {
+                      "enum": ["checks", "qa", "owner"],
+                      "description": "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved"
                     }
                   },
                   "additionalProperties": false
                 },
-                "description": "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch still to run waits while one is not"
+                "description": "stage records of the asset, from an earlier batch, that must stay approved, or stay past the gate they name: every stage of this batch still to run waits while one is not"
               },
               "brief": {
                 "type": "object",
@@ -509,6 +527,25 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
           "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+        },
+        "regenerates": {
+          "type": "object",
+          "required": ["comment", "from"],
+          "properties": {
+            "comment": {
+              "type": "string",
+              "minLength": 1
+            },
+            "from": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "additionalProperties": false,
+          "description": "the batch makes a new version of its assets: what was wrong, and by asset the version it starts from"
         }
       },
       "additionalProperties": false,

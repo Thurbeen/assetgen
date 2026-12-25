@@ -6,7 +6,7 @@ const NOT_RECORDED = "not recorded";
 const REVISION_LENGTH = 7;
 const MIB_PER_GB = 1024;
 const SECONDS_PER_MINUTE = 60;
-const LONGEST_VALUE = 80;
+export const LONGEST_VALUE = 80;
 
 const orMissing = (what: string, value: string | null) => value ?? `${what} ${NOT_RECORDED}`;
 const joined = (...parts: string[]) => parts.join(" · ");
@@ -86,9 +86,9 @@ export function assetStepsLines({ asset, versions, version, steps }: AssetStepsR
   );
 }
 
-const arrow = (old: string, now: string) => `${old} → ${now}`;
+export const arrow = (old: string, now: string) => `${old} → ${now}`;
 
-function valueText(value: unknown): string {
+export function valueText(value: unknown): string {
   if (value === undefined) return "not set";
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.length > LONGEST_VALUE ? `${text.slice(0, LONGEST_VALUE)}…` : text;

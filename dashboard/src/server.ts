@@ -32,6 +32,7 @@ import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { defaultPipelineState } from "./pipeline.ts";
+import { regenerateOnThePage } from "./regenerate.ts";
 import { findings, Refused, recordDecision, reviewState } from "./review.ts";
 import { settingsAction } from "./settings.ts";
 import { takeRunStarter } from "../../core/src/run-starter.ts";
@@ -565,6 +566,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await personRoute("Start a run", controlOf(config), req, res, (control, who, body, agentTask) =>
           startRun(dashboard, config, control, who, body, agentTask),
         );
+      if (req.method === "POST" && path === "/api/regenerate")
+        return await personRoute("Regenerate", controlOf(config), req, res, (control, who, body) =>
+          regenerateOnThePage(scope, control, who, body),
+        );
       const route = `${req.method} ${path}`;
       if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);
       if (req.method === "POST" && path === "/api/decisions")
@@ -625,6 +630,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await answer(res, () => ROUTES["GET /api/asset-steps"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/asset-compare")
         return await answer(res, () => ROUTES["GET /api/asset-compare"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/regenerate/plan")
+        return await answer(res, () => ROUTES["GET /api/regenerate/plan"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/regenerate/requests")
+        return await answer(res, () => ROUTES["GET /api/regenerate/requests"](scope));
       if (path === "/api/proposals") return await answer(res, () => ROUTES["GET /api/proposals"](scope));
       if (path === "/api/asset/origin")
         return await answer(res, () => ROUTES["GET /api/asset/origin"](scope, Object.fromEntries(url.searchParams)));

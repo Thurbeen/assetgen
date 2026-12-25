@@ -12,7 +12,15 @@ import { adapterInputName, keptAdapter } from "../adapters.ts";
 import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
 import { bulkRootOf, fileIn } from "../bulk.ts";
-import { type PlacedStep, type Placement, placedSteps, placementOf, producersOf } from "../versions.ts";
+import {
+  type PlacedStep,
+  type Placement,
+  placedSteps,
+  placementOf,
+  producersOf,
+  regeneratedPlacement,
+  roundToRedraw,
+} from "../versions.ts";
 import { type Executor, executorOf, storageProblems, writesTo } from "./stage-settings.ts";
 
 export const RANK: Record<StageState, number> = {
@@ -268,6 +276,14 @@ function roundFor(
   }
 }
 
+type Taken = { name: string; output: string };
+
+function takenFrom({ takes }: Batch["stages"][number], need: string): Taken[] | undefined {
+  const taken = own(takes ?? {}, need);
+  if (Array.isArray(taken)) return taken.map((output) => ({ name: `${need}/${output}`, output }));
+  return taken && Object.entries(taken).map(([name, output]) => ({ name, output }));
+}
+
 type Pin = [name: string, pinned: { file: string; sha256: string }];
 
 function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefined {
@@ -281,11 +297,13 @@ function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefin
 
 function unapprovedOf(
   manifest: Manifest | undefined,
-  approved: { stage: string; round: string }[],
+  approved: { stage: string; round: string; gate?: Gate }[],
 ): string | undefined {
-  for (const { stage, round } of approved) {
-    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state ?? "not produced";
-    if (state !== "approved") return `${stage} in round ${round} is ${state}: this batch waits for its approval`;
+  for (const { stage, round, gate = "owner" } of approved) {
+    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state;
+    const waitsFor = gate === "owner" ? "waits for its approval" : `needs it ${GATE_NEEDS[gate]}`;
+    if (!state || RANK[state] < RANK[GATE_NEEDS[gate]])
+      return `${stage} in round ${round} is ${state ?? "not produced"}: this batch ${waitsFor}`;
   }
   return undefined;
 }
@@ -332,14 +350,18 @@ function planAsset(
           file: path,
           sha256,
         }));
-        const taken = own(definition.takes ?? {}, need);
-        const absent = taken?.find((name) => !produced.some(({ output }) => output === name));
+        const taken = takenFrom(definition, need);
+        const outputs = new Set(produced.map(({ output }) => output));
+        const absent = taken?.find(({ output }) => !outputs.has(output))?.output;
         if (absent !== undefined) {
           blockedBy ??= `${need} has no output ${absent}`;
           blockedByFailure = true;
         }
-        for (const { output, file, sha256 } of produced)
-          if (!taken || taken.includes(output)) inputs.push({ name: `${need}/${output}`, file, sha256 });
+        const takenByOutput = taken && Map.groupBy(taken, ({ output }) => output);
+        for (const { output, file, sha256 } of produced) {
+          const names = takenByOutput ? (takenByOutput.get(output) ?? []) : [{ name: `${need}/${output}` }];
+          for (const { name } of names) inputs.push({ name, file, sha256 });
+        }
       }
     }
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
@@ -398,13 +420,21 @@ function planAsset(
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;
       placed ??= placedSteps(manifest);
-      const answering = redoneStep(placed, definition.stage, decisions, redo?.of);
-      const place = placementOf(placed, {
-        stage: definition.stage,
-        producers: producersOf(placed, identity.inputs),
-        isSameRun: ({ record }) => record.run?.batch === batch.name,
-        ...answering,
-      });
+      const producers = producersOf(placed, identity.inputs);
+      const startsFrom = redo ? undefined : own(batch.regenerates?.from ?? {}, spec.id);
+      const answering =
+        startsFrom === undefined ? redoneStep(placed, definition.stage, decisions, redo?.of) : undefined;
+      const place =
+        startsFrom === undefined
+          ? placementOf(placed, {
+              stage: definition.stage,
+              producers,
+              isSameRun: ({ record }) => record.run?.batch === batch.name,
+              ...answering,
+            })
+          : regeneratedPlacement(placed, { producers, round: batch.round, from: startsFrom });
+      const redrawn = startsFrom === undefined ? undefined : roundToRedraw(placed, startsFrom, definition.stage);
+      if (redrawn !== undefined) redo = { of: redrawn, comment: batch.regenerates?.comment ?? "" };
       if (answering) redo ??= { of: answering.redone.round, comment: answering.comment };
       plans.set(definition.stage, {
         ...at,

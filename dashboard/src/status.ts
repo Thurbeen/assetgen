@@ -7,6 +7,8 @@ import { agentCapOf } from "../../core/src/rental/settings.ts";
 import type { ResultType } from "../../core/src/result-type.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import type { TitleOf } from "../../core/src/runner/titles.ts";
+import { readRequests } from "../../core/src/regenerate-requests.ts";
+import type { RegenerateRequest } from "../../core/src/schema/regenerate.ts";
 import { assetList, countsByType } from "./asset-list.ts";
 import type { Config } from "./config.ts";
 import { IMAGE_REVIEW, inbox } from "./inbox.ts";
@@ -41,6 +43,8 @@ export type RunningStage = {
 
 export type FailedStage = { batch: string; asset: string; stage: string; error: string; next: string };
 
+export type RequestToAnswer = Pick<RegenerateRequest, "id" | "assets" | "comment" | "asked_at"> & { next: string };
+
 export type MachineUp = {
   name: string;
   batch: string;
@@ -59,6 +63,7 @@ export type Status = {
   batches: BatchStanding[];
   running: RunningStage[];
   waiting: Waiting[];
+  requests: RequestToAnswer[];
   failed: FailedStage[];
   spend: {
     rentals: "on" | "off";
@@ -131,6 +136,23 @@ function grantOf(store: string, problems: string[]): GrantState | null {
   }
 }
 
+function requestsToAnswer(store: string, problems: string[]): RequestToAnswer[] {
+  try {
+    return readRequests(store)
+      .filter(({ state }) => state === "open")
+      .map(({ id, assets, comment, asked_at }) => ({
+        id,
+        assets,
+        comment,
+        asked_at,
+        next: `${NAME} asset regenerate --request ${id}`,
+      }));
+  } catch (error) {
+    problems.push(`the requests to regenerate an asset cannot be read: ${(error as Error).message}`);
+    return [];
+  }
+}
+
 function agentCap(store: string): { cap: number | null; problems: string[] } {
   try {
     return { cap: agentCapOf(store), problems: [] };
@@ -159,6 +181,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const { rentals } = report;
   const { cap, problems } = agentCap(config.store);
   const grant = grantOf(config.store, problems);
+  const requests = requestsToAnswer(config.store, problems);
   return {
     project: config.id,
     store: config.store,
@@ -168,6 +191,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
     batches,
     running: runnerWorks ? rows.filter(({ step }) => step.state === "running").map(runningStage) : [],
     waiting,
+    requests,
     failed: rows.filter((row) => isFailed(rows, row)).map((row) => failedStage(rows, row)),
     spend: {
       rentals: rentals.enabled ? "on" : "off",
@@ -247,6 +271,10 @@ export function statusLines(found: Status, now = new Date(), titleOf: TitleOf = 
     ...found.waiting.map((each) =>
       row(`waiting for ${each.for}`, `${each.asset ?? ""}  ${each.what}: ${each.next}`.trim()),
     ),
+    ...found.requests.flatMap((each) => [
+      row("asked to regenerate", `${each.assets.join(", ")}  "${firstLine(each.comment)}"`),
+      row("", `next: ${each.next}`),
+    ]),
     ...(found.batches.length ? ["batches"] : []),
     ...found.batches.flatMap((batch) => batchRows(found, batch)),
     ...spend.machines_up.map((machine) =>

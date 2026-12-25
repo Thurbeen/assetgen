@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
 import { addBatch, batch, cliJson, makeWorld, readManifestJson, stage } from "./support.ts";
 
-const runWith = (takes: string[] | undefined) => {
+const runWith = (takes: string[] | Record<string, string> | undefined) => {
   const world = makeWorld();
   const stages = [stage("shape"), stage("refine", { needs: ["shape"], ...(takes ? { takes: { shape: takes } } : {}) })];
   assert.equal(addBatch(world, batch(world, "b1", ["anvil"], stages)).code, 0);
@@ -19,6 +19,15 @@ test("a stage takes every output of the stage it needs unless it names some", ()
   const named = runWith([first.replace("shape/", "")]).records?.refine;
 
   assert.deepEqual(Object.keys(named?.inputs ?? {}), [first]);
+});
+
+test("a stage can give an output it takes the name its input had before", () => {
+  const { records } = runWith(undefined);
+  const [[name = "", sha256] = []] = Object.entries(records?.refine?.inputs ?? {});
+
+  const renamed = runWith({ "picture/front.png": name.replace("shape/", "") }).records?.refine;
+
+  assert.deepEqual(renamed?.inputs, { "picture/front.png": sha256 });
 });
 
 test("a stage that names an output its stage did not make does not run, and says which", () => {

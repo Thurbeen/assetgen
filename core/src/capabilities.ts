@@ -361,6 +361,28 @@ export const CAPABILITIES: Capability[] = [
     routes: ["GET /api/asset-compare?asset=ASSET&a=N&b=M"],
     limit: "the route gives the comparison without the sheet, which only the command draws",
   }),
+  entry(
+    "assets.regenerate",
+    "assets",
+    "Make a new version of a whole asset from what is wrong with it, and keep the old one",
+    {
+      file: "ASSET/manifest.json",
+      commands: [
+        'asset regenerate ASSET --comment "TEXT" --set STEP.KEY=VALUE',
+        'asset regenerate ASSET --comment "TEXT" --new-seed --dry-run',
+        "asset regenerate --request ID --new-seed",
+      ],
+      routes: ["GET /api/regenerate/plan?assets=ASSET,ASSET", "POST /api/regenerate"],
+      limit:
+        "only the settings that are named change; one that rents is queued on hold with its cost; it approves nothing; the page for it does not exist yet",
+    },
+  ),
+  entry("assets.regenerate-requests", "assets", "List what a person asked to regenerate, and close a request", {
+    file: "_pipeline/regenerate-requests.json",
+    commands: ["asset requests", 'asset request-dismiss ID --reason "TEXT"'],
+    routes: ["GET /api/regenerate/requests"],
+    limit: "a request is recorded by a person and approves nothing",
+  }),
   entry("assets.files", "assets", "Open a file, an image or a thumbnail from the store", {
     pages: ["/assets"],
     routes: ["GET /file/PATH", "GET /img/PATH", "GET /thumb/PATH"],
@@ -553,6 +575,8 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export const POST_BODIES: Record<string, string> = {
+  "POST /api/regenerate":
+    '{"mode":"agent|new-seed|settings","assets":["ASSET"],"comment":"TEXT","from?":"STEP","version?":1,"settings?":{"STEP":{"KEY":"VALUE"}}}',
   "POST /api/proposals":
     '{"rows?":[{"name":"NAME","kind":"KIND","prompt":"TEXT","entries":["ID"],"subject?":"ID","pose?":"two-legs|four-legs|as-drawn","ends_as?":"2d|3d","family?":"TEXT"}]}',
   "POST /api/asset/link": '{"links":[{"asset":"ASSET","entries":["ID"]}]}',
