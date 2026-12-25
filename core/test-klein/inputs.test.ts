@@ -42,3 +42,14 @@ test("the worker refuses with 400 an input name that climbs out of the job's fol
     assert.equal((await put(name)).status, 400, name);
   assert.equal(existsSync(join(onThePod, "escaped.png")), false);
 });
+
+test("the worker forgets only a finished job: an unknown key or a path is refused and nothing is removed", async () => {
+  const jobsDir = join(mkdtempSync(join(tmpdir(), "pod-jobs-")), "jobs");
+  const worker = await startStandInWorker(makeWorld(), jobsDir);
+  await fetch(`${worker.url}/jobs/${JOB_KEY}/inputs/kept.png`, { method: "PUT", body: "kept" });
+
+  for (const key of [JOB_KEY, "", "..%2Fjobs", "../jobs"])
+    assert.equal((await fetch(`${worker.url}/jobs/${key}`, { method: "DELETE" })).status, 404, key);
+
+  assert.equal(readFileSync(join(jobsDir, JOB_KEY, "inputs", "kept.png"), "utf8"), "kept");
+});

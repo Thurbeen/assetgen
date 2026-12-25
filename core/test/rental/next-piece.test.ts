@@ -214,3 +214,19 @@ test("a machine kept for an approval that reaches its maximum age is no failure 
   assert.deepEqual(report.failed, []);
   assert.equal(code, 0);
 });
+
+test("a machine too near its maximum age for one more piece is deleted instead of losing that piece", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider, { maxInstanceSeconds: 12 }));
+  const workers = { gpu: rentedWorker({ startup_seconds: 0, seconds_per_job: 10 }) };
+  addBatch(world, rentedBatch("b1", ASSETS.slice(0, 2), { sleep_ms: 3000 }, { workers }));
+
+  const { code, report } = cliJson<RunReport>(world, "run");
+
+  assert.equal(code, 1);
+  assert.deepEqual([assetsOf(report.failed), assetsOf(report.waiting)], [[], ["barrel"]]);
+  assert.match(report.waiting[0]?.reason ?? "", /maximum age/);
+  assert.equal((await provider.state()).posts.length, 1);
+  assert.equal(instanceRecords(world)[0]?.ended, "max-age");
+});

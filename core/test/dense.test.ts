@@ -187,7 +187,7 @@ for (const [what, options, says] of [
     assert.deepEqual(readQueue(world.store), []);
   });
 
-test("the longest list goes on one machine, and a run refuses it while its estimate is over the limit of the batch", async () => {
+test("the longest list is one batch of one rental, and a run refuses it while its estimate is over the limit of the batch", async () => {
   const { world, project, list } = await listed(LONGEST_LIST);
   writeSettings(world, { enabled: true, ceiling: 100, agentCap: 100 });
   const plan = (batch: string) => cliJson<DryRun>(world, "run", "--dry-run", "--batch", batch).report;
