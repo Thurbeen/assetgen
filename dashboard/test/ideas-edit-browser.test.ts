@@ -66,7 +66,7 @@ describe("the Ideas board: edit and organise", {
           { id: "orchard", name: "Orchard", store },
           { id: "harbor", name: "Harbor", store: full },
         ],
-        fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
+        fleet: { access: { secret_file: join(root, "secret") } },
       }),
     );
     ({ server, base } = await startDashboard(["--config", config]));

@@ -1,5 +1,4 @@
 import type { AssetSteps, Run, Step } from "../../core/src/steps.ts";
-import type { fleetTasks } from "./fleet.ts";
 
 export type HomeItem = { text: string; who: string; since?: string; action?: { label: string; href: string } };
 
@@ -10,13 +9,11 @@ export type HomeInput = {
   rentalsEnabled: boolean;
   gates: { id: string; label: string; waiting: unknown[] }[];
   positions: { status: string; gate?: string }[];
-  fleet: Pick<Awaited<ReturnType<typeof fleetTasks>>, "configured" | "tasks">;
 };
 
 type Located = { asset: string; run: Run; step: Step };
 
 const RECENT_JOBS = 7;
-const RECENT_RESULTS = 3;
 const FINISHED = ["done", "failed"];
 const REVIEWER: Record<string, string> = { qa: "the QA review", checks: "the checks" };
 const isRented = (step: Step) => step.placement === "rented" || step.rental !== undefined;
@@ -63,9 +60,6 @@ export function home(input: HomeInput) {
   const refused = input.assets.flatMap((asset) =>
     asset.runs.filter((run) => run.state === "refused").map((run) => ({ asset: asset.id, run })),
   );
-  const tasks = input.fleet.tasks;
-  const working = (task: (typeof tasks)[number]) => task.sessionState === "Running";
-  const agent = (name: string) => `agent ${name}`;
 
   const runningJobs = stagesOf(sound.filter(({ step }) => step.state === "running")).map((group): HomeItem => {
     const { step } = group[0] as Located;
@@ -76,18 +70,7 @@ export function home(input: HomeInput) {
       ...optional(earliest(group.map((entry) => entry.step.started_at))),
     };
   });
-  const running = [
-    ...localSlots(sound.map(({ step }) => step)),
-    ...runningJobs,
-    ...tasks
-      .filter((task) => working(task) && task.agentState === "working")
-      .map(
-        (task): HomeItem => ({
-          text: `Agent ${task.name} (${task.role}) is working`,
-          who: agent(task.name),
-        }),
-      ),
-  ];
+  const running = [...localSlots(sound.map(({ step }) => step)), ...runningJobs];
 
   const waitingGates = input.gates
     .filter((gate) => gate.waiting.length > 0)
@@ -111,24 +94,6 @@ export function home(input: HomeInput) {
           },
         ]
       : []),
-    ...tasks.flatMap((task) =>
-      task.questions.map(
-        (question): HomeItem => ({
-          text: question.text ? `Agent ${task.name} asks: ${question.text}` : `Agent ${task.name} has an open question`,
-          who: "you",
-          action: { label: "Answer in Agents", href: `${base}/agents` },
-        }),
-      ),
-    ),
-    ...tasks
-      .filter((task) => working(task) && task.agentState === "attention" && task.questions.length === 0)
-      .map(
-        (task): HomeItem => ({
-          text: `Agent ${task.name} (${task.role}) waits for you in its terminal`,
-          who: "you",
-          action: { label: "Open Agents", href: `${base}/agents` },
-        }),
-      ),
   ];
 
   const stopped = stagesOf(sound.filter(({ step }) => step.state === "stopped")).map((group): HomeItem => {
@@ -203,17 +168,7 @@ export function home(input: HomeInput) {
     }))
     .sort((a, b) => b.since.localeCompare(a.since))
     .map(({ since, item }): HomeItem => ({ ...item, since }));
-  const results = tasks.flatMap((task): HomeItem[] => {
-    if (!task.result) return [];
-    const ended = task.result.outcome === "done" ? "finished" : `ended as ${task.result.outcome}`;
-    return [
-      {
-        text: `Agent ${task.name} ${ended}${task.result.summary ? `: ${task.result.summary}` : ""}`,
-        who: agent(task.name),
-      },
-    ];
-  });
-  const recent = [...finishedJobs.slice(0, RECENT_JOBS), ...results.slice(0, RECENT_RESULTS)];
+  const recent = finishedJobs.slice(0, RECENT_JOBS);
 
   return { projects: input.projects, running, waiting, blocked, recent };
 }

@@ -14,7 +14,7 @@ const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewpo
 const DESKTOP = sized("desktop");
 const PHONE = sized("phone-390");
 const SECRET = "s3cret-for-the-board";
-const PLACES = ["Ideas", "Pipeline", "Review", "Assets", "Agents", "Activity", "Settings"];
+const PLACES = ["Ideas", "Pipeline", "Review", "Assets", "Activity", "Settings"];
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n");
 
 const CORAL = `(() => {
@@ -95,7 +95,7 @@ describe("the Ideas board: see what a project collects and add to it", {
           { id: "broken", name: "Broken", store: broken },
           { id: "valley", name: "Valley", store: makeWorld().store },
         ],
-        fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
+        fleet: { access: { secret_file: join(root, "secret") } },
       }),
     );
     ({ server, base } = await startDashboard(["--config", config]));
@@ -118,7 +118,7 @@ describe("the Ideas board: see what a project collects and add to it", {
   });
 
   for (const viewport of [DESKTOP, PHONE]) {
-    test(`the board draws its groups and the menu its seven places at ${viewport.name}`, async () => {
+    test(`the board draws its groups and the menu its six places at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
       await browser.open(page("orchard"), BOARD);
       const drawn = await browser.evaluate<Record<string, unknown>>(`({

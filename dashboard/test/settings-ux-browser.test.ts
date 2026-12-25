@@ -254,7 +254,7 @@ describe("the settings pages in a browser", {
     const sections = await browser.evaluate<string[]>(
       `[...document.querySelectorAll('.settings-nav a')].map((a) => a.textContent.trim())`,
     );
-    assert.deepEqual(sections, ["Pipeline", "Style", "GPU rental", "Projects and storage", "Agents and access"]);
+    assert.deepEqual(sections, ["Pipeline", "Style", "GPU rental", "Projects and storage", "Access and limits"]);
     assert.equal(
       await browser.evaluate<number>(
         `[...document.querySelectorAll('main a, main button')].filter((el) => el.textContent.trim() === 'Settings').length`,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { makeWorld, tempDir } from "../../core/test/runner/support.ts";
@@ -38,7 +38,7 @@ type EmptyState = {
   offCentre: number;
 };
 
-describe("the three empty states", {
+describe("the empty states", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let browser: Browser;
@@ -46,15 +46,11 @@ describe("the three empty states", {
 
   before(async () => {
     const root = tempDir("dashboard-empty");
-    const fleet = join(root, "fleet");
-    writeFileSync(fleet, "#!/bin/sh\necho '[]'\n");
-    chmodSync(fleet, 0o755);
     const config = join(root, "dashboard.json");
     writeFileSync(
       config,
       JSON.stringify({
         projects: [{ id: "meadow", name: "Quiet Meadow", store: makeWorld().store }],
-        fleet: { command: [fleet], labels: { step: "example/step" }, orchestration: true },
       }),
     );
     dashboard = await startDashboard(["--config", config]);
@@ -69,7 +65,6 @@ describe("the three empty states", {
   const cases = [
     ["Review at zero", "/review", "location.pathname === '/p/meadow/pipeline'"],
     ["a project with no asset", "/assets", "location.pathname === '/p/meadow/pipeline'"],
-    ["Agents with no agent", "/agents", "document.querySelector('#main .spawn')"],
   ] as const;
 
   for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]] as Viewport[])
@@ -87,12 +82,5 @@ describe("the three empty states", {
         if (path === "/review") assert.deepEqual(shown.counts, [], "no badge count at zero");
         await browser.evaluate(`document.querySelector("#main .empty-state :is(a, button)").click()`);
         await browser.until(followed, `${what}: its button leads on`);
-        if (path === "/agents") {
-          await browser.evaluate(`document.querySelector('[data-action="spawn-close"]').click()`);
-          await browser.until(
-            "document.querySelector('#main .empty-state')",
-            "closing the spawn panel brings the empty state back",
-          );
-        }
       });
 });

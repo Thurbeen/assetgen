@@ -8,11 +8,11 @@ import {
 } from "../../core/src/rental/keychain.ts";
 import { runpod } from "../../core/src/rental/runpod.ts";
 import { RUNPOD_BASE_URL, readSettings, setRentalsEnabled } from "../../core/src/rental/settings.ts";
-import type { Config, Dashboard, FleetControl } from "./config.ts";
-import { audit, identityOf, throttle } from "./orchestrate.ts";
+import type { Config, Dashboard, AccessControl } from "./config.ts";
+import { audit, identityOf, throttle } from "./access.ts";
 import { newestPicture, Refused } from "./review.ts";
 import { rentalAction, setStoreCeiling } from "./rental.ts";
-import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck, switchFleet } from "./roots.ts";
+import { changeRoot, ID_HINT, PLACEHOLDER_ID, type RawConfig, rootsCheck } from "./roots.ts";
 
 const MAX_KEY_LENGTH = 512;
 const STATUS_TIMEOUT_MS = 2000;
@@ -86,7 +86,7 @@ function rawConfig(dashboard: Dashboard): RawConfig {
 
 export async function settingsState(dashboard: Dashboard, config: Config, env: NodeJS.ProcessEnv) {
   const settings = existsSync(config.store) ? readSettings(config.store) : { version: 2 as const };
-  const control = config.fleet?.control;
+  const control = config.control;
   const keychain = await keychainStatus(env);
   const raw = rawConfig(dashboard);
   const canWriteConfig =
@@ -100,17 +100,11 @@ export async function settingsState(dashboard: Dashboard, config: Config, env: N
     bulkRoot: typeof raw.bulk_root === "string" && raw.bulk_root ? raw.bulk_root : null,
     canChangeRoots: canWriteConfig,
     access: {
-      configured: control !== undefined,
-      orchestration: control?.orchestration ?? false,
-      terminal_view: control?.terminal ?? false,
-      terminal_input: control?.terminalInput ?? false,
-      templates: Object.keys(control?.templates ?? {}),
       logins: control?.logins.length ?? 0,
       secret: control?.secretFile !== undefined,
       audit: control?.audit ?? null,
       actionsPerMinute: control?.actionsPerMinute ?? null,
       agentCap: settings.rentals?.agentCap ?? 0,
-      canSwitch: canWriteConfig,
     },
     rental: {
       provider: "RunPod",
@@ -155,7 +149,7 @@ function switchRentals(config: Config, enabled: boolean) {
 export async function settingsAction(
   dashboard: Dashboard,
   config: Config,
-  control: FleetControl | undefined,
+  control: AccessControl | undefined,
   who: string,
   action: string,
   body: unknown,
@@ -212,14 +206,6 @@ export async function settingsAction(
     if ((body as { check?: unknown } | null)?.check === true)
       return done("roots-check", () => rootsCheck(dashboard, config, body).report);
     return done("roots", () => changeRoot(dashboard, config, body, env));
-  }
-  if (action === "fleet") {
-    if (agentTask !== undefined)
-      throw new Refused(
-        403,
-        `only a person changes what agents may do, on the Agents and access page; refused for ${agentTask}`,
-      );
-    return done("fleet", () => switchFleet(dashboard, body, env));
   }
   if (action === "rental-test") return done("rental-test", () => testKey(config, env));
   if (action.startsWith("rental/"))

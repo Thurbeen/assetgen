@@ -1,4 +1,4 @@
-import { controlled } from "./fleet-control.ts";
+import { controlled } from "./ask.ts";
 
 export type Idea = {
   id: string;

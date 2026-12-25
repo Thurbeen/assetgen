@@ -27,7 +27,7 @@ import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { jsonFile } from "./input.ts";
 import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
-import { isKnownPerson } from "./orchestrate.ts";
+import { isKnownPerson } from "./access.ts";
 import { Refused } from "./review.ts";
 import { gateLines, gatesWaiting, locatedSteps, locatedTimeline, stepLines, timelineLines } from "./pictures.ts";
 import { commandIn, missingStore } from "./scope.ts";
@@ -515,7 +515,7 @@ export const COMMANDS: Record<string, Command> = {
       const [action, body] = root
         ? ["roots", { [root]: value, check: call.values.check, confirmEmpty: call.values["confirm-empty"] }]
         : ["rentals", { enabled: false }];
-      return settingsAction(dashboard, config, config.fleet?.control, `cli:${userInfo().username}`, action, body, env);
+      return settingsAction(dashboard, config, config.control, `cli:${userInfo().username}`, action, body, env);
     },
     line: (result: { ok: boolean; problems?: string[] }) =>
       result.ok ? "done" : `refused: ${(result.problems ?? []).join("; ")}`,
@@ -532,7 +532,7 @@ const rentalChange = (call: Call, action: string, body: unknown) => {
   return settingsAction(
     dashboard,
     config,
-    config.fleet?.control,
+    config.control,
     `cli:${userInfo().username}`,
     `rental/${action}`,
     body,

@@ -16,7 +16,6 @@ const PLACES: [string, string][] = [
   ["Pipeline", "/pipeline"],
   ["Review", "/review"],
   ["Assets", "/assets"],
-  ["Agents", "/agents"],
   ["Activity", "/activity"],
   ["Settings", "/settings"],
 ];
@@ -34,8 +33,9 @@ const MOVED: [string, string][] = [
   ["/monitor", "/activity?tab=machine#gpu"],
   ["/monitor/qa", "/activity?tab=qa"],
   ["/overview", "/activity?tab=machine#gpu"],
-  ["/fleet", "/agents"],
-  ["/capabilities", "/agents?tab=capabilities"],
+  ["/fleet", "/pipeline?gone=agents"],
+  ["/capabilities", "/pipeline?gone=agents"],
+  ["/agents", "/pipeline?gone=agents"],
 ];
 
 function gatedProject() {
@@ -64,7 +64,7 @@ function configWith(projects: { id: string; name: string; store: string }[]) {
   return file;
 }
 
-describe("the left menu, its seven places and the Review inbox", {
+describe("the left menu, its six places and the Review inbox", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let browser: Browser;
@@ -91,7 +91,7 @@ describe("the left menu, its seven places and the Review inbox", {
     dashboard?.server.kill();
   });
 
-  test("the menu holds exactly the seven places, in order, and nothing is named more", async () => {
+  test("the menu holds exactly the six places, in order, and nothing is named more", async () => {
     await browser.open(page("/pipeline"), "document.querySelector('#side .side-nav a')");
     assert.deepEqual(
       await menuLabels(),
@@ -122,7 +122,7 @@ describe("the left menu, its seven places and the Review inbox", {
         `document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(label)}`,
       );
       const opensOn = path === "/settings" ? "/settings/pipeline" : path;
-      assert.equal(await browser.evaluate<string>("location.pathname"), `/p/demo${opensOn}`);
+      await browser.until(`location.pathname === "/p/demo${opensOn}"`, `${label} on ${opensOn}`);
       assert.equal(
         await browser.evaluate<string>(`document.querySelector('#side [aria-current="page"]')?.dataset.entry`),
         label,
@@ -141,7 +141,7 @@ describe("the left menu, its seven places and the Review inbox", {
       "storage",
       "limits",
       "projects",
-      "agents",
+      "access",
       "style",
     ];
     const paths = [...PLACES.map(([, path]) => path), ...settings.map((name) => `/settings/${name}`)];
@@ -201,12 +201,6 @@ describe("the left menu, its seven places and the Review inbox", {
           : `document.querySelector('main [aria-current="page"][href$="${tab}"]') !== null`;
       await browser.until(marked, `${path} to mark its tab or filter`);
     }
-  });
-
-  test("Agents shows how to set Fleet up when it is not configured", async () => {
-    await browser.open(page("/agents"), "document.querySelector('main h1')");
-    assert.ok(await browser.evaluate<boolean>(`document.querySelector('main').textContent.includes("Fleet")`));
-    assert.ok(await browser.evaluate<boolean>(`document.querySelector('main a[href*="/settings"]') !== null`));
   });
 
   test("Review shows each waiting asset once, grouped by gate stage, and deciding removes it", async () => {

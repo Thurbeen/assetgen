@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import {
@@ -48,31 +48,10 @@ type GraphNode = {
   planned: boolean;
   counts: Record<string, number>;
   blocked: string[];
-  agents: { name: string; role: string }[];
   links: { review: string; runs: string; gate?: string };
   assets: { asset: string; state: string; detail: string; url: string }[];
 };
 type Graph = { nodes: GraphNode[]; edges: { from: string; to: string }[] };
-
-const fakeFleet = (dir: string) => {
-  const tasks = join(dir, "tasks.json");
-  const task = (name: string, project: string, step: string) => ({
-    metadata: {
-      name,
-      labels: { "thurcast.dev/project": project, "thurcast.dev/role": "generation", "example/step": step },
-    },
-    status: { phase: "Running", agentState: "working", sessionState: "Running" },
-  });
-  writeJson(tasks, [
-    task("drawer", "demo", "concept"),
-    task("other-project", "elsewhere", "concept"),
-    task("no-step", "demo", ""),
-  ]);
-  const fleet = join(dir, "fleet");
-  writeFileSync(fleet, `#!/bin/sh\ncase "$1 $2" in 'list task') cat '${tasks}';; *) echo '[]';; esac\n`);
-  chmodSync(fleet, 0o755);
-  return fleet;
-};
 
 const rental = (world: World, name: string, more: object) =>
   writeJson(join(world.store, "_pipeline", "rentals", "instances", `${name}.json`), {
@@ -104,6 +83,9 @@ describe("the workflow view", () => {
     assert.equal(response.status, 200);
     return (await response.json()) as Workflow;
   };
+
+  const switchRentals = (enabled: boolean) =>
+    writeJson(join(world.store, "_pipeline", "settings.json"), { rentals: { enabled, ceiling: 50 } });
 
   before(async () => {
     world = makeWorld();
@@ -171,7 +153,7 @@ describe("the workflow view", () => {
       comment: "",
       by: "owner",
     });
-    writeJson(join(world.store, "_pipeline", "settings.json"), { rentals: { enabled: true, ceiling: 50 } });
+    switchRentals(true);
     rental(world, "a", { stages: ["concept"], deleted_at: new Date(Date.now() - 3_000_000).toISOString() });
     rental(world, "b", { stages: ["shape"], deleted_at: null });
 
@@ -184,7 +166,6 @@ describe("the workflow view", () => {
         {
           id: "demo",
           store: world.store,
-          fleet: { command: [fakeFleet(folder)], labels: { step: "example/step" } },
         },
       ],
     });
@@ -242,7 +223,7 @@ describe("the workflow view", () => {
     assert.equal(chip("concept", "stage"), "blocked");
   });
 
-  test("the graph API has the nodes and edges of the project, with counts, agents and links", async () => {
+  test("the graph API has the nodes and edges of the project, with counts and links", async () => {
     const { nodes, edges } = await graph();
     assert.deepEqual(
       nodes.filter((node) => !node.planned).map((node) => [node.id, node.kind, node.runs]),
@@ -271,11 +252,6 @@ describe("the workflow view", () => {
     assert.equal(at("gate-1").counts["waiting-for-you"], 1);
     assert.equal(at("gate-2").counts["waiting-for-you"], 1);
     assert.equal(at("polish").counts.failed, 1);
-    assert.deepEqual(
-      at("concept").agents.map((agent) => [agent.name, agent.role]),
-      [["drawer", "generation"]],
-    );
-    assert.deepEqual(at("preview").agents, []);
     assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle&batch=b1");
     assert.equal(at("gate-1").links.review, "/p/demo/assets?filter=all&assets=kettle");
     assert.equal(at("preview").links.runs, "/p/demo/activity");
@@ -369,14 +345,14 @@ describe("the workflow view", () => {
       await browser.evaluate(`document.querySelector('.graph-canvas').focus()`);
       const drawn = `document.querySelector('.graph-canvas svg').innerHTML`;
       const before = await browser.evaluate<string>(drawn);
-      writeJson(join(folder, "tasks.json"), []);
+      switchRentals(false);
       await browser.until(`${drawn} !== ${JSON.stringify(before)}`, "the live update to repaint the page", 15000);
       assert.equal(await browser.evaluate<boolean>(`document.activeElement.matches('.graph-canvas')`), true);
       const fitted = await browser.evaluate<string>(viewBox);
       await browser.key("+");
       assert.notEqual(await browser.evaluate<string>(viewBox), fitted, "+ zooms in after the update");
     } finally {
-      fakeFleet(folder);
+      switchRentals(true);
       await browser.close();
     }
   });
@@ -430,7 +406,7 @@ describe("the workflow view", () => {
   const viewBox = `document.querySelector('.graph-canvas svg').getAttribute('viewBox')`;
   const viewports = VIEWPORTS.filter((v) => v.name === "laptop" || v.name === "phone-360");
   for (const viewport of viewports)
-    test(`at ${viewport.width} px the graph shows the nodes, their counts and agents, and nothing overflows`, {
+    test(`at ${viewport.width} px the graph shows the nodes, their counts, and nothing overflows`, {
       skip,
     }, async () => {
       const browser = await Browser.launch(findChromium() as string);
@@ -445,7 +421,6 @@ describe("the workflow view", () => {
           edges: string[];
           counts: Record<string, string[]>;
           label: string;
-          chip: string | null;
           lanes: number;
           where: Record<string, string>;
         }>(`(() => {
@@ -458,7 +433,6 @@ describe("the workflow view", () => {
             edges: [...document.querySelectorAll('.graph-edge')].map((e) => e.dataset.edge),
             counts: Object.fromEntries(nodes.map((n) => [n.dataset.node, [...n.querySelectorAll('[data-count]')].map((c) => c.textContent.trim())])),
             label: document.querySelector('[data-node="gate-1"]').getAttribute('aria-label'),
-            chip: document.querySelector('[data-node="concept"] [data-agent="drawer"]')?.textContent ?? null,
             lanes: document.querySelectorAll('.lane').length,
             where: Object.fromEntries(nodes.map((n) => [n.dataset.node, n.dataset.where])),
           };
@@ -472,7 +446,6 @@ describe("the workflow view", () => {
         assert.deepEqual(seen.counts["gate-2"], ["1 waiting for you", "1 blocked"]);
         assert.deepEqual(seen.counts.polish, ["1 failed"]);
         assert.match(seen.label, /Gate 1: pick a design.*your gate.*1 waiting/);
-        assert.match(seen.chip ?? "", /drawer/);
         assert.equal(seen.lanes, 0, "the lane page is gone");
         assert.equal(seen.where.concept, "rental");
         assert.equal(seen.where.preview, "local");

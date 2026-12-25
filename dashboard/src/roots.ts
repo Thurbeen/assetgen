@@ -22,15 +22,11 @@ import { Refused } from "./review.ts";
 export const PLACEHOLDER_ID = "default";
 export const ID_HINT = `Set a real project id: bulk outputs land in <bulk root>/<project id>/, so every project with the id ${PLACEHOLDER_ID} shares one folder`;
 
-type RawProject = { id?: string; store?: string; bulk?: string; fleet?: Record<string, unknown> };
+type RawProject = { id?: string; store?: string; bulk?: string };
 export type RawConfig = RawProject & {
   bulk_root?: string;
   projects?: RawProject[];
-  fleet?: Record<string, unknown>;
 };
-
-export const FLEET_SWITCHES = ["orchestration", "terminal_view", "terminal_input"] as const;
-type FleetSwitch = (typeof FLEET_SWITCHES)[number];
 
 type Change = { store: string } | { bulk: string } | { bulkRoot: string };
 type Layout = { id: string; store: string; bulk?: string; changed: boolean };
@@ -235,22 +231,4 @@ export function changeRoot(dashboard: Dashboard, config: Config, body: unknown, 
   writeJsonAtomic(realpathSync(configFile), next);
   reload(dashboard, configFile, next);
   return report;
-}
-
-export function switchFleet(dashboard: Dashboard, body: unknown, env: NodeJS.ProcessEnv) {
-  const { name, on } = (body ?? {}) as { name?: unknown; on?: unknown };
-  if (!FLEET_SWITCHES.includes(name as FleetSwitch))
-    throw new Refused(400, `name must be one of ${FLEET_SWITCHES.join(", ")}`);
-  if (typeof on !== "boolean") throw new Refused(400, "on must be true or false");
-  const configFile = dashboard.configFile;
-  if (!configFile || dashboard.storeFromOutside) throw new Refused(409, "there is no dashboard config to write");
-  const raw = readRaw(configFile);
-  const ownFleet = raw.projects?.find((project) => project.fleet !== undefined);
-  if (ownFleet)
-    throw new Refused(409, `project ${ownFleet.id} keeps its own fleet block: change the switch there, in the file`);
-  backup(configFile, env);
-  const next = { ...raw, fleet: { ...raw.fleet, [name as FleetSwitch]: on } };
-  writeJsonAtomic(realpathSync(configFile), next);
-  reload(dashboard, configFile, next);
-  return { ok: true, name, on };
 }
