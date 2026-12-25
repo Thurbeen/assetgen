@@ -37,7 +37,8 @@ const MODES: Record<Mode, { label: string; says: string }> = {
 };
 
 let base = "";
-let notify: (message: string, tone?: string, action?: ToastAction, lastsMs?: number) => void = () => {};
+let notify: (message: string, tone?: string, action?: ToastAction, lastsMs?: number) => HTMLElement | undefined = () =>
+  undefined;
 let render: () => void = () => {};
 let refresh: () => void = () => {};
 let openActivity: () => void = () => {};
@@ -344,7 +345,7 @@ async function followTheShownAsset() {
   const { versions } = JSON.parse(read) as { versions: { version: number }[] };
   if (!versions.some(({ version }) => version >= awaited.version)) return;
   if (read === awaited.read) return;
-  followed.set(asset, { ...awaited, read });
+  followed.set(asset, { ...awaited, read, until: Date.now() + FOLLOWS_FOR_MS });
   return refresh();
 }
 
@@ -365,8 +366,11 @@ async function queuedText({ assets = [], batches = [] }: Answer, mayStart: boole
       opens: "activity",
     };
   }
-  if (mayStart) notify(`${versions}: queued, starting…`, undefined, undefined, LONG_MESSAGE_MS);
+  const starting = mayStart
+    ? notify(`${versions}: queued, starting…`, undefined, undefined, LONG_MESSAGE_MS)
+    : undefined;
   const why = mayStart ? await whyNotStarted(batches) : "a step may rent a GPU, so start the run yourself";
+  starting?.remove();
   if (!why) follow(assets);
   return why
     ? { said: `${versions}: queued, not started: ${why}.${warnings}`, opens: "activity" }
