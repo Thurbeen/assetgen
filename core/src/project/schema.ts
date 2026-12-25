@@ -129,7 +129,12 @@ export const ProjectConfig = Type.Object(
         { ...closed, description: "how the dashboard names and orders the steps of a run" },
       ),
     ),
-    pipeline: Type.Optional(Pipeline),
+    pipeline: Type.Optional(
+      Type.Object(Pipeline.properties, {
+        additionalProperties: false,
+        description: "ignored by every run; only the Pipeline and Settings pages still show it",
+      }),
+    ),
     dense: Type.Optional(
       Type.Object(
         {
@@ -157,7 +162,7 @@ export const ProjectConfig = Type.Object(
                 },
                 closed,
               ),
-              { description: "replaces the default stages; a stage no batch uses shows as planned" },
+              { description: "ignored by every run; the page columns, instead of the default ones" },
             ),
           ),
           models: Type.Optional(
@@ -186,7 +191,7 @@ export const ProjectConfig = Type.Object(
                 },
                 closed,
               ),
-              { description: "replaces the default gates where the user decides" },
+              { description: "ignored by every run; the page gates, instead of the default ones" },
             ),
           ),
         },

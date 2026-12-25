@@ -60,8 +60,7 @@ type ReportStep = ReportRun["steps"][number];
 export const IMAGE_REVIEW = "image review";
 const IMAGES_TO_REVIEW = "Images to review";
 
-const isDecidedByAPerson = (step: ReportStep) =>
-  step.kind === "gate" && step.gate !== "checks" && step.decides !== "agent";
+const isDecidedByAPerson = (step: ReportStep) => step.kind === "gate" && step.gate !== "checks";
 
 const waitsOnAPerson = (run: ReportStep[], gate: ReportStep) =>
   isDecidedByAPerson(gate) &&
@@ -293,10 +292,7 @@ function readInbox(config: Config): Inbox {
     rows.filter(({ step }) => isDecidedByAPerson(step)).map(({ step }) => [step.stage, step.label]),
   );
   const reported = new Set(rows.map(({ step }) => step.stage));
-  const isForAPerson = (stage: string) => {
-    const covering = stages[gateAt(stage)];
-    return covering ? covering.decides !== "agent" : gateLabels.has(stage) || !reported.has(stage);
-  };
+  const isForAPerson = (stage: string) => gateAt(stage) >= 0 || gateLabels.has(stage) || !reported.has(stage);
   for (const row of failed) {
     const { stage } = row.step;
     if (isForAPerson(stage)) groupOf(stage, gateLabels.get(stage) ?? stage).failed.push(failedImage(row));

@@ -248,7 +248,7 @@ describe("thurcast status names every standing a batch can have", () => {
     assert.equal(retopo?.stages.done, (retopo?.stages.total ?? 0) - status.failed.length);
   });
 
-  test("a gate an agent decides waits for an agent, in the lines and in the JSON alike", () => {
+  test("a gate a saved pipeline gave to an agent waits for the person, in the lines and in the JSON alike", () => {
     const at = projectWithRules();
     queue(
       at,
@@ -269,15 +269,12 @@ describe("thurcast status names every standing a batch can have", () => {
       ),
     });
     const status = statusOf(at);
-    assert.equal(standingOf(status, "drafts")?.standing, "waiting for an agent");
+    assert.equal(standingOf(status, "drafts")?.standing, "waiting for you");
     assert.deepEqual(
       status.waiting.map((each) => [each.for, each.asset, each.next]),
-      [["an agent", "anvil", "thurcast review approve anvil r1 concept"]],
+      [["you", "anvil", "thurcast review approve anvil r1 concept"]],
     );
-    assert.match(
-      linesOf(at),
-      /waiting for an agent\s+anvil\s+approve or redo: thurcast review approve anvil r1 concept/,
-    );
+    assert.match(linesOf(at), /waiting for you\s+anvil\s+approve or redo: thurcast review approve anvil r1 concept/);
   });
 
   test("while a run works, its stage is running and a batch behind it has no command to start it", async () => {

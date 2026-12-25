@@ -330,7 +330,7 @@
           },
           "placement": {
             "enum": ["local", "cpu", "rented", "auto"],
-            "description": "where its jobs run: local (the local GPU), cpu (never the GPU), rented or auto; absent: the pipeline stage that covers it decides, else local"
+            "description": "where its jobs run: local (the local GPU), cpu (never the GPU), rented or auto; absent: local"
           },
           "gpu": {
             "type": "string",
@@ -344,7 +344,7 @@
           },
           "storage": {
             "enum": ["store", "bulk"],
-            "description": "where its outputs are written: the store or the bulk folder; absent: the pipeline decides, else the bulk folder when one is set"
+            "description": "where its outputs are written: the store or the bulk folder; absent: the bulk folder when one is set"
           },
           "parallel": {
             "type": "integer",

@@ -10,7 +10,6 @@ import {
   rowsOf,
   type Standing,
   type StandingReport,
-  stagesAnAgentDecides,
 } from "./standing.ts";
 import type { Step, StepsReport } from "./steps.ts";
 import { type NodeCounts, needsOf, noStates, ranks, silentSince, STATE_ORDER, stepChip } from "./workflow-graph.ts";
@@ -72,13 +71,7 @@ type Batch = { name: string; jobs: Job[]; runs: BatchRun[]; steps: string[] };
 type Seen = { rowsAtStep: Map<string, Row[]>; lines: Map<string, PathBatch>; recipe: NextInRecipe[] };
 
 const GATES_BY_WEIGHT: Gate[] = ["owner", "qa", "checks"];
-const WAITING: Standing[] = [
-  "waiting for a machine",
-  "waiting for you",
-  "waiting for an agent",
-  "ready to start",
-  "on hold",
-];
+const WAITING: Standing[] = ["waiting for a machine", "waiting for you", "ready to start", "on hold"];
 
 const unique = <Value>(values: Value[]) => [...new Set(values)];
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -99,8 +92,7 @@ const jobsOf = ({ assets }: StandingReport): Job[] =>
     })),
   );
 
-function withChips(report: StepsReport, recipe: Pipeline | undefined): StandingReport {
-  const decidedByAnAgent = stagesAnAgentDecides(recipe);
+function withChips(report: StepsReport): StandingReport {
   return {
     ...report,
     assets: report.assets.map((asset) => ({
@@ -110,7 +102,6 @@ function withChips(report: StepsReport, recipe: Pipeline | undefined): StandingR
         steps: run.steps.map((step) => ({
           ...step,
           chip: stepChip(run, step),
-          ...(step.kind === "gate" && decidedByAnAgent.has(step.stage) ? { decides: "agent" } : {}),
         })),
       })),
     })),
@@ -218,7 +209,7 @@ const runningNow = (report: StepsReport): RunnerNow => ({
 });
 
 export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow = runningNow(report)): PathsReport {
-  const shown = withChips(report, recipe);
+  const shown = withChips(report);
   const rows = rowsOf(shown);
   const stageRows = rows.filter(({ step }) => isStage(step));
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);

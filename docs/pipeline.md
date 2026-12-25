@@ -1,96 +1,36 @@
 # Pipeline
 
-A project's pipeline is its list of stages, left to right. The board shows every stage left to right, and the counts on every surface are counted per stage from the same list. An asset shows the steps of its own runs instead, each after the steps it needs, also a step no stage names. When a stage names the asset's last step, the step that follows it in the pipeline is one faint cell marked "next in the recipe". Nothing about a stage is fixed: its name, its kind, the batch stages it covers, where they run, its limits and where an asset goes next are all settings.
+## No pipeline is defined first
 
-| What | Where |
-| --- | --- |
-| Fields and their meaning | `core/src/schema/pipeline.ts`, written to [`core/schemas/project.schema.json`](../core/schemas/project.schema.json) (`pipeline`) and [`pipeline-versions.schema.json`](../core/schemas/pipeline-versions.schema.json) |
-| Checks, versions and the board | `core/src/pipeline.ts` |
-| The editor | Settings › Pipeline, with its Stages tab and its All fields tab (one row per stage, one column per concern: kind, runs on, who decides, storage, limits and routing), and the stage panel on the Pipeline page. They share one draft, check and save, so each save is the next version. A store the runner does not own is read-only there. |
+A project defines no list of stages. Run a step, and it is recorded: with a [batch](runner.md#a-batch), or with [`thurcast step run`](#plug-in-a-new-step) for a tool of your own. The steps of an asset are what really ran ([versions of an asset](#versions-of-an-asset)), and `thurcast asset steps ASSET` prints them. To redo an asset, [regenerate](regenerate.md) it.
 
-## A stage
+### Where a batch runs
 
-```json
-{
-  "id": "batch-a",
-  "label": "Batch A: concept and views",
-  "kind": "run",
-  "steps": ["concept", "views"],
-  "place": "rented-gpu",
-  "worker": "klein",
-  "input": "chosen design",
-  "output": "views",
-  "tries": 2,
-  "parallel": 4,
-  "cost_cap": 2
-}
-```
+A batch stage says itself where it runs, in `placement`, `gpu`, `account`, `storage`, `parallel` and `timeout_min` ([runner](runner.md#a-batch)). With no `placement` it runs locally.
 
-| Field | Meaning |
-| --- | --- |
-| `id`, `label` | The stage's id and the name every surface shows. |
-| `kind` | `run`: a worker does it. `gate`: someone decides before assets go on. `agent`: an agent does it. |
-| `steps` | The batch stages it covers, in order. A gate lists the stages whose owner approval it is. A batch stage belongs to one run or agent stage only. |
-| `step_kind` | What kind of step it is: `image-generator`, `3d-generator`, `texture-generator`, `cutout`, `retopology`, `bake`, `rig` or `review`. A gate is a `review`. Each kind has its own icon on every surface that shows the stage. |
-| `place`, `gpu`, `worker`, `model` | Its compute: `local-gpu` (with `gpu`, the local GPU's name), `rented-gpu`, `local-cpu` or `any`; and what runs it. Choosing `rented-gpu` rents nothing until renting is set up. |
-| `storage` | The storage root its outputs go to: `store` (the project's store) or `bulk` (its bulk folder), as Settings edits them. |
-| `decides`, `reviews` | A gate's decider: `owner` or `editor` is a human gate, `agent` is not. `reviews` says what the decider looks at. |
-| `input`, `output` | What it takes in and hands on. `asset list` is what the first stage gets. |
-| `tries`, `keep`, `parallel`, `timeout_min`, `cost_cap` | Tries per asset, how many it keeps, jobs at once, minutes per job, dollars per asset. |
-| `on_pass`, `on_fail` | Where an asset goes after it: `next`, `done` or a stage id; and `retry-once`, `retry-3`, `back`, `block` or `skip`. |
-| `board`, `optional` | `false` hides the stage on the board; `true` lets an asset skip it. |
+A pipeline saved by an earlier release, `_pipeline/pipeline.json`, used to fill the settings a batch left out. So that no queued batch moves, they are carried over once:
 
-The board and the counts follow `id`, `label`, `kind`, `steps` and `board`. `tries`, `keep`, `on_pass`, `on_fail`, `cost_cap`, `optional`, `worker` and `model` are recorded with each version and not read by the runner yet.
+- **When:** the first time a command, the runner or the dashboard reads or adds to the queue of a store with a saved pipeline. A runner does it as it starts. While one works on the store, or when the store cannot be written, a read only shows the settings and writes nothing.
+- **What:** each batch in the queue that is not done gets the settings its saved stage would have filled, in its own file `_pipeline/queue/<name>.json`, only where the batch leaves them out. None of them is part of the job key, so no finished job runs again.
+- **Once:** `_pipeline/pipeline-carried-over.json` records it. A pipeline saved later, in Settings, changes no batch. While a run works on the store and the settings are not carried over yet, such a save is refused.
+- **Not carried over:** a batch that is done, and a batch made later, also one that a new approval at gate 1 or gate 2 makes again from its template. They run where the file or the template says, else locally: write `placement` in a template whose stages rent. A batch added while the carry-over waits for a run to end is placed locally too, and still takes the other saved settings.
 
-## The pipeline decides where a batch runs
+The way back: `pipeline.json` is left as it is, and the release before this one reads it again.
 
-When the runner plans a batch, each batch stage takes the run settings of the pipeline stage whose `steps` cover it, from the newest version saved in the store (`core/src/runner/stage-settings.ts`):
+### What still shows it
 
-| Pipeline stage | Batch stage | What the runner does |
-| --- | --- | --- |
-| `place: local-gpu`, `gpu` | `placement: local`, `gpu` | Runs on the local GPU under the GPU lock. |
-| `place: local-cpu` | `placement: cpu` | Runs without the GPU lock and without a VRAM check; a subprocess worker gets an empty `CUDA_VISIBLE_DEVICES`. An http worker whose variant needs VRAM fails the job, since nothing keeps it off the GPU. |
-| `place: rented-gpu` | `placement: rented` | Rents through the worker's `rental`; refused while renting is not set up, so nothing is rented or spent. |
-| `place: any` | `placement: auto` | Runs locally; `auto` does not rent. |
-| `storage: store` or `bulk` | `storage` | Writes new outputs to the store or the bulk folder. `bulk` with no bulk folder set refuses the batch. Without `storage`, outputs go to the bulk folder when one is set, else the store. |
-| `parallel` | `parallel` | The most jobs of the stage sent together. |
-| `timeout_min` | `timeout_min` | A subprocess or http job still running after that many minutes fails, and a subprocess worker is stopped. In-process stages do not time out. |
-
-A setting the batch file writes itself wins, and the run log warns: `batch <name>: stage <stage> keeps its own placement local; the pipeline stage <id> says cpu`. The batches the app builds today write `placement`, so they keep running where they did. None of these settings is part of the job key, so saving a pipeline never makes a produced stage run again. Without a saved pipeline, every batch runs as its file says, and a stage with no `placement` runs locally.
-
-Each runnable job of a plan carries `executor` (`place`, and `gpu` when named) and `writes_to`, the folder its outputs go to; the steps report and `run --dry-run` plan from the same settings.
+The columns of the Pipeline page and its editor in Settings still read a pipeline: the newest saved one, else the project config's `pipeline`, else one made from its `workflow`, else the default in `core/src/pipeline.ts`. No run reads it. The fields are in `core/src/schema/pipeline.ts`.
 
 ## Icons
 
 The step kinds and the gate map to their icons in one table, `STAGE_ICONS` in `dashboard/web/icons.ts`; a new kind needs one line there and one in `STEP_KINDS`. The icons come from [Lucide](https://lucide.dev) (`lucide-static`, ISC licence, copied to `dist/icons.LICENSE.txt`). The build inlines only the icons it uses, and they draw in `currentColor`, so they take the state colour of what holds them.
 
-## Which pipeline is in use
-
-1. The newest version saved in the store, `_pipeline/pipeline.json`.
-2. Else the project config's `pipeline`.
-3. Else one made from the project config's `workflow`: each of its run groups becomes a run stage, and each gate follows the last stage it guards.
-4. Else the default: Previews, Gate 1: pick a design, Batch A: concept and views, Cutout, Gate 2: approve views, Batch B: shape and texture, Finish: retopology, bake, rig. Adapter training is not a stage.
-
-## Checks
-
-A pipeline is refused when it has no stage, an id is used twice, a stage runs no step, a batch stage is run by two stages, a gate guards a step no stage before it runs, a stage keeps more tries than it makes, or `on_pass` names no stage. A stage that needs an `input` no earlier stage hands on, or a gate given run settings, is a warning: the editor shows it on the stage and saves anyway.
-
-## Versions
-
-Each save appends a version to `_pipeline/pipeline.json` and never edits an earlier one. Assets keep the results they already have; the board places them on the new stages at once. Only a runner store is written: a store the runner does not own is read-only here, and its pipeline comes from the project config.
-
-A save names its base, the version it was built on. When another tab, the stage panel or the CLI saved a newer version first, the save is refused with the newest version, and the editor says the pipeline changed elsewhere and offers to reload it. Nobody's change is overwritten without being seen.
-
-## From the command line and the API
-
-`thurcast pipeline show` and `thurcast pipeline save FILE --base N` do what the editor does; `thurcast capabilities` gives each one's route and file. A save whose base is not the newest version answers 409 with `current`.
-
-### What the commands print
+## What the commands print
 
 | Command | Prints |
 | --- | --- |
-| `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, its batches in the words of `thurcast status`, and the step the pipeline suggests next. |
-| `thurcast gate list` | Each gate of the pipeline, then each other step that waits for a decision, under the step's own name. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, as the Review queue counts it. |
+| `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, and its batches in the words of `thurcast status`. A last line names the step that usually comes next. |
+| `thurcast gate list` | Each gate the pages name, then each other step that waits for a decision, under the step's own name. Every gate is the person's, also one that a saved pipeline gave to an agent. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, as the Review queue counts it. |
 | `thurcast status` | `no approval asked` on the line of a batch when none of its steps has an owner gate (`"approval": "none asked"` in the JSON). |
 
 ```console
@@ -103,11 +43,11 @@ weave, dye
     rugs-1  waiting for you, 3 of 6 jobs done, $0.40
 ```
 
-### Paths
+## Paths
 
-`pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. The pipeline only gives a path the label of the stage that covers its first step, the step to suggest next, and which gates an agent decides; it never hides a batch.
+`pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. The columns of the Pipeline page only give a path its label and the step that usually comes next; they never hide a batch.
 
-A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, an owner gate that an agent decides counts as waiting for you, and a job whose runner ended counts as running until the next run. The line of the batch says who it really waits for.
+A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, and a job whose runner ended counts as running until the next run. The line of the batch says who it really waits for.
 
 The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
 

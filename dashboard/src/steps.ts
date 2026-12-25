@@ -44,7 +44,7 @@ import {
   noStates,
   stepChip,
 } from "../../core/src/workflow-graph.ts";
-import { batchStandings, heldIn, stagesAnAgentDecides } from "./standing.ts";
+import { batchStandings, heldIn } from "./standing.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
 
@@ -141,8 +141,6 @@ function stepsOf(config: Config, report: StepsReport) {
     report.assets.flatMap((asset) => asset.runs.flatMap((run) => run.steps)),
     Date.now(),
   );
-  const agentGated = stagesAnAgentDecides(pipelineOf(config.store, config.project).pipeline);
-  const decidedBy = (step: Step) => (step.kind === "gate" && agentGated.has(step.stage) ? { decides: "agent" } : {});
   const startsIn = (step: Step) => {
     const seconds = step.ahead === undefined ? undefined : starts.get(step.ahead);
     return seconds === undefined ? {} : { startsIn: seconds };
@@ -161,7 +159,6 @@ function stepsOf(config: Config, report: StepsReport) {
         steps: ordered(config, run.steps).map((step) => ({
           ...step,
           chip: stepChip(run, step),
-          ...decidedBy(step),
           ...startsIn(step),
           label: labelled(config, step),
           ...scoresOf(config, step),
@@ -267,13 +264,8 @@ export function workflowGraph(config: Config, pictureOf: PictureOf = readingEach
   const report = reportOf(config);
   const graph = graphOf(report, pipelineSpec(config));
   const history = readHistory(config.store);
-  const agentGates = new Set(
-    pipelineOf(config.store, config.project)
-      .pipeline.stages.filter((stage) => stage.kind === "gate" && stage.decides === "agent")
-      .map((stage) => stage.id),
-  );
-  const gateLink = (node: GraphNode, asset: GraphNode["assets"][number]) =>
-    asset.state === "waiting-for-you" && !agentGates.has(node.id)
+  const gateLink = (asset: GraphNode["assets"][number]) =>
+    asset.state === "waiting-for-you"
       ? `${base}/review?asset=${encodeURIComponent(asset.asset)}&batch=${encodeURIComponent(asset.batch)}`
       : runUrl(asset.asset, asset.batch);
   return {
@@ -306,7 +298,7 @@ export function workflowGraph(config: Config, pictureOf: PictureOf = readingEach
         links: {
           review: `${base}/assets?filter=all${shown.length ? `&assets=${shown.map((asset) => encodeURIComponent(asset.asset)).join(",")}` : ""}`,
           runs: `${base}/activity`,
-          ...(node.kind === "user gate" && first ? { gate: gateLink(node, first) } : {}),
+          ...(node.kind === "user gate" && first ? { gate: gateLink(first) } : {}),
         },
       };
     }),

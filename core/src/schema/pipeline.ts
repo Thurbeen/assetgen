@@ -49,7 +49,7 @@ export const PipelineStage = Type.Object(
     worker: Type.Optional(Type.String({ description: "the worker that runs its steps" })),
     model: Type.Optional(Type.String({ description: "the worker's model or script" })),
     decides: Type.Optional(
-      Type.Enum(DECIDERS, { description: "a gate's decider: owner or editor is a human gate, agent is not" }),
+      Type.Enum(DECIDERS, { description: "the decider the page editor shows for a gate; every gate is the person's" }),
     ),
     reviews: Type.Optional(Type.String({ minLength: 1, description: "what a gate's decider reviews" })),
     input: Type.Optional(Type.String({ description: "what it takes in, as an earlier stage's output names it" })),
@@ -91,9 +91,24 @@ export const PipelineVersions = Type.Object(
         },
         closed,
       ),
-      { description: "every saved pipeline, oldest first; the last one is in use" },
+      { description: "every saved pipeline, oldest first; only the pages read the last one" },
     ),
   },
   { ...closed, title: "Pipeline versions", description: "_pipeline/pipeline.json: a project's saved pipelines" },
 );
 export type PipelineVersions = Static<typeof PipelineVersions>;
+
+export const PipelineCarriedOver = Type.Object(
+  {
+    version: Type.Literal(1),
+    at: Type.String({ description: "when it was done, ISO 8601" }),
+    pipeline_version: Type.Integer({ minimum: 0, description: "the saved pipeline it read; 0 when there was none" }),
+  },
+  {
+    ...closed,
+    title: "Pipeline carried over",
+    description:
+      "_pipeline/pipeline-carried-over.json: the run settings of the saved pipeline were written into the queued batches, once",
+  },
+);
+export type PipelineCarriedOver = Static<typeof PipelineCarriedOver>;

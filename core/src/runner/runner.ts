@@ -37,11 +37,22 @@ import {
   type StagePlan,
   type Todo,
 } from "./plan.ts";
-import { assertRunnerStore, PIPELINE, readQueue, Refusal, stagesHeldAfter, stoppedAfter, writeEntry } from "./queue.ts";
+import { waitsForCarryOver } from "./carry-over.ts";
+import {
+  assertRunnerStore,
+  carryOverSavedPipeline,
+  PIPELINE,
+  placedLocallyWhenLeftOut,
+  readQueue,
+  Refusal,
+  stagesHeldAfter,
+  stoppedAfter,
+  writeEntry,
+} from "./queue.ts";
 import type { Batch, BatchState, QueueEntry, RunnerEvent, StorageRoot, Worker } from "./schema.ts";
 import { clearWaits } from "../rental/waiting.ts";
 import { ended, foundEnded, notStarted, onAMachine, onThisComputer, started, type StepRun } from "./step-run.ts";
-import { batchAsRun, savedPipeline, writesTo } from "./stage-settings.ts";
+import { writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
   followAnswers,
@@ -343,10 +354,10 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   });
   options.onRentals?.(rentals);
   const noBatchRuns = () => new Map<string, BatchState>();
-  const pipeline = savedPipeline(store);
+  if (waitsForCarryOver(store)) carryOverSavedPipeline(store);
   const batchInFile = new Map<QueueEntry, Batch>();
   const queue = readQueue(store).map((entry) => {
-    const asRun = { ...entry, batch: batchAsRun(entry.batch, pipeline, warn) };
+    const asRun = { ...entry, batch: placedLocallyWhenLeftOut(entry.batch) };
     batchInFile.set(asRun, entry.batch);
     return asRun;
   });
