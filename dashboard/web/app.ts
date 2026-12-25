@@ -2151,9 +2151,8 @@ function nothingOfType(type: ResultType, counts: TypeCounts): string {
 
 function galleryView(): string {
   if (!state.review) return `${head()}${waitingFor("gallery", "Loading every asset…")}`;
-  const total = new Set([...allAssets().map((a) => a.asset), ...(state.board?.assets ?? []).map((row) => row.asset)])
-    .size;
-  if (total === 0 && state.boardTried)
+  const names = new Set([...allAssets().map((a) => a.asset), ...(state.board?.assets ?? []).map((row) => row.asset)]);
+  if (names.size === 0 && state.boardTried)
     return `${head(NEW_ASSET)}${emptyState(
       "gallery",
       "No assets yet",
@@ -2163,6 +2162,7 @@ function galleryView(): string {
   const type = shownType();
   if (type === "3d" && !state.board && !state.boardTried)
     return `${head()}${waitingFor("gallery", "Loading the 3D models…")}`;
+  const total = [...names].filter((asset) => typesOf(asset).includes(type)).length;
   const every = assetTiles();
   const tiles = every.filter(({ asset }) => typesOf(asset).includes(type));
   const counts = countTypes(every.flatMap(({ asset }) => typesOf(asset)));
@@ -5743,7 +5743,8 @@ function keepCurrentInFilm() {
   state.filmAt = current?.dataset.asset;
 }
 
-const sizeText = ({ width, height }: InboxItem) => (width && height ? ` · ${width} × ${height} px` : "");
+const sizeText = ({ type, width, height }: InboxItem) =>
+  type === "2d" && width && height ? ` · ${width} × ${height} px` : "";
 
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;

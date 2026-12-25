@@ -90,6 +90,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
       assert.deepEqual(await browser.evaluate(TILES), Object.keys(KINDS));
       await browser.open(`${assets}?type=3d`, "document.querySelectorAll('.asset-tile').length === 3");
       assert.deepEqual(await browser.evaluate(TILES), [BOTH_WAIT, MODELLED, MODEL_ONLY]);
+      assert.equal(await browser.evaluate("document.getElementById('asset-search').placeholder"), "Search 3 assets");
       const pictures = await browser.evaluate<string[]>(PICTURES);
       assert.ok(
         pictures.every((path) => path.includes("still.png")),
@@ -144,6 +145,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     await browser.until("location.search.includes('type=3d')", "the address to keep the type");
     await browser.open(`${review}?type=3d&asset=${MODELLED}`, "document.querySelector('.rv-film')");
     assert.deepEqual(await browser.evaluate(FILM), [BOTH_WAIT, MODELLED, MODEL_ONLY]);
+    assert.equal(await browser.evaluate("document.querySelector('.rv-count').textContent"), "2 of 3");
     await browser.open(`${review}?type=2d&asset=lamp-badge`, "document.querySelector('.rv-film')");
     assert.deepEqual(await browser.evaluate(FILM), ["clay-lantern", "lamp-badge"]);
   });
