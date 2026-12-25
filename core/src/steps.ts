@@ -27,6 +27,7 @@ import type { RentalWait } from "./rental/schema.ts";
 import { readWaits } from "./rental/waiting.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 import { fileIn } from "./bulk.ts";
+import { readingManifestsOnce } from "./store.ts";
 import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
 
 export type StepState = "queued" | "running" | "stopped" | "done" | "failed";
@@ -365,7 +366,10 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
   return positions;
 }
 
-export function stepsReport(store: string, now = Date.now(), live: LiveSources = {}): StepsReport {
+export const stepsReport = (store: string, now = Date.now(), live: LiveSources = {}): StepsReport =>
+  readingManifestsOnce(() => readSteps(store, now, live));
+
+function readSteps(store: string, now: number, live: LiveSources): StepsReport {
   const rentals = rentalsReport(store, now);
   if (!existsSync(join(store, PIPELINE, "store.json")) && hasLiveAssets(store))
     return { store, runner: false, live: true, assets: liveSteps(store, live), rentals };

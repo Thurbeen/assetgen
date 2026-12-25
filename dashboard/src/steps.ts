@@ -15,6 +15,7 @@ import { queueRerun, queueStageOnly, rerunSource, resumeWithForecast } from "../
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { holdAfter } from "../../core/src/runner/stop.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
+import { readingManifestsOnce } from "../../core/src/store.ts";
 import { stopWaiting } from "../../core/src/rental/waiting.ts";
 import { type Step, type StepFile, type StepsReport, stepsReport } from "../../core/src/steps.ts";
 import {
@@ -93,7 +94,7 @@ let sharingARead = 0;
 export function readingTheStoreOnce<T>(work: () => T): T {
   sharingARead++;
   try {
-    return work();
+    return readingManifestsOnce(work);
   } finally {
     if (--sharingARead === 0) sharedRead.clear();
   }

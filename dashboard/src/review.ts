@@ -15,6 +15,8 @@ import { fileIn } from "../../core/src/bulk.ts";
 import { promisify } from "node:util";
 import { type DrawnAs, drawnAs } from "../../core/src/references/create.ts";
 import { type ProjectConfig, type ViewChecklist, viewChecklist, viewsOf } from "../../core/src/project/index.ts";
+import { ContractError } from "../../core/src/contract.ts";
+import { readingManifestsOnce, readManifestDocument } from "../../core/src/store.ts";
 import type { Config, Notify } from "./config.ts";
 import { coverageRows, readJson, records, rigPoseViewOfFile, strings, VIEW_ORDER, viewOfFile } from "./monitor.ts";
 
@@ -113,6 +115,16 @@ export type Decision = {
 
 type StageRecord = { files?: Record<string, string>; outputs?: Record<string, string> };
 type AssetManifest = { rounds?: Record<string, { stages?: Record<string, StageRecord> }> };
+
+function roundsIn(config: Config, asset: string): NonNullable<AssetManifest["rounds"]> {
+  try {
+    return (readManifestDocument(config.store, asset) as AssetManifest).rounds ?? {};
+  } catch (error) {
+    if (error instanceof ContractError) return {};
+    throw error;
+  }
+}
+
 const recordedFiles = (stage: StageRecord) => stage.files ?? stage.outputs ?? {};
 
 function singleViewOf(round: string): string | undefined {
@@ -150,7 +162,7 @@ export function currentViews(
   roundSpec: string,
   present: string[],
 ): Record<string, View> {
-  const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  const rounds = roundsIn(config, asset);
   const views: Record<string, View> = {};
   for (const round of roundSpec.split("+")) {
     const files = Object.assign({}, ...Object.values(rounds[round]?.stages ?? {}).map(recordedFiles)) as Record<
@@ -174,13 +186,13 @@ export function newestPicture(config: Config, asset: string): string | undefined
   const mtime = existsSync(manifest) ? statSync(manifest).mtimeMs : -1;
   const known = newestPictures.get(manifest);
   if (known?.mtime === mtime) return known.picture;
-  const picture = pictureIn(config, asset, manifest);
+  const picture = pictureIn(config, asset);
   newestPictures.set(manifest, { mtime, picture });
   return picture;
 }
 
-function pictureIn(config: Config, asset: string, manifest: string): string | undefined {
-  const rounds = readJson<AssetManifest>(manifest, {}).rounds ?? {};
+function pictureIn(config: Config, asset: string): string | undefined {
+  const rounds = roundsIn(config, asset);
   for (const [round, entry] of Object.entries(rounds).reverse()) {
     const files = Object.assign({}, ...Object.values(entry?.stages ?? {}).map(recordedFiles)) as Record<string, string>;
     const candidates = roundCandidates(config, asset, round, files);
@@ -194,7 +206,7 @@ export function assetTimeline(config: Config, asset: string, queuedKind?: string
   const queued = queuedKind === undefined ? undefined : { kind: queuedKind, round: undefined, present: [] };
   const row = coverageRows(config).find((r) => r.id === asset) ?? queued;
   if (!row) return undefined;
-  const manifest = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  const manifest = roundsIn(config, asset);
   const current = Object.entries(row.round ? currentViews(config, asset, row.round, row.present) : {}).map(
     ([view, v]) => ({ view, path: v.path, round: v.round }),
   );
@@ -309,7 +321,7 @@ function rigPoseImages(
   conceptRound: string,
   drawnRounds?: string[],
 ): { round: string; views: Record<string, View> } | undefined {
-  const rounds = readJson<AssetManifest>(join(config.store, asset, "manifest.json"), {}).rounds ?? {};
+  const rounds = roundsIn(config, asset);
   const found: Record<string, View> = {};
   for (const [round, entry] of Object.entries(rounds).filter(([name]) => drawnRounds?.includes(name) ?? true))
     for (const [file, sha] of Object.entries(filesOfRound(entry))) {
@@ -357,7 +369,9 @@ function rigPoseItems(config: Config, history: Map<string, Decision[]>, drawn: M
   });
 }
 
-export function reviewState(config: Config) {
+export const reviewState = (config: Config) => readingManifestsOnce(() => readReviewState(config));
+
+function readReviewState(config: Config) {
   const reviewed = reviewedImages(config);
   const unresolved = new Set(
     findingList(config)

@@ -90,9 +90,37 @@ function parseManifest(document: unknown, path: string): StoredManifest {
   throw new ContractError(path, [{ field: "/version", message: "must be 2, or absent for a version 1 manifest" }]);
 }
 
-export function readManifest(store: string, asset: string): StoredManifest {
+type ManifestsRead = { documents: Map<string, unknown>; checked: Map<string, StoredManifest> };
+
+let sharedManifests: ManifestsRead | undefined;
+
+export function readingManifestsOnce<T>(readAll: () => T): T {
+  if (sharedManifests) return readAll();
+  sharedManifests = { documents: new Map(), checked: new Map() };
+  try {
+    return readAll();
+  } finally {
+    sharedManifests = undefined;
+  }
+}
+
+function readOnce<Value>(shared: Map<string, Value> | undefined, path: string, read: () => Value): Value {
+  if (!shared) return read();
+  if (!shared.has(path)) shared.set(path, read());
+  return shared.get(path) as Value;
+}
+
+export function readManifestDocument(store: string, asset: string): unknown {
   const path = join(store, asset, MANIFEST);
-  const stored = parseManifest(readJson(path), path);
+  return readOnce(sharedManifests?.documents, path, () => readJson(path));
+}
+
+export const readManifest = (store: string, asset: string): StoredManifest =>
+  readOnce(sharedManifests?.checked, join(store, asset, MANIFEST), () => checkedManifest(store, asset));
+
+function checkedManifest(store: string, asset: string): StoredManifest {
+  const path = join(store, asset, MANIFEST);
+  const stored = parseManifest(readManifestDocument(store, asset), path);
   if (stored.manifest.id !== asset)
     throw new ContractError(path, [{ field: "/id", message: `must be the folder's name, ${asset}` }]);
   return stored;

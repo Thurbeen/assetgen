@@ -80,11 +80,22 @@ export function entryProblems(
   ];
 }
 
+const mapValues = <Value, Mapped>(map: Record<string, Value>, mapped: (value: Value) => Mapped) =>
+  Object.fromEntries(Object.entries(map).map(([name, value]) => [name, mapped(value)]));
+
+const withItsOwnRecords = (manifest: Manifest): Manifest => ({
+  ...manifest,
+  rounds: mapValues(manifest.rounds, (round) => ({
+    ...round,
+    stages: mapValues(round.stages, (record) => ({ ...record })),
+  })),
+});
+
 export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
   const manifests: Manifests = new Map();
   for (const id of new Set(entries.flatMap((entry) => entry.batch.assets.map((asset) => asset.id)))) {
     const manifest = loadManifest(store, id);
-    if (manifest) manifests.set(id, manifest);
+    if (manifest) manifests.set(id, withItsOwnRecords(manifest));
   }
   return manifests;
 }

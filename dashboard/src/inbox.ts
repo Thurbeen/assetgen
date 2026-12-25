@@ -3,6 +3,7 @@ import type { Review } from "../../core/src/documents.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { loadManifest, readReviews } from "../../core/src/runner/plan.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
+import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
 import { type DrawnFrom, drawnFrom, picturesIn } from "./drawn-from.ts";
 import { type PictureFile, widestOf } from "./picture-size.ts";
@@ -205,7 +206,11 @@ const failedImage = ({ asset, run, step }: Placed): FailedImage => ({
   ...(step.kind === "gate" ? { check: true } : {}),
 });
 
-export function inbox(config: Config): { total: number; groups: InboxGroup[]; labels: Record<string, string> } {
+type Inbox = { total: number; groups: InboxGroup[]; labels: Record<string, string> };
+
+export const inbox = (config: Config): Inbox => readingManifestsOnce(() => readInbox(config));
+
+function readInbox(config: Config): Inbox {
   const groups = new Map<string, InboxGroup>();
   const stages = pipelineOf(config.store, config.project).pipeline.stages;
   const gateAt = (stage: string) => stages.findIndex((s) => s.kind === "gate" && s.steps.includes(stage));
