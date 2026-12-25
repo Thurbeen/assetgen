@@ -113,12 +113,18 @@ describe("Assets: an asset shows the steps of its own runs", {
     );
   });
 
-  test("a failed step says why", async () => {
+  test("a failed step says why, and what to do next", async () => {
     await browser.viewport(VIEWPORTS[0]);
     await browser.open(`${page}?asset=mug`, "document.querySelector('.asset-step[data-step=\"glaze\"] .muted')");
     const says = await browser.evaluate<string>("document.querySelector('.asset-stage').textContent");
     assert.match(says, /failed\s+the kiln is cold/);
     assert.doesNotMatch(says, /has not run/);
+    assert.equal(
+      await browser.evaluate<string>(
+        "document.querySelector('.asset-stage [data-failed-next] code')?.textContent ?? ''",
+      ),
+      "thurcast batch run glaze-1",
+    );
   });
 
   test("the next step in the recipe offers nothing to run, since no batch of the asset holds it", async () => {

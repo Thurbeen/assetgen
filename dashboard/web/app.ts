@@ -2233,6 +2233,19 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
   return steps.findLast((step) => step.outputs.length) ?? steps.at(-1);
 }
 
+function nextForFailed(asset: string, run: Run, step: Step): string {
+  if (!state.steps?.runner) return "";
+  const standing = state.steps.batches?.find(({ name }) => name === run.batch)?.standing;
+  return failedStepNext(asset, { name: run.batch, standing }, step, run.steps);
+}
+
+function failureNext(asset: string, name: string): string {
+  const runs = state.steps?.assets.find((a) => a.id === asset)?.runs ?? [];
+  const run = runs.findLast(({ steps }) => steps.some(({ stage }) => stage === name));
+  const step = run?.steps.find(({ stage, state }) => stage === name && state === "failed");
+  return run && step ? nextForFailed(asset, run, step) : "";
+}
+
 function chosenStep(asset: string): string | undefined {
   const { strip = [] } = boardRow(asset) ?? {};
   const asked = filters().get("stage");
@@ -2260,7 +2273,7 @@ function assetStages(asset: string): string {
   const now = strip.find(({ step }) => step === chosen);
   return `${refused}<nav class="asset-stages" aria-label="Steps">${strip.map(tab).join("")}${nextCell}</nav>
   <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(chosen)}">
-    ${now?.reason ? why(now.state, now.reason) : ""}
+    ${now?.reason ? why(now.state, now.reason) : ""}${now?.state === "failed" ? failureNext(asset, chosen) : ""}
     ${stepBlock(asset, chosen)}
     ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} Open in Review</a></div>` : ""}
   </section>`;
@@ -4760,7 +4773,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
     <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
-    ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}${state.steps?.runner ? failedStepNext(asset, { name: run.batch, standing: state.steps.batches?.find(({ name }) => name === run.batch)?.standing }, step, run.steps) : ""}
+    ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}${nextForFailed(asset, run, step)}
     ${filesBlock("Inputs", step.inputs, `${group}-in`)}${filesBlock("Outputs", step.outputs, `${group}-out`, asset)}
     ${metrics}${checks}${findings}${decisions}${stepDecision(asset, run, step)}${state.steps?.runner && step.kind === "stage" && step.round && step.outputs.length ? rerunButton(asset, step.stage, step.round) : ""}
     ${step.log ? `<details class="log"><summary>Log</summary><pre>${esc(step.log)}</pre></details>` : ""}
