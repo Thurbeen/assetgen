@@ -46,14 +46,14 @@ let unreadable = "";
 let working = false;
 let asking = false;
 let saves: Promise<unknown> = Promise.resolve();
-const unticked = new Set<string>();
+const tickedIds = new Set<string>();
 const typed = new Map<string, string>();
 const refusals = new Map<string, string>();
 const notCreated = new Map<string, { why: string; cause: string }>();
 
 const shownRows = () => (rows ?? []).filter(({ state }) => state !== "dismissed");
 const waitingRows = () => (rows ?? []).filter(({ state }) => state === "proposed");
-const ticked = () => waitingRows().filter(({ id }) => !unticked.has(id));
+const ticked = () => waitingRows().filter(({ id }) => tickedIds.has(id));
 const rowAt = (target: Element) => {
   const id = target.closest<HTMLElement>("[data-row]")?.dataset.row;
   return rows?.find((row) => row.id === id);
@@ -284,7 +284,7 @@ export function initIdeaList(options: { base: string; toast: typeof notify }) {
     const at = fieldOf(target);
     if (!at) return;
     if (at.field.name !== "tick") return saveField(at.row, at.field.name as Field, at.field.value);
-    if (!unticked.delete(at.row.id)) unticked.add(at.row.id);
+    if (!tickedIds.delete(at.row.id)) tickedIds.add(at.row.id);
     redraw();
   });
 }
@@ -341,7 +341,7 @@ function listRow(row: Row): string {
     ]),
   ].join(" ");
   const chip = made ? ["done", "Created"] : ["queued", "Proposed"];
-  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}${row.pose ? ` data-pose="${esc(row.pose)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && !unticked.has(id) ? " checked" : ""}${off}>
+  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}${row.pose ? ` data-pose="${esc(row.pose)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && tickedIds.has(id) ? " checked" : ""}${off}>
     <label class="list-name"><span class="list-label">Name</span><input class="mono" id="name-${esc(id)}" name="name" autocomplete="off" spellcheck="false" maxlength="${limits?.assetName}" value="${now("name", name)}"${off}></label>
     <label class="list-kind"><span class="list-label">Kind</span><select id="kind-${esc(id)}" name="kind"${off}>${kinds.map((one) => `<option${one === kind ? " selected" : ""}>${esc(one)}</option>`).join("")}</select></label>
     <label class="list-prompt"><span class="list-label">What it is</span><textarea id="prompt-${esc(id)}" name="prompt" rows="2" maxlength="${limits?.note}"${off}>${now("prompt", prompt)}</textarea><span class="muted">${proposed_by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(proposed_by)}`}</span></label>
