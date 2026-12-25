@@ -260,7 +260,7 @@ The page sends every decision of a selection in one request, `POST /api/stage-re
 
 An asset is images told apart by the sha256 hashes in its `manifest.json`. It enters the review queue once QA has reviewed every current view with no open finding. It stays approved while every current image has a hash its approved round had, whatever the round is called now, so a round must never be redrawn in place. A comment on approved views reopens only the views it tags (`@front`, `@back`, …); a comment with no tag, or with text before the first tag, reopens all of them. A view missing at approval time can still be drawn in a new round: the asset comes back to the queue with that view new, and the approval stays in its history.
 
-To answer fast, the page hashes a reviewed or pinned file again only when its size, its times or its inode changed, and never keeps the hash of a file written in the last two seconds. The runner and `thurcast status` hash every file every time: they are the authority when the page and a command disagree, for instance on a network or FAT mount that keeps no change time.
+To answer fast, the page hashes a reviewed or pinned file again only when its size, its modification or change time, or its inode changed, and never keeps the hash of a file written in the last two seconds. The runner and `thurcast status` hash every file every time: they are the authority when the page and a command disagree, for instance on a network or FAT mount that keeps no change time.
 
 The decisions file is the record the generator reads. It is written to a temporary file and renamed, and a file that does not parse is never overwritten:
 

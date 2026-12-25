@@ -30,9 +30,10 @@ const gateOf = (store: string) => stepsReport(store).assets[0]?.runs[0]?.steps.f
 test("a second report of an unchanged store hashes no file again", async () => {
   const { world } = approvedConcept();
   await wait(UNTIL_A_WRITTEN_FILE_IS_SETTLED_MS);
+  const atTheStart = fileHashesComputed();
   assert.equal(gateOf(world.store)?.state, "done");
   const afterTheFirst = fileHashesComputed();
-  assert.ok(afterTheFirst > 0);
+  assert.ok(afterTheFirst > atTheStart);
   assert.equal(gateOf(world.store)?.state, "done");
   assert.equal(fileHashesComputed(), afterTheFirst);
 });
@@ -44,16 +45,19 @@ test("a report sees an approved file repainted with the same size and the same m
   const before = statSync(file);
   writeFileSync(file, Buffer.alloc(before.size, "x"));
   utimesSync(file, LONG_AGO, LONG_AGO);
-  await wait(UNTIL_A_WRITTEN_FILE_IS_SETTLED_MS);
   assert.deepEqual([statSync(file).size, statSync(file).mtimeMs], [before.size, before.mtimeMs]);
   const gate = gateOf(world.store);
   assert.equal(gate?.state, "queued");
   assert.match(gate?.detail ?? "", /approval void: concept\/r1\/concept.txt changed/);
 });
 
-test("a status read hashes an approved file each time, whatever a report kept", () => {
+test("a status read hashes an approved file each time, whatever a report kept", async () => {
   const { world } = approvedConcept();
+  await wait(UNTIL_A_WRITTEN_FILE_IS_SETTLED_MS);
   assert.equal(gateOf(world.store)?.state, "done");
+  const kept = fileHashesComputed();
+  assert.equal(gateOf(world.store)?.state, "done");
+  assert.equal(fileHashesComputed(), kept);
   for (const _ of [1, 2]) {
     const before = fileHashesComputed();
     assert.equal(statusReport(world.store).batches[0]?.assets[0]?.stages[0]?.state, "approved");
@@ -61,10 +65,10 @@ test("a status read hashes an approved file each time, whatever a report kept", 
   }
 });
 
-test("a report keeps no hash of a file written a moment ago", () => {
+test("a report keeps no hash of a file whose times are not yet in the past", () => {
   const { world, file } = approvedConcept();
-  const now = new Date();
-  utimesSync(file, now, now);
+  const inAMinute = new Date(Date.now() + 60_000);
+  utimesSync(file, inAMinute, inAMinute);
   gateOf(world.store);
   const afterTheFirst = fileHashesComputed();
   gateOf(world.store);
