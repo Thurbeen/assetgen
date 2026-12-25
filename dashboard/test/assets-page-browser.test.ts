@@ -274,7 +274,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     });
   });
 
-  test("every Assets feature stays reachable: search, state, review status, QA, kind, files, rerun and run only", async () => {
+  test("every Assets feature stays reachable: search, state, review status, QA, files, rerun and run only", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page, TILE);
     const filters = await browser.evaluate<Record<string, boolean>>(`({
@@ -284,7 +284,6 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       folded: Boolean(document.querySelector('details.asset-more-filters:not([open])')),
       status: Boolean(document.querySelector('details.asset-more-filters [data-filter="status"]')),
       qa: Boolean(document.querySelector('details.asset-more-filters [data-filter="qa"]')),
-      kind: Boolean(document.querySelector('details.asset-more-filters #asset-kind')),
     })`);
     assert.deepEqual(filters, {
       search: true,
@@ -293,7 +292,6 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       folded: true,
       status: true,
       qa: true,
-      kind: true,
     });
     await browser.open(`${page}?asset=${ASSETS[4]}&stage=batch-a`, PANEL);
     await browser.until(

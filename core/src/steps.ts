@@ -203,6 +203,12 @@ function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
 }
 
+function pinnedFile({ batch, asset, stage }: StagePlan, name: string, sha256: string): string | undefined {
+  const pins = own(batch.assets.find(({ id }) => id === asset)?.inputs ?? {}, stage) ?? {};
+  const pinned = own(pins, name);
+  return pinned?.sha256 === sha256 ? pinned.file : undefined;
+}
+
 function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
   if (plan.kind === "runnable")
     return plan.inputs.map((input) => fileAt(plan.asset, input.file, input.sha256, input.name));
@@ -217,7 +223,8 @@ function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
               fileWithinRound(candidate) === rest.join("/") && upstream.record.outputs[candidate] === sha256,
           )
         : undefined;
-    return path ? fileAt(plan.asset, path, sha256, name) : { name, path: "", sha256, media: mediaOf(name) };
+    const file = path ?? pinnedFile(plan, name, sha256);
+    return file ? fileAt(plan.asset, file, sha256, name) : { name, path: "", sha256, media: mediaOf(name) };
   });
 }
 

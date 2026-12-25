@@ -62,7 +62,17 @@ APP_COMMANDS = {
     "store": ("verify",),
 }
 APP_RUN_VERBS = ("list", "show")
-APP_ASSET_VERBS = ("create", "proposals", "propose", "edit-proposal", "create-listed", "link", "unlink")
+APP_ASSET_VERBS = (
+    "list",
+    "add-model",
+    "create",
+    "proposals",
+    "propose",
+    "edit-proposal",
+    "create-listed",
+    "link",
+    "unlink",
+)
 RENAMED_NOUNS = ("reference",)
 ASSET_COMMANDS = ("new", "run", "stage", "rig-pose", "show", "inspect", "guide")
 APP_CLI = Path(__file__).resolve().parents[2] / "dashboard" / "src" / "launch.mjs"

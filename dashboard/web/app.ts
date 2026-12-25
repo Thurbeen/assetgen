@@ -1,4 +1,14 @@
 import { failedStepNext } from "./failed-next.ts";
+import {
+  askedType,
+  countTypes,
+  otherType,
+  type ResultType,
+  TYPE_LABEL,
+  type TypeCounts,
+  typeSwitch,
+  typeTabs,
+} from "./asset-types.ts";
 import { emptyState } from "./empty-state.ts";
 import {
   afterCapabilitiesRender,
@@ -284,6 +294,7 @@ type Review = {
 type InboxItem = {
   asset: string;
   kind: string;
+  type: ResultType;
   batch: string;
   round: string;
   stage: string;
@@ -315,7 +326,9 @@ type AssetBoard = {
     stage: string | null;
     state: ChipState;
     strip: (ChipState | null)[];
+    types: ResultType[];
     picture?: string;
+    model?: { model: string; still?: string; made_from?: string };
   }[];
 };
 type Timeline = {
@@ -554,7 +567,7 @@ type Held = {
   timer: number;
   bar: HTMLElement;
 };
-type NotRecorded = { asset: string; error: string; unanswered?: true };
+type NotRecorded = Pick<InboxItem, "asset" | "round" | "stage"> & { error: string; unanswered?: true };
 
 const UNDO_MS = 10_000;
 const HOLD_MS = 6000;
@@ -1560,12 +1573,19 @@ function filters(): URLSearchParams {
   return new URLSearchParams(location.search);
 }
 
-function pickInInbox(asset: string) {
+function pointAt(params: URLSearchParams, { asset, batch }: InboxItem) {
+  params.set("asset", asset);
+  params.set("batch", batch);
+}
+
+const itemOf = (key: string | undefined) => waitingItems().find(({ item }) => tileKey(item) === key)?.item;
+
+function pickInInbox(item: InboxItem | undefined) {
+  if (!item) return;
   state.compared = undefined;
   state.inboxView = 0;
   const params = filters();
-  params.set("asset", asset);
-  params.delete("batch");
+  pointAt(params, item);
   history.replaceState(null, "", `${location.pathname}?${params}`);
   render();
 }
@@ -1574,6 +1594,10 @@ function setFilter(key: string, value: string | undefined) {
   const params = withPresetStatus(filters());
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
   else params.set(key, value);
+  if (key === "type") {
+    params.delete("asset");
+    params.delete("batch");
+  }
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.findingsShown = FINDINGS_PAGE;
   assetsShown = ASSET_PAGE;
@@ -1965,26 +1989,56 @@ function reviewView(): string {
   <div class="kbar">${icon("keyboard")} <span><kbd>A</kbd> approve</span><span><kbd>C</kbd> comment</span><span><kbd>J</kbd>/<kbd>K</kbd> next / previous asset</span><span><kbd>1</kbd>–<kbd>${views.length}</kbd> or <kbd>←</kbd><kbd>→</kbd> view</span><span><kbd>F</kbd> fullscreen</span><span>${icon("undo", "sm")} <kbd>U</kbd> undo within 10 s</span></div>`;
 }
 
+function shownType(): ResultType {
+  const opened = galleryAsset();
+  return askedType(filters()) ?? (opened === null ? undefined : typesOf(opened)[0]) ?? "2d";
+}
+
+const typesOf = (asset: string): ResultType[] => boardRow(asset)?.types ?? ["2d"];
+
+function typeHref(type: ResultType, asset?: string): string {
+  const params = filters();
+  params.set("type", type);
+  params.delete("stage");
+  if (asset) params.set("asset", asset);
+  else params.delete("asset");
+  return `${location.pathname}?${params}`;
+}
+
+function kindSelect(): string {
+  const chosen = filters().get("kind") ?? "";
+  const kindOf = new Map<string, string>();
+  for (const { asset, kind } of [...allAssets(), ...(state.board?.assets ?? [])])
+    if (kind && typesOf(asset).includes(shownType())) kindOf.set(asset, kind);
+  const counts = new Map<string, number>(chosen ? [[chosen, 0]] : []);
+  for (const kind of kindOf.values()) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  if (counts.size < 2 && !chosen) return "";
+  return `<select id="asset-kind" aria-label="Kind"><option value="">All kinds</option>${[...counts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(
+      ([kind, count]) =>
+        `<option value="${esc(kind)}"${kind === chosen ? " selected" : ""}>${esc(kind)} (${count})</option>`,
+    )
+    .join("")}</select>`;
+}
+
 function assetFilters(every: Asset[], total: number): string {
   const f = filters();
   const count = (pred: (a: Asset) => boolean) => every.filter(pred).length;
-  const kinds = [
-    ...new Set([...every.map((a) => a.kind), ...(state.board?.assets ?? []).map((row) => row.kind)].filter(Boolean)),
-  ].sort() as string[];
   const chosen =
-    ["status", "qa", "kind"].filter((key) => f.get(key)).length +
+    ["status", "qa"].filter((key) => f.get(key)).length +
     (PRESET_STATUS[route()] && !f.get("status") ? 1 : 0) +
     (f.get("state") === FOLDED_STATE ? 1 : 0);
   return `<div class="filters assets-bar">
     <label class="search">${icon("search", "sm")}<input type="search" id="asset-search" aria-label="Search assets by name" placeholder="Search ${total} assets" enterkeyhint="search" value="${esc(f.get("q") ?? "")}"></label>
+    ${kindSelect()}
     ${stateSegments()}
     <details class="fold asset-more-filters"${chosen ? " open" : ""}><summary>${icon("filter", "sm")} Filters${chosen ? ` · ${chosen}` : ""}</summary>
     <div class="filter-row" role="group" aria-label="More states">${stateButton(FOLDED_STATE, CHIP_LABEL[FOLDED_STATE], "chip")}</div>
     <div class="filter-row" data-keep-scroll="asset-status" role="group" aria-label="Review status">
     ${(Object.keys(STATUS_LABEL) as AssetStatus[]).map((key) => `<button class="chip" aria-pressed="${(f.get("status") ?? PRESET_STATUS[route()]) === key}" data-filter="status" data-value="${key}">${STATUS_LABEL[key]} ${count((a) => a.status === key)}</button>`).join("")}</div>
-    <div class="filter-row" data-keep-scroll="asset-qa" role="group" aria-label="QA status and kind">
-    ${(Object.keys(QA_LABEL) as QaStatus[]).map((key) => `<button class="chip" aria-pressed="${f.get("qa") === key}" data-filter="qa" data-value="${key}">${QA_LABEL[key]} ${count((a) => a.qa === key)}</button>`).join("")}
-    <select id="asset-kind" aria-label="Kind"><option value="">all kinds</option>${kinds.map((k) => `<option ${k === f.get("kind") ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+    <div class="filter-row" data-keep-scroll="asset-qa" role="group" aria-label="QA status">
+    ${(Object.keys(QA_LABEL) as QaStatus[]).map((key) => `<button class="chip" aria-pressed="${f.get("qa") === key}" data-filter="qa" data-value="${key}">${QA_LABEL[key]} ${count((a) => a.qa === key)}</button>`).join("")}</div>
     </details>
   </div>`;
 }
@@ -2046,8 +2100,11 @@ function stageStrip(asset: string): string {
 }
 
 const assetsIn = (token: ChipState) =>
-  new Set((state.board?.assets ?? []).filter((row) => boardRow(row.asset)?.state === token).map((row) => row.asset))
-    .size;
+  new Set(
+    (state.board?.assets ?? [])
+      .filter(({ asset }) => boardRow(asset)?.state === token && typesOf(asset).includes(shownType()))
+      .map(({ asset }) => asset),
+  ).size;
 
 const stateButton = (token: ChipState, label: string, className = "") =>
   `<button type="button"${className ? ` class="${className}"` : ""} aria-pressed="${filters().get("state") === token}" data-filter="state" data-value="${token}">${label} <span class="count">${assetsIn(token)}</span></button>`;
@@ -2060,32 +2117,61 @@ let assetsShown = ASSET_PAGE;
 
 function assetTile(t: Tile): string {
   const row = boardRow(t.asset);
-  const path = t.image ?? row?.picture;
+  const type = shownType();
+  const path = type === "3d" ? row?.model?.still : (t.image ?? row?.picture);
+  const blank = type === "3d" ? icon("prop") : esc(t.asset.charAt(0).toUpperCase());
   const open = galleryAsset() === t.asset;
-  return `<a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
-      <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${small(path, 160)}" alt="">` : `<span class="pic-blank" aria-hidden="true">${esc(t.asset.charAt(0).toUpperCase())}</span>`}</span>
+  const other = otherType(type);
+  const otherSide = typesOf(t.asset).includes(other)
+    ? `<a class="chip other-side" data-nav href="${esc(typeHref(other, t.asset))}" aria-label="${esc(t.asset)}: open its ${TYPE_LABEL[other]} side">${TYPE_LABEL[other]} too</a>`
+    : "";
+  return `<div class="asset-cell"><a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
+      <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">` : `<span class="pic-blank" aria-hidden="true">${blank}</span>`}</span>
       <span class="asset-name">${esc(t.asset)}</span>
       <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}</span>
-      ${stageStrip(t.asset)}</a>`;
+      ${stageStrip(t.asset)}</a>${otherSide}</div>`;
+}
+
+const hasAModel = () => (state.board?.assets ?? []).some(({ types }) => types.includes("3d"));
+
+function nothingOfType(type: ResultType, counts: TypeCounts): string {
+  if (type === "3d" && !hasAModel())
+    return emptyState(
+      "prop",
+      "No 3D model yet",
+      "A 3D stage makes one from an approved picture. A model made elsewhere is added with a command:",
+      { label: "Open the pipeline", href: ROUTE_PATH.workflow },
+      `<pre class="mono add-model">thurcast asset add-model ASSET MODEL.glb --still RENDER.png --project ${esc(PROJECT_ID)}</pre>`,
+    );
+  const other = otherType(type);
+  const elsewhere = counts[other]
+    ? `<a class="btn ghost other-type" data-nav href="${esc(typeHref(other))}">Show ${counts[other]} in ${TYPE_LABEL[other]}</a>`
+    : "";
+  return `<div class="empty">${icon("empty")}<p>No ${TYPE_LABEL[type]} asset matches these filters.</p>${elsewhere}</div>`;
 }
 
 function galleryView(): string {
   if (!state.review) return `${head()}${waitingFor("gallery", "Loading every asset…")}`;
-  const total = new Set([...allAssets().map((a) => a.asset), ...(state.board?.assets ?? []).map((row) => row.asset)])
-    .size;
-  if (total === 0 && state.boardTried)
+  const names = new Set([...allAssets().map((a) => a.asset), ...(state.board?.assets ?? []).map((row) => row.asset)]);
+  if (names.size === 0 && state.boardTried)
     return `${head(NEW_ASSET)}${emptyState(
       "gallery",
       "No assets yet",
       "This project has no asset: create one here, or list the ones you want in a batch and start a run.",
       { label: "Start a run", href: ROUTE_PATH.workflow },
     )}`;
-  const tiles = assetTiles();
+  const type = shownType();
+  if (type === "3d" && !state.board && !state.boardTried)
+    return `${head()}${waitingFor("gallery", "Loading the 3D models…")}`;
+  const total = [...names].filter((asset) => typesOf(asset).includes(type)).length;
+  const every = assetTiles();
+  const tiles = every.filter(({ asset }) => typesOf(asset).includes(type));
+  const counts = countTypes(every.flatMap(({ asset }) => typesOf(asset)));
   const shown = tiles.slice(0, assetsShown);
   const more = tiles.length - shown.length;
   const grid = tiles.length
     ? `<div class="gallery-grid">${shown.map(assetTile).join("")}</div>${more ? `<button type="button" class="btn ghost assets-more" data-action="more-assets">Show ${Math.min(more, ASSET_PAGE)} more of ${more}</button>` : ""}`
-    : `<div class="empty">${icon("empty")}<p>No asset matches these filters.</p></div>`;
+    : nothingOfType(type, counts);
   const panel =
     galleryAsset() !== null
       ? `<aside id="asset-panel" class="asset-panel" aria-label="Asset" tabindex="-1">${galleryAssetView()}</aside>`
@@ -2096,6 +2182,7 @@ function galleryView(): string {
     typeof state.timeline === "object" &&
     allAssets().some((a) => a.asset === galleryAsset());
   return `${head(`<span class="sr-only" role="status">${tiles.length} of ${total} assets shown</span><div class="topbar-actions">${NEW_ASSET}${reviewsFromPanel ? "" : startRunButton()}</div>`)}
+  ${typeTabs(type, counts, typeHref)}
   ${assetFilters(allAssets(), total)}
   <div class="assets-grid"${panel && sheetWindow.matches ? " inert" : ""}>${grid}</div>${panel}`;
 }
@@ -2156,24 +2243,22 @@ function stepBlock(asset: string, name: string): string {
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
 }
 
-let heroView: { asset: string; view?: string } | undefined;
+let heroView: { asset: string; type: ResultType; view?: string } | undefined;
 
 function finishedModel(asset: string): StepFile | undefined {
-  const finish = state.stages?.pipeline.stages.at(-1)?.steps ?? [];
-  return finish
-    .toReversed()
-    .map((name) =>
-      stageStepOf(asset, name)?.outputs.findLast(
-        (file) => file.media === "model" && file.place !== "missing" && file.url,
-      ),
-    )
-    .find(Boolean);
+  const path = boardRow(asset)?.model?.model;
+  const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
+  return runs
+    .flatMap((run) => run.steps.flatMap((step) => step.outputs))
+    .findLast((file) => file.path === path && file.place !== "missing" && file.url);
 }
 
 function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
   const model = finishedModel(id);
-  const chosen = heroView?.asset === id ? heroView.view : undefined;
-  const showsModel = model !== undefined && chosen === undefined;
+  const type = shownType();
+  const picked = heroView?.asset === id && heroView.type === type ? heroView : undefined;
+  const chosen = picked?.view;
+  const showsModel = model !== undefined && (picked ? chosen === undefined : type === "3d");
   const index = Math.max(
     0,
     current.findIndex((i) => i.view === chosen),
@@ -2614,7 +2699,7 @@ function stepInboxItem(delta: number) {
   if (!listed || state.inboxStamp) return;
   const queue = gateQueue(listed);
   const next = queue[Math.min(Math.max(queue.indexOf(listed.item) + delta, 0), queue.length - 1)];
-  if (next && next !== listed.item) pickInInbox(next.asset);
+  if (next && next !== listed.item) pickInInbox(next);
 }
 
 async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
@@ -2626,7 +2711,7 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
     await pickDesign(holder, clicked);
   } finally {
     state.asking = false;
-    moveOnFrom(listed.item.asset, after?.asset);
+    moveOnFrom(listed.item, after);
   }
 }
 
@@ -2745,7 +2830,8 @@ function toastUnknown(sent: number) {
 }
 
 async function sendHeld({ images, comment }: Held): Promise<NotRecorded[]> {
-  const allFailed = (error: string): NotRecorded[] => images.map(({ item }) => ({ asset: item.asset, error }));
+  const allFailed = (error: string): NotRecorded[] =>
+    images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
   try {
     const res = await fetch(`${BASE}/api/stage-reviews/bulk`, {
       method: "POST",
@@ -2769,8 +2855,8 @@ async function writeHeld() {
   state.writing.add(held);
   const unconfirmed = rememberUnconfirmed(held.images);
   const answered = await sendHeld(held);
-  const refused = new Set(answered.map(({ asset }) => asset));
-  const recorded = held.images.filter(({ item }) => !refused.has(item.asset));
+  const refused = new Set(answered.map(tileKey));
+  const recorded = held.images.filter(({ item }) => !refused.has(tileKey(item)));
   leaveInbox(recorded.map(({ item }) => item));
   for (const { item } of recorded) forgetNotes(`${item.asset}|${item.round}|${item.stage}`);
   const unanswered = answered.some((image) => image.unanswered);
@@ -2783,15 +2869,15 @@ async function writeHeld() {
   const unknown = unanswered && !refreshed;
   if (!unknown) localStorage.removeItem(unconfirmed);
   forgetEmptyLists();
-  const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(({ asset }) => asset)));
-  const failed = answered.filter(({ asset, unanswered }) => !unanswered || waiting.has(asset));
+  const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(tileKey)));
+  const failed = answered.filter((image) => !image.unanswered || waiting.has(tileKey(image)));
   if (failed.length) {
-    const lost = new Set(failed.map(({ asset }) => asset));
+    const lost = new Set(failed.map(tileKey));
     const choosing = state.gridSelected.size > 0 || state.gridNote !== undefined;
     if (held.from === "grid" && !choosing)
       selectAgain(
         held,
-        held.images.filter(({ item }) => lost.has(item.asset)),
+        held.images.filter(({ item }) => lost.has(tileKey(item))),
       );
     if (unknown) toastUnknown(failed.length);
     else toastNotRecorded(failed.length, held.images.length, failed[0].error);
@@ -2819,7 +2905,7 @@ async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   const { asset } = listed.item;
   const after = neighbourOf(listed);
   const params = filters();
-  params.set("asset", asset);
+  if (!params.has("batch")) pointAt(params, listed.item);
   state.compared = undefined;
   state.inboxStamp = asset;
   state.inboxStamped = image.decision !== "redo";
@@ -2830,7 +2916,7 @@ async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   }
   state.inboxStamp = undefined;
   forgetEmptyLists();
-  moveOnFrom(asset, after?.asset);
+  moveOnFrom(listed.item, after);
 }
 
 async function decideStep(holder: HTMLElement, action: string) {
@@ -2987,14 +3073,14 @@ function chooseMode(mode: ReviewMode) {
   showList(listed?.label);
 }
 
-function moveOnFrom(decided: string, next: string | undefined) {
+function moveOnFrom(decided: InboxItem, next: InboxItem | undefined) {
   if (route() !== "inbox") return render();
   const params = filters();
-  const stillWaits = waitingItems().some(({ item }) => item.asset === decided);
+  const stillWaits = waitingItems().some(({ item }) => decisionOf(item) === decisionOf(decided));
   if (!stillWaits) {
-    if (next) params.set("asset", next);
-    else params.delete("asset");
+    params.delete("asset");
     params.delete("batch");
+    if (next) pointAt(params, next);
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   }
   state.inboxView = 0;
@@ -3158,7 +3244,7 @@ document.addEventListener("click", (event) => {
       return;
     case "inbox-pick":
       if (state.inboxStamp) return;
-      return pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
+      return pickInInbox(itemOf(target.closest<HTMLElement>("[data-key]")?.dataset.key));
     case "compare": {
       const source = target.closest<HTMLElement>("[data-compare]")?.dataset.compare as Source;
       if (event.detail === 0) compareWith(state.compared?.source === source ? undefined : source);
@@ -3275,10 +3361,14 @@ document.addEventListener("click", (event) => {
       assetsShown += ASSET_PAGE;
       return render();
     case "hero-view":
-      heroView = { asset: galleryAsset() ?? "", view: target.closest<HTMLElement>("[data-view]")?.dataset.view ?? "" };
+      heroView = {
+        asset: galleryAsset() ?? "",
+        type: shownType(),
+        view: target.closest<HTMLElement>("[data-view]")?.dataset.view ?? "",
+      };
       return render();
     case "hero-model":
-      heroView = { asset: galleryAsset() ?? "" };
+      heroView = { asset: galleryAsset() ?? "", type: shownType() };
       return render();
     case "stage-only": {
       const button = target.closest<HTMLElement>("[data-action]");
@@ -3398,7 +3488,7 @@ document.addEventListener("contextmenu", (event) => {
 
 document.addEventListener("dblclick", (event) => {
   const tile = (event.target as HTMLElement).closest<HTMLElement>(".rv-tile");
-  if (tile) pickInInbox(tile.dataset.asset ?? "");
+  if (tile) pickInInbox(itemOf(tile.dataset.key));
 });
 
 document.addEventListener("input", (event) => {
@@ -3501,7 +3591,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
   const tile = target.closest<HTMLElement>(".rv-tile");
   if (event.key === "Enter" && tile) {
     event.preventDefault();
-    return pickInInbox(tile.dataset.asset ?? "");
+    return pickInInbox(itemOf(tile.dataset.key));
   }
   const control = target.closest("button, a, summary");
   if (event.key === " " && control) return;
@@ -5282,22 +5372,53 @@ function inboxPictures(item: InboxItem): Picture[] {
     .map((file) => ({ view: file.name.replace(/\.[^.]+$/, ""), url: file.url, path: file.path }));
 }
 
+function reviewType(): ResultType | undefined {
+  const type = askedType(filters());
+  const asset = filters().get("asset");
+  const own = (state.inbox?.groups ?? []).flatMap((group) => group.items).filter((item) => item.asset === asset);
+  return own.length && !own.some((item) => item.type === type) ? undefined : type;
+}
+
+function inboxGroups(): InboxGroup[] {
+  const groups = state.inbox?.groups ?? [];
+  const type = reviewType();
+  if (!type) return groups;
+  const ofType = (image: { type: ResultType }) => image.type === type;
+  return groups.map((group) => ({
+    ...group,
+    items: group.items.filter(ofType),
+    decided: group.decided.filter(ofType),
+    failed: group.failed.filter(ofType),
+  }));
+}
+
+function reviewTypes(): string {
+  const shown = reviewType();
+  const counts = countTypes((state.inbox?.groups ?? []).flatMap((group) => group.items.map(({ type }) => type)));
+  return shown || (counts["2d"] && counts["3d"]) ? typeSwitch(shown, counts) : "";
+}
+
+const decisionOf = ({ asset, type }: Pick<InboxItem, "asset" | "type">) => `${asset}|${type}`;
+
 function waitingItems(): Listed[] {
   const decided = new Set(
     [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
-      images.map(({ item }) => item.asset),
+      images.map(({ item }) => decisionOf(item)),
     ),
   );
-  const waits = ({ asset, round }: InboxItem) =>
-    (!decided.has(asset) || state.inboxStamp === asset) &&
+  const waits = ({ asset, type, round }: InboxItem) =>
+    (!decided.has(decisionOf({ asset, type })) || state.inboxStamp === asset) &&
     !(state.pending?.asset === asset && state.pending.round === round);
-  return (state.inbox?.groups ?? []).flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
+  return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
 
 function listedInInbox(): Listed | undefined {
   const items = waitingItems();
   const asked = filters().get("asset");
-  if (asked !== null) return items.find(({ item }) => item.asset === asked);
+  if (asked !== null) {
+    const own = items.filter(({ item }) => item.asset === asked);
+    return own.find(({ item }) => item.batch === filters().get("batch")) ?? own[0];
+  }
   return items.find(({ label }) => label === filters().get("list")) ?? items[0];
 }
 
@@ -5305,7 +5426,7 @@ const tileKey = ({ asset, round, stage }: Pick<InboxItem, "asset" | "round" | "s
 
 const shownList = (): ReviewList => REVIEW_LISTS.find((list) => list === filters().get("show")) ?? "waiting";
 
-const groupsOf = (label: string | undefined) => (state.inbox?.groups ?? []).filter((group) => group.label === label);
+const groupsOf = (label: string | undefined) => inboxGroups().filter((group) => group.label === label);
 
 function shownLabel(): string | undefined {
   const asked = filters().get("list") ?? undefined;
@@ -5448,7 +5569,7 @@ function gateTabs(shown: string): string {
 
 function reviewHead(label: string, list: ReviewList, tools = ""): string {
   const counts = reviewCounts(label);
-  return `${head(`${countsLine(label, counts)}${gateTabs(label)}${tools}${progressBar(counts)}`)}${listSwitch(list, counts)}`;
+  return `${head(`${countsLine(label, counts)}${gateTabs(label)}${tools}${progressBar(counts)}`)}<div class="rv-switches">${reviewTypes()}${listSwitch(list, counts)}</div>`;
 }
 
 const rowPicture = (path: string | null) =>
@@ -5609,7 +5730,7 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
     .map((item) => {
       const [picture] = inboxPictures(item);
-      return `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
+      return `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
     })
     .join("")}</div>${ONE_BY_ONE_KEYS}`;
 }
@@ -5624,7 +5745,8 @@ function keepCurrentInFilm() {
   state.filmAt = current?.dataset.asset;
 }
 
-const sizeText = ({ width, height }: InboxItem) => (width && height ? ` · ${width} × ${height} px` : "");
+const sizeText = ({ type, width, height }: InboxItem) =>
+  type === "2d" && width && height ? ` · ${width} × ${height} px` : "";
 
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
@@ -5632,7 +5754,9 @@ function inboxView(): string {
   const list = shownList();
   if (!label) return `${head()}${caughtUp()}`;
   if (list !== "waiting") return `${reviewHead(label, list)}${settledList(label, list)}`;
-  if (!waitingItems().length && !filters().has("show")) return `${reviewHead(label, list)}${caughtUp()}`;
+  const type = reviewType();
+  if (!waitingItems().length && !filters().has("show"))
+    return `${reviewHead(label, list)}${type ? nothingIn(list, TYPE_LABEL[type]) : caughtUp()}`;
   if (filters().has("show") && !waitingItems().some((each) => each.label === label))
     return `${reviewHead(label, list)}${nothingIn(list, label)}`;
   const asked = filters().get("asset");

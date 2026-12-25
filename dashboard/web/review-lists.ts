@@ -1,7 +1,9 @@
+import type { ResultType } from "./asset-types.ts";
 import { esc } from "./labels.ts";
 
 export type DecidedImage = {
   asset: string;
+  type: ResultType;
   round: string;
   stage: string;
   picture: string | null;
@@ -13,6 +15,7 @@ export type DecidedImage = {
 };
 export type FailedImage = {
   asset: string;
+  type: ResultType;
   batch: string;
   round: string;
   stage: string;

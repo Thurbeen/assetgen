@@ -4,7 +4,7 @@ import { projectedSeconds } from "./rental/budget.ts";
 import { costOfSeconds } from "./rental/ledger.ts";
 import type { RentalSpec } from "./rental/schema.ts";
 import { own } from "./runner/files.ts";
-import { readQueue, Refusal } from "./runner/queue.ts";
+import { nextBatchName, Refusal } from "./runner/queue.ts";
 import type { Batch } from "./runner/schema.ts";
 import type { DenseModel, DenseParams } from "./workers/dense/schema.ts";
 import type { ListedPicture } from "./dense-list.ts";
@@ -109,11 +109,6 @@ function stagesOf(seed: number, { resolution, triangles }: Shape): Batch["stages
   ];
 }
 
-function nextRound(store: string): string {
-  const taken = new Set(readQueue(store).map((entry) => entry.batch.name));
-  for (let n = 1; ; n += 1) if (!taken.has(`dense-${n}`)) return `dense-${n}`;
-}
-
 export function projectedCost({ workers, stages, assets }: Batch): number {
   const rental = workers[WORKER]?.rental;
   if (rental?.price_per_hour === undefined) return rental?.max_cost ?? 0;
@@ -121,7 +116,7 @@ export function projectedCost({ workers, stages, assets }: Batch): number {
 }
 
 export function denseBatch(store: string, request: DenseRequest): Batch {
-  const name = nextRound(store);
+  const name = nextBatchName(store, "dense");
   const stages = request.seeds.flatMap((seed) => stagesOf(seed, request));
   return parseBatch(
     {
