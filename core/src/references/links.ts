@@ -12,7 +12,7 @@ const FITS_A_ROW = new RegExp(`(?=^.{1,${LIMITS.assetName}}$)${NAME_PATTERN}`);
 export type Linked = { asset: string; entries: string[] };
 
 const without = (names: string[], known: Set<string>) => [...new Set(names)].filter((name) => !known.has(name));
-const repeated = (names: string[]) => [...new Set(names.filter((name, at) => names.indexOf(name) !== at))];
+export const repeated = (names: string[]) => [...new Set(names.filter((name, at) => names.indexOf(name) !== at))];
 
 function manifestKind(store: string, asset: string): string | undefined {
   try {

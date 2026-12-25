@@ -57,13 +57,19 @@ test("a link to an asset created from the list leaves the record of who asked fo
   );
 });
 
-test("a link made before the list says its row is created does not stop that row from being marked", async () => {
+test("a link made before the list says its row is created leaves both rows with their own ideas", async () => {
   const { store, glass, rope } = await harbour();
   const [row] = (await proposeAssets(store, PROJECT, [lantern([glass.id])], PERSON)).added;
   assert.ok(row);
   await createAsset(store, PROJECT, { id: "lantern", kind: "prop", prompt: row.prompt, entries: row.entries });
   await linkAssets(store, [{ asset: "lantern", entries: [rope.id] }], AGENT);
-  assert.equal((await createProposed(store, PROJECT, row)).proposal.state, "created");
+  assert.deepEqual(
+    rowsFor(store, "lantern").map(({ state, entries }) => [state, entries]),
+    [
+      ["created", [glass.id]],
+      ["created", [rope.id]],
+    ],
+  );
 });
 
 test("an asset whose name a row cannot hold is refused by its name", async () => {

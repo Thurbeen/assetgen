@@ -149,7 +149,24 @@ People read a batch by its title: the one given with `--title`, else one made fr
 
 ### Plug in a new step
 
-Add the stage to a batch with its worker and its `gate`; the step then shows with its state, times, files, checks and log.
+A step that one asset needs takes no batch file and no stage definition. `thurcast step run` runs any program as a step and records it:
+
+```sh
+thurcast step run lantern "Reduce to 6 000 triangles" --tool mesh-reduce@0.3.1 --from shape --set triangles=6000 -- mesh-reduce {in} {out}
+```
+
+It queues a batch of one stage and runs it, or leaves it queued while another run works on the store. The stage id is a slug of the name, here `reduce-to-6-000-triangles`, and `thurcast run show` shows the name; the asset page shows the id. `ownStepBatch` in `core/src/own-step.ts` writes the batch, and the in-process stage `own-step` runs the command.
+
+| In the record | From |
+| --- | --- |
+| `tool` | `--tool` |
+| `params` | `command`, the words as typed, and each `--set` value, which the command reads as `THURCAST_SET_<KEY>` |
+| `inputs` | the outputs of the newest result of `--from`, as `<step>/<file>`, and each `--input` file, by its name |
+| `outputs` | every file the command left in `{out}` |
+
+A command that ends with another exit code than 0 fails the step: the end of its output is the error, and the log is kept. The result waits for the owner's approval. `thurcast batch rerun ASSET STEP --set KEY=VALUE` replays the recorded command with the changed value. The step runs on the CPU, or with `--gpu` on the local GPU, and never on a rented one.
+
+For a step that many assets share, write a worker. Add the stage to a batch with its worker and its `gate`; the step then shows with its state, times, files, checks and log.
 
 To show progress while it runs, the worker writes `progress.json` in its job folder, beside `job.json`, as often as it likes, to a temporary file then renamed, as for `result.json`. Every key is optional:
 

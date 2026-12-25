@@ -6,6 +6,7 @@ import { readProposals } from "../../core/src/references/proposals-file.ts";
 import { ROUTES, type Scope } from "../src/api.ts";
 import { loadDashboard } from "../src/config.ts";
 import { answer, emptyProject, fileOf, lines, refusal, type Side, snapshot, thurcast } from "./command-support.ts";
+import { batch, stage } from "../../core/test/runner/support.ts";
 import { drawnByHand } from "./ideas-store.ts";
 
 const SESSION = ["--session", "evening chat"];
@@ -96,7 +97,115 @@ describe("links from existing assets to ideas", () => {
   });
 });
 
+describe("a wanted asset that gets made by another path", () => {
+  const madeBy: [string, (at: Side, name: string) => void][] = [
+    ["a picture put in the store", drawnByHand],
+    [
+      "batch add",
+      (at, name) => {
+        const queued = batch(at.world, "harbour", [{ id: name, kind: "prop", params: {} }], [stage("concept")]);
+        answer(at, "batch", "add", fileOf("batch.json", queued));
+      },
+    ],
+    [
+      "final queue --list",
+      (at, name) => {
+        const list = fileOf("list.json", { images: [{ id: name, kind: "prop", prompt: "A buoy" }] });
+        answer(at, "final", "queue", "--list", list, "--max-cost", "1", "--revision", "a".repeat(40), "--hold");
+      },
+    ],
+    ["asset create", (at, name) => void answer(at, "asset", "create", name, "--kind", "prop", "--prompt", "A buoy")],
+  ];
+
+  const wantedFrom = (at: Side, entries: string[], ...names: string[]) => {
+    const rows = names.map((name) => ({ name, kind: "prop", prompt: `A ${name}`, entries }));
+    return answer<{ added: Row[] }>(at, "asset", "propose", fileOf("rows.json", rows), ...SESSION).added[0]?.id ?? "";
+  };
+
+  for (const [path, make] of madeBy)
+    test(`${path}: it comes from the ideas of its row and is not wanted any more`, async () => {
+      const { at, glass, rope } = harbour();
+      wantedFrom(at, [glass, rope], "buoy", "bell");
+      make(at, "buoy");
+
+      const { proposals } = await ROUTES["GET /api/proposals"](scopeOf(at));
+      assert.deepEqual(
+        proposals.map(({ name, state, asset }) => [name, state, asset]),
+        [
+          ["buoy", "created", "buoy"],
+          ["bell", "proposed", undefined],
+        ],
+      );
+      const { entries } = await ROUTES["GET /api/references"](scopeOf(at));
+      const by = proposals[0]?.proposed_by ?? "";
+      assert.match(by, new RegExp(AGENT));
+      for (const { used_by: used } of entries)
+        assert.deepEqual([used.assets, used.links], [["buoy"], [{ asset: "buoy", by }]]);
+      assert.deepEqual(
+        (await originOf(at, "buoy"))?.entries.map(({ id, linked_by }) => [id, linked_by]),
+        [
+          [glass, by],
+          [rope, by],
+        ],
+      );
+    });
+
+  test("it is not created again, no longer changes, and gives up an idea when it is unlinked", () => {
+    const { at, glass, rope } = harbour();
+    const id = wantedFrom(at, [glass, rope], "buoy");
+    drawnByHand(at, "buoy");
+    const queue = queueOf(at);
+    assert.match(refusal(at, "asset", "create-listed", id, ...SESSION).error, /buoy already exists/);
+    assert.deepEqual(answer(at, "asset", "create-listed", "--all", ...SESSION), { created: [], refused: [] });
+    assert.match(refusal(at, "asset", "edit-proposal", id, "--name", "float").error, /buoy already exists/);
+    assert.deepEqual(queueOf(at), queue);
+
+    answer(at, "asset", "unlink", "buoy", glass);
+    assert.deepEqual(usedBy(at, glass)?.assets, []);
+    assert.deepEqual(usedBy(at, rope)?.assets, ["buoy"]);
+  });
+
+  test("a wanted asset is not renamed to an asset that exists, which would take its place", () => {
+    const { at, glass } = harbour();
+    const id = wantedFrom(at, [glass], "buoy");
+    assert.match(refusal(at, "asset", "edit-proposal", id, "--name", "lantern").error, /lantern already an asset/);
+    assert.deepEqual(usedBy(at, glass)?.assets, []);
+  });
+});
+
 describe("the list of wanted assets", () => {
+  test("a name that is already wanted, already an asset or twice in the file is refused, and nothing is written", () => {
+    const { at, glass } = harbour();
+    const row = (name: string) => ({ name, kind: "prop", prompt: `A ${name}`, entries: [glass] });
+    const file = fileOf("rows.json", [row("buoy"), row("bell")]);
+    const { added } = answer<{ added: Row[] }>(at, "asset", "propose", file);
+    const before = snapshot(at.world.store);
+    const refused = (...names: string[]) => refusal(at, "asset", "propose", fileOf("again.json", names.map(row))).error;
+    assert.match(refusal(at, "asset", "propose", file).error, /buoy, bell already wanted: nothing was proposed/);
+    assert.match(refused("crate", "lantern", "buoy"), /buoy already wanted; lantern already an asset/);
+    assert.match(refused("crate", "crate"), /crate named twice/);
+    assert.match(
+      refusal(at, "asset", "edit-proposal", added[0]?.id ?? "", "--name", "bell").error,
+      /bell already want/,
+    );
+    assert.deepEqual(snapshot(at.world.store), before);
+  });
+
+  test("a dismissed row is not taken back when its name is wanted again", async () => {
+    const { at } = harbour();
+    const propose = () =>
+      ROUTES["POST /api/proposals"](scopeOf(at), {
+        rows: [{ name: "buoy", kind: "prop", prompt: "A buoy", entries: [] }],
+      });
+    const id = (await propose()).added[0]?.id;
+    const turn = (state: string) => ROUTES["POST /api/proposals/edit"](scopeOf(at), { id, state });
+    await turn("dismissed");
+    await turn("proposed");
+    await turn("dismissed");
+    await propose();
+    await assert.rejects(turn("proposed"), /buoy already wanted/);
+  });
+
   test("a wanted asset may name draft ideas, and only creating it needs them ready", () => {
     const { at, glass, rope } = harbour();
     const queue = queueOf(at);
@@ -179,7 +288,8 @@ describe("the list of wanted assets", () => {
     );
     assert.deepEqual((await ROUTES["GET /api/proposals"](scopeOf(at))).proposals, proposals);
     assert.deepEqual(queueOf(at), queue);
-    assert.match(refusal(at, "asset", "propose", fileOf("more.json", rows)).error, /at most 500 assets that wait/);
+    const more = rows.map((row) => ({ ...row, name: `more-${row.name}` }));
+    assert.match(refusal(at, "asset", "propose", fileOf("more.json", more)).error, /at most 500 assets that wait/);
     const wrong = [{ ...rows[0], ends_as: "4d" }];
     assert.match(refusal(at, "asset", "propose", fileOf("wrong.json", wrong)).error, /ends_as/);
     const typo = [{ name: "bell", kind: "prop", promt: "A bell", entries: [] }];

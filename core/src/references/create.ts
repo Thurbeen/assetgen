@@ -54,8 +54,8 @@ export function missingForStyle(store: string): string[] {
 
 type Link = { asset: string; entry: string; by: string };
 
-const linksIn = (store: string): Link[] =>
-  readProposals(store).flatMap(({ state, asset, entries, proposed_by: by }) =>
+const linksIn = (store: string, queue: ReturnType<typeof readQueue>): Link[] =>
+  readProposals(store, queue).flatMap(({ state, asset, entries, proposed_by: by }) =>
     state === "created" && asset !== undefined ? entries.map((entry) => ({ asset, entry, by })) : [],
   );
 
@@ -68,11 +68,10 @@ export type Origin = {
 };
 
 export function originOf(store: string, asset: string): Origin | null {
-  const brief = readQueue(store)
-    .flatMap(({ batch }) => batch.assets)
-    .find(({ id, brief: found }) => id === asset && found)?.brief;
+  const queue = readQueue(store);
+  const brief = queue.flatMap(({ batch }) => batch.assets).find(({ id, brief: found }) => id === asset && found)?.brief;
   const drawnFrom = brief?.entries ?? [];
-  const linked = linksIn(store)
+  const linked = linksIn(store, queue)
     .filter((link) => link.asset === asset && !drawnFrom.includes(link.entry))
     .filter(({ entry }, at, links) => links.findIndex((link) => link.entry === entry) === at);
   if (!brief && !linked.length) return null;
@@ -117,9 +116,10 @@ export function usesByEntry(store: string): Map<string, Use[]> {
     if (!known.has(use.asset)) known.set(use.asset, use);
     uses.set(entry, known);
   };
-  for (const { batch } of readQueue(store))
+  const queue = readQueue(store);
+  for (const { batch } of queue)
     for (const { id: asset, brief } of batch.assets) for (const entry of brief?.entries ?? []) note(entry, { asset });
-  for (const { asset, entry, by } of linksIn(store)) note(entry, { asset, linked_by: by });
+  for (const { asset, entry, by } of linksIn(store, queue)) note(entry, { asset, linked_by: by });
   return new Map([...uses].map(([entry, assets]) => [entry, [...assets.values()]]));
 }
 

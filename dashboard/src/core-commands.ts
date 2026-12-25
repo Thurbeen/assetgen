@@ -8,15 +8,10 @@ import { type RentalInstance, type RentalsReport, rentalsReport } from "../../co
 import { reportLines, type VerifyReport, verifyStore } from "../../core/src/verify.ts";
 import { type Watched, watchdog, watchdogLines } from "../../core/src/watchdog.ts";
 import type { Command } from "./cli.ts";
-import { jsonFile } from "./input.ts";
+import { jsonFile, wrongUsage } from "./input.ts";
 import { absolute } from "./pictures.ts";
 import { checkDraft } from "./pipeline.ts";
-import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
-
-const wrongUsage = (message: string): never => {
-  throw new Refused(400, message);
-};
 
 type Spend = RentalsReport & { not_deleted: string[]; watchdog: string };
 

@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
-import { PIPELINE, Refusal } from "../runner/queue.ts";
+import { PIPELINE, readQueue, Refusal } from "../runner/queue.ts";
 import { type Proposal, Proposals } from "../schema/references.ts";
-import { readJson } from "../store.ts";
+import { listAssets, readJson } from "../store.ts";
 
 export const PROPOSALS_FILE = `${PIPELINE}/proposals.json`;
 export const MAX_PROPOSALS = 500;
@@ -12,9 +12,22 @@ export const PROPOSAL_ID_BYTES = 6;
 
 export const isOnlyALink = ({ state, prompt }: Proposal) => state === "created" && !prompt;
 
-export function readProposals(store: string): Proposal[] {
+type Queue = ReturnType<typeof readQueue>;
+
+export const assetNames = (store: string, queue: Queue = readQueue(store)): Set<string> =>
+  new Set([...listAssets(store), ...queue.flatMap(({ batch }) => batch.assets.map(({ id }) => id))]);
+
+function tiedToTheirAssets(store: string, proposals: Proposal[], queue?: Queue): Proposal[] {
+  if (!proposals.some(({ state }) => state === "proposed")) return proposals;
+  const made = assetNames(store, queue);
+  return proposals.map((row) =>
+    row.state === "proposed" && made.has(row.name) ? { ...row, state: "created", asset: row.name } : row,
+  );
+}
+
+export function readProposals(store: string, queue?: Queue): Proposal[] {
   const path = join(store, PROPOSALS_FILE);
-  return existsSync(path) ? parse(Proposals, readJson(path), path).proposals : [];
+  return existsSync(path) ? tiedToTheirAssets(store, parse(Proposals, readJson(path), path).proposals, queue) : [];
 }
 
 export function saveProposals(store: string, proposals: Proposal[]) {

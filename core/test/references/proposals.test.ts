@@ -101,8 +101,8 @@ test("creating makes exactly the rows as they were shown, and a changed or creat
     readQueue(store).map(({ batch }) => batch.name),
     ["previews-dock-props"],
   );
-  await assert.rejects(createProposed(store, PROJECT, proposal), /already created/);
-  await assert.rejects(editProposal(store, PROJECT, group.id, { name: "other" }), /already created/);
+  await assert.rejects(createProposed(store, PROJECT, proposal), /already exists/);
+  await assert.rejects(editProposal(store, PROJECT, group.id, { name: "other" }), /already exists/);
   await editProposal(store, PROJECT, lamp.id, { prompt: "A lamp with a blue glass" });
   await assert.rejects(createProposed(store, PROJECT, lamp), /changed since/);
   assert.equal(readQueue(store).length, 1);
@@ -177,14 +177,20 @@ test("a renamed group is not proposed again, even when the row's ideas were chan
   assert.deepEqual((await proposeFromIdeas(store, PROJECT, by)).added, []);
 });
 
-test("a row whose asset was queued before the list could say so is marked created, not made twice", async () => {
+test("a row whose asset was queued before the list could say so reads as created, and is not made twice", async () => {
   const { store } = await dock();
   const [group] = (await proposeFromIdeas(store, PROJECT, by)).added;
   assert.ok(group);
   const { name: id, kind, prompt, entries } = group;
   await createAsset(store, PROJECT, { id, kind, prompt, entries });
-  const { proposal } = await createProposed(store, PROJECT, group);
-  assert.deepEqual([proposal.state, proposal.asset, readQueue(store).length], ["created", id, 1]);
+  await assert.rejects(createProposed(store, PROJECT, group), /already exists/);
+  assert.deepEqual(
+    readProposals(store)
+      .map(({ state, asset }) => [state, asset])
+      .slice(0, 1),
+    [["created", id]],
+  );
+  assert.equal(readQueue(store).length, 1);
 });
 
 test("a row is stored as the page shows it, so it can be created from there", async () => {
@@ -206,22 +212,6 @@ test("a row of another kind or with other ideas than were shown is refused", asy
   assert.ok(group);
   await assert.rejects(createProposed(store, PROJECT, { ...group, kind: "character" }), /changed since/);
   await assert.rejects(createProposed(store, PROJECT, { ...group, entries: [crate.id] }), /changed since/);
-});
-
-test("a queued asset stands for one row of the same kind only", async () => {
-  const { store, crate } = await dock();
-  const row = { name: "crate", kind: "prop", prompt: "One crate", entries: [crate.id] };
-  const { added } = await proposeAssets(store, PROJECT, [row, row, { ...row, kind: "character" }], by);
-  const [first, twin, other] = added;
-  assert.ok(first && twin && other);
-  await assert.rejects(
-    createAsset(store, PROJECT, { id: "crate", kind: "prop", prompt: "One crate", entries: [crate.id] }).then(() =>
-      createProposed(store, PROJECT, other),
-    ),
-    /already exists/,
-  );
-  assert.equal((await createProposed(store, PROJECT, first)).proposal.state, "created");
-  await assert.rejects(createProposed(store, PROJECT, twin), /already exists/);
 });
 
 test("a list that cannot be read refuses a group's new name whole", async () => {

@@ -113,13 +113,15 @@ thurcast asset proposals
 thurcast asset edit-proposal 5b1e9c40d2f7 --name rope-coil --prompt "A coil of thick rope"
 ```
 
-Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. A wanted asset may name draft ideas; creating it needs them ready. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole.
+Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. A wanted asset may name draft ideas; creating it needs them ready. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole. So is a file with a name that is already wanted, already an asset, or in the file twice; the refusal names it.
+
+A wanted asset that gets made is no longer wanted, whatever made it: the list, `asset create`, `final queue --list`, `batch add` or a picture put in the store. When an asset in the store or the queue has the name of a row, the row reads as created. The asset then comes from the ideas of the row, as a link made by whoever proposed it, and the row cannot be created or changed again.
 
 An agent proposes and edits rows. Only a person creates assets from the list or dismisses a row. A request to create carries each row as the person saw it, and a row that changed since is refused instead of created.
 
 ## Links from existing assets
 
-An asset made through the list, or with `asset create`, records the ideas it was drawn from. An asset queued another way does not. A link records it afterwards, and draws and queues nothing:
+An asset made through the list, or with `asset create`, records the ideas it was drawn from. An asset queued another way does not, but it comes from the ideas of its [row on the list](#the-asset-list) when it has the name of one. A link records it afterwards, and draws and queues nothing:
 
 ```sh
 thurcast asset link lantern --use 1f0c2a9b7d3e
@@ -127,7 +129,7 @@ thurcast asset link links.json
 thurcast asset unlink lantern 1f0c2a9b7d3e
 ```
 
-The file is a JSON list: `[{"asset": "lantern", "entries": ["1f0c2a9b7d3e"]}]`. When a row names an unknown asset or idea, nothing is written. Linking an asset again replaces its ideas. `asset unlink` with no idea takes all of them away. The agent proposes the links, the person corrects them. A draft may be linked, because a link feeds no image.
+The file is a JSON list: `[{"asset": "lantern", "entries": ["1f0c2a9b7d3e"]}]`. When a row names an unknown asset or idea, nothing is written. Linking an asset again replaces its earlier link; the ideas of its row on the list stay, until `asset unlink` takes them away. `asset unlink` with no idea takes all of them away. The agent proposes the links, the person corrects them. A draft may be linked, because a link feeds no image.
 
 A link is a `created` row of `_pipeline/proposals.json` with an empty prompt, so the list leaves it out and it does not count towards the 500 waiting rows. A link to an asset created from the list has its own row, so the row that asked for the asset stays as it was. `asset unlink` also takes the ideas out of that row, and its other fields stay. "Used by" on an idea and "Came from" on an asset show both kinds. `used_by.links` and the `linked_by` of an origin's idea say who made a link; an idea the asset was drawn from has neither, and `asset unlink` does not take it out of the batch's record. Propose a list adds no row for a group whose ideas are exactly those of a linked asset.
 
