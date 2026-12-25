@@ -1,6 +1,7 @@
 import { NAME } from "./compat.ts";
 import { PREVIEW_STAGE } from "./designs.ts";
 import type { RentalWait } from "./rental/schema.ts";
+import type { Pipeline } from "./schema/pipeline.ts";
 import type { RentalsReport } from "./rentals-report.ts";
 import { batchesOnHold, HELD_FOR_RELEASE } from "./runner/hold.ts";
 import type { AssetSteps, Run, Step } from "./steps.ts";
@@ -289,6 +290,18 @@ export const rowsOf = <Report extends StandingReport>(report: Report): PlacedIn<
 export const decisionsIn = (rows: Placed[]): Waiting[] =>
   rows.filter((row) => waitsForADecision(rows, row)).map(decisionOf);
 
+export const decisionsInEveryRun = (report: StandingReport): Waiting[] =>
+  report.assets.flatMap(({ id, runs }) =>
+    runs.flatMap((run) => decisionsIn(run.steps.map((step) => ({ asset: id, run, step })))),
+  );
+
+export const stagesAnAgentDecides = (pipeline: Pipeline | undefined): Set<string> =>
+  new Set(
+    pipeline?.stages
+      .filter(({ kind, decides }) => kind === "gate" && decides === "agent")
+      .flatMap(({ steps }) => steps),
+  );
+
 export const heldIn = (report: object, store: string): Set<string> =>
   "reason" in report ? new Set() : batchesOnHold(store);
 
@@ -304,9 +317,10 @@ export function everyBatch(report: StandingReport, runnerWorks: boolean, held: S
   const allRuns = report.assets.flatMap((asset) => asset.runs);
   const runs = new Map(allRuns.map((run) => [run.batch, run]));
   const runsOf = Map.groupBy(allRuns, (run) => run.batch);
+  const rowsIn = Map.groupBy(rows, ({ run }) => run.batch);
   return [...runs]
     .map(([name, run]): BatchRow => {
-      const batch = rows.filter((row) => row.run.batch === name);
+      const batch = rowsIn.get(name) ?? [];
       return {
         name,
         stages: stageCounts(rows, batch),

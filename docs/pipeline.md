@@ -90,7 +90,7 @@ A save names its base, the version it was built on. When another tab, the stage 
 | Command | Prints |
 | --- | --- |
 | `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, its batches in the words of `thurcast status`, and the step the pipeline suggests next. |
-| `thurcast gate list` | Each gate of the pipeline, then each other step that waits for a decision, under the step's own name. It lists the assets and the pictures to judge, and the same decisions as `thurcast status`. |
+| `thurcast gate list` | Each gate of the pipeline, then each other step that waits for a decision, under the step's own name. It lists the assets and the pictures to judge, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, as the Review queue counts it. |
 | `thurcast status` | `no approval asked` on the line of a batch when none of its steps has an owner gate (`"approval": "none asked"` in the JSON). |
 
 ```console
@@ -107,7 +107,11 @@ weave, dye
 
 `pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. The pipeline only gives a path the label of the stage that covers its first step, the step to suggest next, and which gates an agent decides; it never hides a batch.
 
-A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. `answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, the first batch that waits, and the spend against the ceiling.
+A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, an owner gate that an agent decides counts as waiting for you, and a job whose runner ended counts as running until the next run. The line of the batch says who it really waits for.
+
+A batch whose jobs were all done again later keeps its own standing and says `done again in a later batch`. A refused batch has no steps, so it is a path of its own with no word on approval.
+
+`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, the first batch that waits, and the spend against the ceiling.
 
 ## Steps
 

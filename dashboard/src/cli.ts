@@ -380,7 +380,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "gate list": {
     usage: "gate list",
-    help: "every step that waits for a decision, named by the pipeline or not, with its assets and the absolute path of each picture to judge",
+    help: "every step that waits for a decision, named by the pipeline or not, with its assets and the absolute path of each picture its batch made",
     run: ({ scope }) => gatesWaiting(scope().config, ROUTES["GET /api/status"](scope())),
     line: gateLines,
   },

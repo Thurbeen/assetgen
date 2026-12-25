@@ -11,7 +11,7 @@ import {
   type BatchStanding,
   batchStandings,
   heldIn,
-  decisionsIn,
+  decisionsInEveryRun,
   isFailed,
   isFailedCheck,
   type Placed,
@@ -132,7 +132,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const report = steps(config);
   const runnerWorks = isHeld(runnerLockName(config.store));
   const rows = rowsOf(report);
-  const decisions = decisionsIn(rows);
+  const decisions = decisionsInEveryRun(report);
   const waiting = [...decisions, ...imagesToReview(config, decisions), ...directionToConfirm(config.store)];
   const batches = batchStandings(report, runnerWorks, heldIn(report, config.store)).map(
     ({ name, standing, stages, approval, reason, next }): BatchStanding => ({
@@ -266,7 +266,18 @@ function stepLine({ name, counts, where }: PathStep): string {
   return `    ${name}  ${listed(...states, ...where)}`;
 }
 
-function batchLine({ name, standing, done, total, running, failed, cost, started_by, reason }: PathBatch): string {
+function batchLine({
+  name,
+  standing,
+  done,
+  total,
+  running,
+  failed,
+  cost,
+  started_by,
+  reason,
+  redone,
+}: PathBatch): string {
   const starter = started_by && (started_by.kind === "person" ? started_by.who : started_by.name);
   return `    ${name}  ${listed(
     standing,
@@ -276,12 +287,13 @@ function batchLine({ name, standing, done, total, running, failed, cost, started
     cost > 0 && usd(cost),
     starter && `started by ${starter}`,
     reason,
+    redone && "done again in a later batch",
   )}`;
 }
 
 const pathLinesOf = ({ label, steps, batches, approval, next }: BatchPath): string[] => [
   label,
-  ...(steps.length && approval === "none asked" ? [`  ${NO_APPROVAL}`] : []),
+  ...(approval === "none asked" ? [`  ${NO_APPROVAL}`] : []),
   ...(steps.length ? ["  steps", ...steps.map(stepLine)] : []),
   "  batches",
   ...batches.map(batchLine),

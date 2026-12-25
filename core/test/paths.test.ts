@@ -166,7 +166,22 @@ describe("a path keeps every batch", () => {
     const [path] = pathsOf(stepsReport(world.store)).paths;
     assert.equal(path?.label, "needs-bulk");
     assert.deepEqual(path?.steps, []);
+    assert.equal(path?.approval, undefined);
     assert.equal(path?.batches[0]?.standing, "refused");
+  });
+
+  test("a job whose runner ended does not count as running in its batch", () => {
+    const world = makeWorld();
+    add(world, "cut-short", ["urn"], [stage("draw")]);
+    const report = stepsReport(world.store);
+    const step = report.assets[0]?.runs[0]?.steps[0];
+    assert.ok(step);
+    step.state = "running";
+    const batchWhen = (runnerWorks: boolean) =>
+      pathsOf(report, undefined, { runnerWorks, held: new Set() }).paths[0]?.batches[0];
+    assert.equal(batchWhen(true)?.running, 1);
+    assert.equal(batchWhen(false)?.running, 0);
+    assert.equal(batchWhen(false)?.standing, "ready to start");
   });
 
   test("a batch held for release is on hold", () => {
@@ -190,6 +205,13 @@ describe("a path keeps every batch", () => {
     const { paths, answers } = pathsOf(stepsReport(world.store));
     assert.deepEqual(paths[0]?.steps[0]?.counts, { ...noJobs, done: 1 });
     assert.equal(answers.failed, 0);
+    assert.deepEqual(
+      paths[0]?.batches.map(({ name, standing, done, total, redone }) => [name, standing, done, total, redone]),
+      [
+        ["first", "failed", 0, 1, true],
+        ["again", "done", 1, 1, undefined],
+      ],
+    );
   });
 
   test("the cost of a batch counts once however many assets it has, with who started its machine", () => {

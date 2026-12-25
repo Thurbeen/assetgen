@@ -7,9 +7,38 @@ import type { Status } from "../src/status.ts";
 import { answer, emptyProject, fileOf, lines, type Side } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
-type Gate = { id: string; waiting: { for: string; asset: string; stage: string; pictures: { file: string }[] }[] };
+type Gate = {
+  id: string;
+  waiting: { asset: string; batch: string; round: string; stage: string; pictures: { file: string }[] }[];
+};
 
 const drawn = { params: { files: ["a.png"] } };
+
+describe("a decision in a batch whose step a later batch does again", () => {
+  test("status, gate list and board show name it, as the Review queue counts it", () => {
+    const at = emptyProject();
+    const queue = (name: string, round: string) => {
+      const spec = batch(at.world, name, ["lamp"], [stage("weave", { gate: "owner", ...drawn })], { round });
+      answer(at, "batch", "add", fileOf(`${name}.json`, spec));
+    };
+    queue("old", "r1");
+    answer(at, "batch", "run");
+    queue("new", "r2");
+    const waits = [["lamp", "old", "r1"]];
+    assert.deepEqual(
+      answer<Status>(at, "status").waiting.map(({ asset, batch: name, round }) => [asset, name, round]),
+      waits,
+    );
+    const weave = answer<Gate[]>(at, "gate", "list").find(({ id }) => id === "weave");
+    assert.deepEqual(
+      weave?.waiting.map(({ asset, batch: name, round }) => [asset, name, round]),
+      waits,
+    );
+    const { paths, answers } = answer<PathsReport>(at, "board", "show");
+    assert.equal(answers.waitingForYou, 1);
+    assert.equal(paths[0]?.batches.find(({ name }) => name === "old")?.standing, "waiting for you");
+  });
+});
 
 describe("batches of steps the pipeline does not name", () => {
   let at: Side;
