@@ -276,6 +276,10 @@ esac
     );
     assert.equal(pastes()[0], "first\nsecond");
     assert.ok(!typed().includes("\x16"), "Ctrl+V itself is not sent");
+    await browser.until(
+      `${TERM}.buffer.active.type === "alternate" && ${TERM}.modes.mouseTrackingMode !== "none" && ${LINES}.some((line) => line.startsWith("row 1 "))`,
+      "the agent's screen and its mouse mode, which both clear a selection when they arrive",
+    );
     await browser.evaluate(`(() => {
       window.__copied = undefined;
       document.addEventListener("copy", (event) => { window.__copied = event.clipboardData.getData("text/plain"); });
