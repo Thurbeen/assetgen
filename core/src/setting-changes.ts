@@ -69,7 +69,7 @@ export type StepSettings = { label: string; recorded: Params; asTyped: boolean }
 
 function newValueOf({ label, asTyped }: StepSettings, { key, to }: Edit, old: unknown): unknown {
   if ("value" in to) return to.value;
-  if ("typed" in to) return typedValue(to.typed, { asTyped });
+  if ("typed" in to) return typedValue(to.typed, () => asTyped);
   if (typeof old !== "string")
     throw new Refusal(`${key} of ${label} is ${JSON.stringify(old)}, not a text: give its new value with =`);
   return old + to.added;

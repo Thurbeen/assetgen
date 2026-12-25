@@ -15,7 +15,7 @@ export function edits(
     sets.map((set) => {
       const at = set.indexOf("=");
       if (at < 1) return wrongUsage(`--set ${set}: write KEY=VALUE`);
-      return [set.slice(0, at), typedValue(set.slice(at + 1), { asTyped: asTyped() })];
+      return [set.slice(0, at), typedValue(set.slice(at + 1), asTyped)];
     }),
   );
 }
