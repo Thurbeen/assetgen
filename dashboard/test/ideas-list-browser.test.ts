@@ -257,6 +257,21 @@ describe("the Asset list tab", {
       `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes(${JSON.stringify(part)})) await new Promise((done) => setTimeout(done, ${ms})); return answer; }; })()`,
     );
   const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  test("a refused name typed while another field is saved still says why", async () => {
+    await dock();
+    await proposeFromIdeas(store, GENERIC_PROJECT, by);
+    await openList(`${ROWS} === 2`);
+    await slow("/api/proposals/edit", 500);
+    await retype(field("storm-lamp", "prompt"), "A lamp on a hook");
+    const name = field("storm-lamp", "name");
+    await retype(name, "!!!");
+    await later(900);
+    assert.equal(rowOf("storm-lamp").prompt, "A lamp on a hook");
+    await browser.key("Tab");
+    await browser.until("document.querySelector('.list-row .list-why')", "the reason");
+    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(name)}).value`), "!!!");
+  });
   const listed = async () => {
     await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);

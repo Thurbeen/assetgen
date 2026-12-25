@@ -124,7 +124,8 @@ function saveField(row: Row, field: Field, text: string) {
   if (!value) {
     refusals.set(key, EMPTY[field] ?? "");
     notify(EMPTY[field] ?? "", "error");
-    return redraw();
+    setTimeout(redraw);
+    return;
   }
   if (typed.has(key)) typed.set(key, value);
   void save(row.id, { [field]: value });
