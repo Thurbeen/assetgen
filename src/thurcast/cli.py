@@ -76,6 +76,7 @@ APP_ASSET_VERBS = (
     "propose",
     "edit-proposal",
     "create-listed",
+    "dismiss",
     "link",
     "unlink",
 )

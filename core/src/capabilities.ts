@@ -309,10 +309,12 @@ export const CAPABILITIES: Capability[] = [
       "asset edit-proposal ID --name NAME --prompt TEXT",
       "asset create-listed ID",
       "asset create-listed --all",
+      "asset dismiss ID...",
+      "asset dismiss --family TEXT",
     ],
     routes: ["GET /api/proposals", "POST /api/proposals", "POST /api/proposals/edit", "POST /api/proposals/create"],
     limit:
-      "an agent proposes and edits rows; creating assets from the list is the person's decision, made on the page or recorded by asset create-listed once the person said so in a chat; only a person dismisses a row",
+      "an agent proposes and edits rows; creating assets from the list and dismissing rows are the person's decisions, made on the page or recorded by asset create-listed and asset dismiss once the person said so in a chat; a dismissed row stays in the file",
   }),
   entry("assets.links", "assets", "Record which ideas an existing asset comes from, without drawing anything", {
     pages: ["/ideas", "/assets"],

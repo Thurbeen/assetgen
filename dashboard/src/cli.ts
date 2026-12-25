@@ -25,6 +25,7 @@ import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
 import { ASSET_COMMANDS } from "./asset-commands.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
+import { DISMISS_COMMAND } from "./dismiss-command.ts";
 import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
@@ -38,7 +39,7 @@ import { settingsAction } from "./settings.ts";
 import { REGENERATE_COMMANDS } from "./regenerate-commands.ts";
 import { STEP_COMMANDS } from "./step-commands.ts";
 import { assetSheet, compareSheet, previewSheet, sheetLines } from "./sheet.ts";
-import { recordStated } from "./stated.ts";
+import { AS_STATED, recordStated } from "./stated.ts";
 import { pathLines, type Status, statusLines } from "./status.ts";
 
 const EXIT_REFUSED = 1;
@@ -77,6 +78,7 @@ export const OPTIONS = {
   prompt: { type: "string" },
   use: { type: "string", multiple: true },
   all: { type: "boolean" },
+  family: { type: "string" },
   subject: { type: "string" },
   pose: { type: "string" },
   designs: { type: "string" },
@@ -110,6 +112,7 @@ export const OPTIONS = {
 
 const TAKEN_BY: Record<string, string[]> = {
   all: ["asset create-listed"],
+  family: ["asset dismiss"],
   "dry-run": ["batch run", "asset regenerate"],
   hold: ["batch add", "final queue"],
   list: ["final queue"],
@@ -640,9 +643,6 @@ const DESCRIBED = "--title, --group, --note, --source, --tag and --take (the las
 
 const asThePersonSaid = (scope: Scope): Scope => ({ ...scope, statedByThePerson: true });
 
-const AS_STATED =
-  "once the person said so in the chat; it is written to the store's record of stated decisions with this session's name";
-
 function noteStated({ config, agentTask }: Scope, decision: string, named: string[]) {
   if (named.length) recordStated(config.store, agentTask, decision, named);
 }
@@ -827,7 +827,7 @@ Object.assign(COMMANDS, {
   },
   "asset proposals": {
     usage: "asset proposals",
-    help: "the assets proposed for this project, with the ideas each comes from",
+    help: "the assets proposed for this project, with the ideas each comes from; the dismissed ones too",
     ...onRoute("GET /api/proposals", (operation, { scope }) => operation(scope())),
     line: ({ proposals }: { proposals: { id: string; name: string; state: string }[] }) =>
       proposals.map(({ id, name, state }) => `${id}  ${state}  ${name}`).join("\n") || "no asset proposed yet",
@@ -864,6 +864,7 @@ Object.assign(
   REGENERATE_COMMANDS,
   PERSON_COMMANDS,
   LINK_COMMANDS,
+  DISMISS_COMMAND,
 );
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };

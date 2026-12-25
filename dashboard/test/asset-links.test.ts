@@ -7,6 +7,7 @@ import { ROUTES, type Scope } from "../src/api.ts";
 import { loadDashboard } from "../src/config.ts";
 import { answer, emptyProject, fileOf, lines, refusal, type Side, snapshot, thurcast } from "./command-support.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
+import { readStated } from "../src/stated.ts";
 import { drawnByHand } from "./ideas-store.ts";
 
 const SESSION = ["--session", "evening chat"];
@@ -245,6 +246,57 @@ describe("the list of wanted assets", () => {
       ["bell"],
     );
     assert.match(lines(at, "asset", "propose", "--help"), /draft/);
+  });
+
+  test("wanted assets are dismissed by id or by family, stay in the file, and the record says who did it", () => {
+    const { at, glass } = harbour();
+    const row = (name: string, family?: string) => ({
+      name,
+      kind: "prop",
+      prompt: `A ${name}`,
+      entries: [glass],
+      family,
+    });
+    const rows = [row("buoy", "Dock props"), row("bell", "Dock props"), row("crate"), row("oar"), row("keg")];
+    const { added } = answer<{ added: Row[] }>(at, "asset", "propose", fileOf("rows.json", rows));
+    const [buoy = "", bell = "", crate = "", oar = "", keg = ""] = added.map(({ id }) => id);
+    drawnByHand(at, "keg");
+    const before = snapshot(at.world.store);
+    const refused = (...asked: string[]) => refusal(at, "asset", "dismiss", ...asked, ...SESSION);
+    assert.match(refused(crate, "no-such-row").error, /no-such-row.*nothing was dismissed/);
+    assert.match(refused(crate, keg).error, /keg already exists as an asset.*nothing was dismissed/);
+    assert.match(refused("--family", "Deck props").error, /no wanted asset.*Deck props.*families: Dock props: nothing/);
+    assert.deepEqual(
+      [refused().code, refused(crate, "--family", "Dock props").code, refused("--family", " ").code],
+      [2, 2, 2],
+    );
+    assert.deepEqual(snapshot(at.world.store), before);
+
+    const dismissed = (...asked: string[]) =>
+      answer<{ dismissed: Row[] }>(at, "asset", "dismiss", ...asked, ...SESSION).dismissed.map(({ name }) => name);
+    assert.deepEqual(dismissed("--family", "Dock props"), ["buoy", "bell"]);
+    assert.deepEqual(dismissed(crate), ["crate"]);
+    const { proposals } = answer<{ proposals: Row[] }>(at, "asset", "proposals");
+    assert.deepEqual(
+      proposals.map(({ id, state }) => [id, state]),
+      [
+        [buoy, "dismissed"],
+        [bell, "dismissed"],
+        [crate, "dismissed"],
+        [oar, "proposed"],
+        [keg, "created"],
+      ],
+    );
+    assert.match(lines(at, "asset", "proposals"), new RegExp(`${buoy} +dismissed +buoy`));
+    const through = "owner, through session evening chat";
+    assert.deepEqual(
+      readStated(at.world.store).map(({ by, decision, named }) => [by, decision, named]),
+      [
+        [through, "asset dismiss", [buoy, bell]],
+        [through, "asset dismiss", [crate]],
+      ],
+    );
+    assert.match(refused(crate).error, /already dismissed: crate/);
   });
 
   test("creating every wanted asset at once needs --all, and the refusal counts them", () => {

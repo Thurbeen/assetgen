@@ -170,6 +170,35 @@ export const editProposal = (
     return after;
   });
 
+export type ToDismiss = { ids: string[] } | { family: string };
+
+function rowsToDismiss(proposals: Proposal[], asked: ToDismiss): Proposal[] {
+  if ("family" in asked) {
+    const wanted = proposals.filter(({ state }) => state === "proposed");
+    const family = wanted.filter((row) => row.family === asked.family);
+    if (!family.length) {
+      const known = [...new Set(wanted.flatMap((row) => row.family ?? []))].sort().join(", ") || "none";
+      throw new Refusal(`no wanted asset belongs to the family ${asked.family}; families: ${known}`, {
+        code: "not-found",
+      });
+    }
+    return family;
+  }
+  const named = [...new Set(asked.ids)].map((id) => openRow(proposals, id));
+  const earlier = named.filter(({ state }) => state === "dismissed").map(({ name }) => name);
+  if (earlier.length) throw new Refusal(`already dismissed: ${earlier.join(", ")}`);
+  return named;
+}
+
+export const dismissProposals = (store: string, asked: ToDismiss): Promise<{ dismissed: Proposal[] }> =>
+  changingStyle(store, () => {
+    const proposals = readProposals(store);
+    const chosen = new Set(rowsToDismiss(proposals, asked).map(({ id }) => id));
+    const after = proposals.map((row): Proposal => (chosen.has(row.id) ? { ...row, state: "dismissed" } : row));
+    saveProposals(store, after);
+    return { dismissed: after.filter(({ id }) => chosen.has(id)) };
+  });
+
 export type Shown = ProposedRow & { id: string };
 
 const looksLike = (row: ProposedRow, shown: ProposedRow) =>
