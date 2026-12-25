@@ -123,7 +123,7 @@ test("a row whose idea is gone or a draft again is refused in words and stays pr
   );
 });
 
-test("rows can be proposed by hand from ready ideas; drafts, unknown kinds and a fourth picture are refused", async () => {
+test("rows can be proposed by hand from ideas; unknown kinds, unknown ideas and bad names are refused", async () => {
   const { store, crate } = await dock();
   const row = { name: "crate", kind: "prop", prompt: "One crate", entries: [crate.id] };
   const { added } = await proposeAssets(store, PROJECT, [row], "Fleet Task painter");

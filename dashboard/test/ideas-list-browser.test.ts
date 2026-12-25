@@ -378,6 +378,29 @@ describe("the Asset list tab", {
     await browser.until("document.querySelector('.toast.error')", "that the undo failed");
   });
 
+  test("a row keeps its draft ideas when its ideas are changed, and says creating needs them ready", async () => {
+    const { crate, rope, lamp } = await dock();
+    await proposeFromIdeas(store, GENERIC_PROJECT, by);
+    await editReference(store, rope.id, { state: "draft" });
+    await openList(`${ROWS} === 2`);
+    const row = `.list-row[data-row="${rowOf("dock-props").id}"]`;
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('${row}').textContent`),
+      /1 of its ideas is a draft: mark it ready before you create the asset/,
+    );
+    await browser.clickAt(`${row} [data-action="list-ideas"]`);
+    await browser.until("document.querySelector('dialog[open].new-asset')", "the ideas to choose from");
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('dialog[open]').textContent"),
+      /Rope \(draft\)/,
+    );
+    await browser.clickAt(`dialog[open] input[value="${lamp.id}"]`);
+    await browser.clickAt('dialog[open] button[value="ok"]');
+    await browser.until("!document.querySelector('dialog[open]')", "the choice to close");
+    await browser.until(`document.querySelector('${row}').dataset.entries.split(" ").length === 3`, "the three ideas");
+    assert.deepEqual([...rowOf("dock-props").entries].sort(), [crate.id, rope.id, lamp.id].sort());
+  });
+
   test("a refused row says why on the row while the others are created", async () => {
     const { lamp } = await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
