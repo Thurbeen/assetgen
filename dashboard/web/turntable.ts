@@ -7,7 +7,14 @@ import { MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
 type Modules = [typeof Three, { GLTFLoader: typeof GLTFLoader }, { OrbitControls: typeof OrbitControls }];
 
 type Pose = { from: Three.Vector3; aim: Three.Vector3; isHeld: boolean };
-type Viewer = { url: string; label: string; root: HTMLElement; window: HTMLDialogElement; pose(): Pose | undefined; close(): void };
+type Viewer = {
+  url: string;
+  label: string;
+  root: HTMLElement;
+  window: HTMLDialogElement;
+  pose(): Pose | undefined;
+  close(): void;
+};
 
 const TURN_SPEED = 1.2;
 const FIELD_OF_VIEW = 32;
@@ -132,7 +139,9 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
     },
   };
   void loadThree()
-    .then((modules) => (open ? show(modules, viewer, { root, stage, el, fullWindow }, closers, () => open, pose) : undefined))
+    .then((modules) =>
+      open ? show(modules, viewer, { root, stage, el, fullWindow }, closers, () => open, pose) : undefined,
+    )
     .catch((error) => {
       if (!open) return;
       console.error(error);

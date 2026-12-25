@@ -378,7 +378,10 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     await browser.evaluate(`window.firstView = ${VIEW}; document.querySelector('.model-versions a').click()`);
     await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the other version");
     assert.deepEqual(await browser.evaluate(seenFrom), before);
-    assert.deepEqual((await browser.evaluate<[string, string | null][]>(versions)).map(([, on]) => on), ["true", null]);
+    assert.deepEqual(
+      (await browser.evaluate<[string, string | null][]>(versions)).map(([, on]) => on),
+      ["true", null],
+    );
     await inspect(PLAIN);
     assert.equal(await browser.evaluate("Boolean(document.querySelector('.model-versions'))"), false);
   });
@@ -423,7 +426,10 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     );
     await browser.until(`${VIEW}?.getAttribute('aria-label').startsWith('${REDONE}') && ${LOADED}`, "the asset again");
     const opened = await browser.evaluate<string[]>("[...window.docked]");
-    assert.deepEqual(opened.filter((url) => url.includes(REDONE)).map((url) => url.endsWith(String(asked))), [true]);
+    assert.deepEqual(
+      opened.filter((url) => url.includes(REDONE)).map((url) => url.endsWith(String(asked))),
+      [true],
+    );
   });
 
   test("on a phone each version is 44 px and clear of the button that closes the asset", async () => {
