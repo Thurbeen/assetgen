@@ -914,6 +914,8 @@ let pipelineReads: ReturnType<typeof readPipelinePage> | undefined;
 
 async function loadPage(force: boolean) {
   const r = route();
+  const readsFromBoot = pipelineReads;
+  pipelineReads = undefined;
   void loadTimeline(force);
   const inspected = galleryAsset();
   if (inspected) void loadOrigin(inspected).catch(() => undefined);
@@ -959,9 +961,7 @@ async function loadPage(force: boolean) {
   if (r === "capabilities") await loadCapabilities();
   if (r === "inbox" || editsPipeline(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
   if (r === "workflow") {
-    const reads = pipelineReads ?? readPipelinePage();
-    pipelineReads = undefined;
-    const [paths, stages] = await reads.catch((error) => {
+    const [paths, stages] = await (readsFromBoot ?? readPipelinePage()).catch((error) => {
       refreshWorkflowSoon();
       throw error;
     });

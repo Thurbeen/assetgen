@@ -378,6 +378,34 @@ describe("the Pipeline page is drawn from the batches", {
       }
     });
 
+  test("a page left before its first draw reads the batches again when it is opened later", async () => {
+    await browser.viewport(VIEWPORTS[0]);
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `window.asked = [];
+        const send = window.fetch;
+        const summaryHeld = new Promise((release) => { window.releaseSummary = release; });
+        window.fetch = async (...args) => {
+          const path = String(args[0]).split("/api/")[1];
+          window.asked.push(path);
+          if (path === "summary") await summaryHeld;
+          return send(...args);
+        };
+        window.EventSource = class extends EventTarget { close() {} };
+        window.goTo = (path) => { history.pushState(null, "", path); dispatchEvent(new PopStateEvent("popstate")); };`,
+    });
+    const pathsAsked = "window.asked.filter((path) => path === 'paths').length";
+    try {
+      await browser.open(`${base}/p/demo/pipeline`, `${pathsAsked} === 1 && window.asked.includes("summary")`);
+      await browser.evaluate(`goTo("/p/demo/activity"); releaseSummary();`);
+      await browser.until("document.querySelector('[data-run-asset]')", "Activity");
+      await browser.evaluate(`goTo("/p/demo/pipeline")`);
+      await browser.until("document.querySelector('[data-path-batch]')", "the paths");
+      assert.equal(await browser.evaluate<number>(pathsAsked), 2);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
+
   test("a read that fails says so and is made again, with no update from the server", async () => {
     await browser.viewport(VIEWPORTS[0]);
     await browser.send("Network.enable");
