@@ -204,12 +204,17 @@ const refused = ({ projected, agentCap }: Asked, name: string, why: string): Ref
 // MUST KILL: type — a `RunnerOfThisStore` capability would say that one runner per store calls this, so its read and write cannot interleave with another's
 function askForAnAgent(store: string, asked: Asked, name: string, now: number): Allowed {
   const { record, batch, projected, agentCap } = asked;
-  for (const path of usesNamed(store, record)) dropUnsettled(path);
   const grant = readGrants(store).at(-1);
-  const others = grant ? usesOf(store, grant.id) : [];
-  if (agentCap > 0 && projected <= agentCap) return { allowed: true, by: "the agent cap" };
+  const isReplaced = (use: GrantUse) => use.record === record && use.cost === undefined;
+  const others = grant ? usesOf(store, grant.id).filter((use) => !isReplaced(use)) : [];
+  const dropReplaced = () => usesNamed(store, record).forEach(dropUnsettled);
+  if (agentCap > 0 && projected <= agentCap) {
+    dropReplaced();
+    return { allowed: true, by: "the agent cap" };
+  }
   const why = refusalOf(grant, others, projected, now);
   if (why || !grant) return refused(asked, name, why ?? "no budget is granted");
+  dropReplaced();
   writeUse(store, grant.id, { record, batch, started_by: name, at: new Date(now).toISOString(), reserved: projected });
   return { allowed: true, by: "the grant" };
 }

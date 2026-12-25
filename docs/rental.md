@@ -24,7 +24,7 @@ A store's settings are in `_pipeline/settings.json` (`core/schemas/settings.sche
 | --- | --- | --- |
 | `rentals.enabled` | `false` | Nothing is rented unless this is `true`. |
 | `rentals.ceiling` | none | The most the store may ever spend on rented instances, in USD, summed over every instance it has rented. No instance is created without it. |
-| `rentals.agentCap` | `0` | The most a machine that an agent's run asks for may be projected to cost, in USD. It is checked before every request for a machine. Over it no request is sent, the jobs stay `waiting` with the reason, and it costs nothing. At `0` an agent never starts a rental on its own. Local runs are never capped. See [estimates](#estimates-and-the-agent-cap). |
+| `rentals.agentCap` | `0` | The most a machine that an agent's run asks for may be projected to cost, in USD. It is checked before every request for a machine. Over it no request is sent, the jobs stay `waiting` with the reason, and it costs nothing. It is checked again when the new machine costs more than the price read before the request: see [a price that rises](#a-price-that-rises-during-the-request). At `0` an agent never starts a rental on its own. Local runs are never capped. See [estimates](#estimates-and-the-agent-cap). |
 | `rentals.minComputeShare` | none | A batch whose compute share of its billed seconds is under this (0 to 1) opens a finding. |
 | `rentals.idleWindowSeconds` | `0` | How long an instance with nothing to run is kept before deletion. |
 | `rentals.startTimeoutSeconds` | `600`, or the worker's `startup_seconds` when that is longer | How long a new instance may take before its worker answers; past it, it is deleted. |
@@ -198,6 +198,29 @@ flowchart LR
 - **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. A runner killed outright leaves its instance until the next `run` or the watchdog deletes it, or until the provider stops it at its stop time.
 - **Local batches.** A run asks the provider nothing unless the queue holds a rented stage, an instance has no deletion on record, or a secret made for one is still to delete.
 
+## A price that rises during the request
+
+RunPod's [create request](https://docs.runpod.io/api-reference-v2/pods/create-a-pod) has no field for a highest price, so the price can rise between the check and the machine.
+
+```text
+price read ─► limits ─► secrets stored ─► price read again ─► limits ─► create ─► real price higher?
+                        (only a worker with secrets)                              ├─ no ─► the machine is used
+                                                                                  └─ yes ─► limits
+                                                                                            ├─ hold ─► used at the real price
+                                                                                            └─ passed ─► deleted, confirmed gone, refused
+```
+
+- The limits are the ceilings, the batch limit, `max_price_per_hour`, the agent cap and a granted budget. A rise that a grant still covers reserves the new price.
+- A machine over a limit gets no job. The runner deletes it, asks the provider whether it is gone, and tries up to 4 times. The run or the wait then ends with the limit in the reason, and no other GPU type or account is asked.
+- When the provider does not confirm the deletion, the reason says that the machine may still be billed, and its record stays open for the next run or the watchdog.
+
+What remains open:
+
+- The seconds between creation and deletion are billed. They count as spent, and against a grant that the machine was reserved under.
+- The runner does not see a price that changes after the machine was created. RunPod's [pricing](https://docs.runpod.io/pods/pricing) and [billing](https://docs.runpod.io/accounts-billing/billing) pages do not say whether the price of a running pod is fixed.
+- A price of 0 in RunPod's answer counts as no price: the one read before the request is kept.
+- The provider's own stop time is set with the request, from the price read before it. When the real price is higher and the runner is dead, that stop can come after the money under a ceiling runs out. The runner's own timer uses the real price.
+
 ## Waiting for a machine
 
 A provider can have no machine of the asked type free. A run started with **Start a run** on the dashboard, or with `run --wait-for-gpu`, then waits and asks again, so a person starts it once. Without the flag the run ends and says why.
@@ -211,7 +234,7 @@ Start the run ─► ask for a machine ─► one is free ─► the batch runs
 ```
 
 - Two answers of RunPod are waited for: no instances are available, and the free machine lacks the resources for the pod. Any other refusal ends the wait, as it ends a run. A price RunPod does not answer for a moment (no connection, 429 or 5xx) is asked again. With two accounts or more, one that refuses for another reason is left out for the rest of the wait.
-- Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. If it cannot be deleted, the run does not wait. Before each attempt the settings and the price are read again and checked against the ceilings, what is left of the batch limit and, for an agent's run, the agent cap. One that no longer allows the machine ends the wait.
+- Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. If it cannot be deleted, the run does not wait. Before each attempt the settings and the price are read again and checked against the ceilings, what is left of the batch limit and, for an agent's run, the agent cap. One that no longer allows the machine ends the wait, and so does a machine whose real price passes a limit.
 - One attempt runs at a time, so a wait ends with one machine at most. The attempts share one instance record and publish one `thurcast.rental.waiting` event.
 - The Activity page has a row for each batch that is not done: what happened last in plain words, with the provider's full answer behind it, and one next step (Release, Start a run, Try again, Stop waiting, or the setting that is missing). A batch on hold can be released from that row, or from the start dialog, also while a run works; it starts with the next run. One whose job was stopped halfway waits until that run ends.
 - **Stop waiting** on the Activity page, or `rentals stop-waiting`, ends it. The batch stays in the queue and the next run asks again. Once a machine is found there is no wait to stop, and the page shows the machine instead.
