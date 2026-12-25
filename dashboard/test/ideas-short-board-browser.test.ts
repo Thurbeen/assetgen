@@ -215,21 +215,24 @@ describe("what waits for the person, first on the Ideas board", { skip }, () => 
     for (const name of ["desktop", "phone-390"]) {
       await browser.viewport(sized(name));
       await browser.open(ideas, LINE);
-      await browser.until(`/direction/.test(${LINE}?.textContent)`, "the direction that waits", LIVE_UPDATE_MS);
-      const review = await browser.evaluate<string>(
-        "document.querySelector('#side [data-entry=Review] .count').textContent",
+      const review = `document.querySelector("#side [data-entry=Review] .count")?.textContent`;
+      await browser.until(
+        `${LINE}?.textContent === "Waiting for you: a direction to confirm · " + ${review} + " in Review" && (window.lineSeen = {
+          under: ${LINE}.previousElementSibling.querySelector("h1").textContent,
+          chips: ${LINE}.querySelectorAll(".badge, .chip").length,
+          isOneLine: ${LINE}.getBoundingClientRect().height < 30,
+          links: [...${LINE}.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+        })`,
+        "both, with the count of the menu",
+        LIVE_UPDATE_MS,
       );
-      assert.equal(
-        await browser.evaluate(`${LINE}.textContent`),
-        `Waiting for you: a direction to confirm · ${review} in Review`,
-      );
-      assert.equal(await browser.evaluate(`${LINE}.previousElementSibling.querySelector("h1").textContent`), "Ideas");
-      assert.equal(await browser.evaluate(`${LINE}.querySelectorAll(".badge, .chip").length`), 0);
-      assert.ok(await browser.evaluate(`${LINE}.getBoundingClientRect().height < 30`), `${name}: one line`);
-      assert.deepEqual(
-        await browser.evaluate(`[...${LINE}.querySelectorAll("a")].map((link) => link.getAttribute("href"))`),
-        ["/p/demo/ideas?tab=direction", "/p/demo/review"],
-      );
+      const line = await browser.evaluate<Record<string, unknown>>("window.lineSeen");
+      assert.deepEqual(line, {
+        under: "Ideas",
+        chips: 0,
+        isOneLine: true,
+        links: ["/p/demo/ideas?tab=direction", "/p/demo/review"],
+      });
     }
     answer(at, "direction", "dismiss", "1");
     await browser.until(
