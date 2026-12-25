@@ -130,8 +130,9 @@ describe("every 3D asset has a preview of its model", () => {
     const again = await fetch(`${dashboard.base}${waiting.address}`, { headers: { "If-None-Match": tag ?? "" } });
     assert.equal(again.status, 304, "a picture sent as it is is not sent twice");
     await until(async () => (await previewOf(BROKEN)).says !== NOT_YET, "the reason");
-    const { shows, address, says } = await previewOf(BROKEN);
+    const { shows, address, says, tag: tagOfPicture } = await previewOf(BROKEN);
     assert.equal(shows, "picture");
+    assert.equal((await imageAt(address)).tag, tagOfPicture);
     assert.equal(says, "The picture, not the model: Blender could not draw the model: the file holds no mesh");
     const drawn = blender.events().length;
     await imageAt(address);

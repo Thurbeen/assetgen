@@ -74,7 +74,11 @@ export async function leftWorkerEnds(dir: string) {
 
 export async function stopLeftWorker(dir: string) {
   const pid = leftWorker(dir);
-  if (pid !== undefined) process.kill(pid, "SIGKILL");
+  try {
+    if (pid !== undefined) process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
   await leftWorkerEnds(dir);
 }
 

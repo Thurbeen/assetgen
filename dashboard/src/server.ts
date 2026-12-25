@@ -37,7 +37,7 @@ import { takeRunStarter } from "../../core/src/run-starter.ts";
 import { startRun } from "./runs.ts";
 import { bulkReviewsWritten } from "./bulk-review.ts";
 import { smallPicture, storedPicture, pictureTag, versionOf } from "./small-pictures.ts";
-import { drawingOf, previewsInStore, recordedModel } from "./model-previews.ts";
+import { drawingOf, PREVIEW_WIDTH, previewsInStore, recordedModel } from "./model-previews.ts";
 import { putInLine } from "./still-line.ts";
 import { isStillMade } from "../../core/src/model-still.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
@@ -170,9 +170,9 @@ function sendAsItIs(
   req: IncomingMessage,
   res: ServerResponse,
   { path, type }: { path: string; type: string },
-  width: number,
+  { width, caching = "no-cache" }: { width: number; caching?: string },
 ) {
-  const headers = { ETag: pictureTag(versionOf(path, width)), "Cache-Control": "no-cache" };
+  const headers = { ETag: pictureTag(versionOf(path, width)), "Cache-Control": caching };
   if (req.headers["if-none-match"] === headers.ETag) return void res.writeHead(304, headers).end();
   send(res, 200, type, readFileSync(path), headers);
 }
@@ -199,7 +199,7 @@ async function sendModelThumbnail(
   const source = storedPicture(config.store, from);
   if (source) return await sendSmall(req, res, source, width);
   const file = storeFile(config, from);
-  if (file?.type.startsWith("image/")) return sendAsItIs(req, res, file, width);
+  if (file?.type.startsWith("image/")) return sendAsItIs(req, res, file, { width });
   send(res, 200, "image/png", TRANSPARENT_PIXEL, { "Cache-Control": "no-store" });
 }
 
@@ -718,9 +718,11 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       }
       if (path.startsWith("/file/")) {
         const file = storeFile(config, decodeURIComponent(path.slice(6)));
-        return file
-          ? send(res, 200, file.type, readFileSync(file.path), { "Cache-Control": "max-age=60" })
-          : send(res, 404, "text/plain", "not found");
+        if (!file) return send(res, 404, "text/plain", "not found");
+        const caching = "max-age=60";
+        return file.type.startsWith("image/")
+          ? sendAsItIs(req, res, file, { width: PREVIEW_WIDTH, caching })
+          : send(res, 200, file.type, readFileSync(file.path), { "Cache-Control": caching });
       }
       if (path.startsWith("/img/")) return sendImage(config, res, decodeURIComponent(path.slice(5)));
       if (path.startsWith("/thumb/")) {
