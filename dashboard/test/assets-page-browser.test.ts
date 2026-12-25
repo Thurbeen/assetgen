@@ -309,6 +309,24 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     assert.deepEqual(panel, { rerun: true, only: true, provenance: true });
   });
 
+  test("an opened Rounds list stays open when the page redraws, and starts closed on another asset", async () => {
+    const rounds = "document.querySelector('.asset-panel .asset-rounds')";
+    const backView = `document.querySelector('.asset-hero [data-view="back"]')`;
+    await browser.viewport(DESKTOP);
+    await browser.open(`${page}?asset=${TWO_VIEWS}`, `${rounds} && ${backView}`);
+    await browser.evaluate(`${rounds}.querySelector("summary").click()`);
+    await browser.until(`${rounds}.open`, "the rounds to open");
+    await browser.evaluate(`${backView}.click()`);
+    await browser.until(`${backView}.getAttribute("aria-pressed") === "true"`, "the page to redraw with the back view");
+    assert.equal(await browser.evaluate(`${rounds}.open`), true);
+    await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${ASSETS[0]}"]').click()`);
+    await browser.until(
+      `document.querySelector('.asset-panel h2')?.textContent === "${ASSETS[0]}" && ${rounds}`,
+      "the rounds of the other asset",
+    );
+    assert.equal(await browser.evaluate(`${rounds}.open`), false);
+  });
+
   test("a project with no asset shows only New asset and the drawn empty state", async () => {
     const config = join(tempDir("dashboard-assets-empty"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "bare", name: "Bare", store: makeWorld().store }] }));
