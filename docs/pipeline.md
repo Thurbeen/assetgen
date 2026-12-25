@@ -1,6 +1,6 @@
 # Pipeline
 
-A project's pipeline is its list of stages, left to right. The board shows every stage left to right, every asset row gets a strip with one cell per stage, and the counts on every surface are counted per stage from the same list. Nothing about a stage is fixed: its name, its kind, the batch stages it covers, where they run, its limits and where an asset goes next are all settings.
+A project's pipeline is its list of stages, left to right. The board shows every stage left to right, and the counts on every surface are counted per stage from the same list. An asset shows the steps of its own runs instead, each after the steps it needs, also a step no stage names. When a stage names the asset's last step, the step that follows it in the pipeline is one faint cell marked "next in the recipe". Nothing about a stage is fixed: its name, its kind, the batch stages it covers, where they run, its limits and where an asset goes next are all settings.
 
 | What | Where |
 | --- | --- |
@@ -38,9 +38,9 @@ A project's pipeline is its list of stages, left to right. The board shows every
 | `input`, `output` | What it takes in and hands on. `asset list` is what the first stage gets. |
 | `tries`, `keep`, `parallel`, `timeout_min`, `cost_cap` | Tries per asset, how many it keeps, jobs at once, minutes per job, dollars per asset. |
 | `on_pass`, `on_fail` | Where an asset goes after it: `next`, `done` or a stage id; and `retry-once`, `retry-3`, `back`, `block` or `skip`. |
-| `board`, `optional` | `false` hides the stage on the board (the strips still count it); `true` lets an asset skip it. |
+| `board`, `optional` | `false` hides the stage on the board; `true` lets an asset skip it. |
 
-The board, the strips and the counts follow `id`, `label`, `kind`, `steps` and `board`. `tries`, `keep`, `on_pass`, `on_fail`, `cost_cap`, `optional`, `worker` and `model` are recorded with each version and not read by the runner yet.
+The board and the counts follow `id`, `label`, `kind`, `steps` and `board`. `tries`, `keep`, `on_pass`, `on_fail`, `cost_cap`, `optional`, `worker` and `model` are recorded with each version and not read by the runner yet.
 
 ## The pipeline decides where a batch runs
 

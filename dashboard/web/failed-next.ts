@@ -14,7 +14,7 @@ function nextFor(asset: string, batch: string, standing: string | undefined, ste
   if (isFailedCheck(step, steps))
     return `A new run does not repeat a check that did not pass. Rerun ${esc(step.stage)} with other settings. ${inTheChat(`thurcast batch rerun ${asset} ${step.stage} --set KEY=VALUE`)}`;
   if (standing && !RETRIED_BY_THE_NEXT_RUN.includes(standing))
-    return `Its batch ${esc(batch)} is ${esc(standing)}: no run tries it again until that changes. The batch says how, at the top of this page.`;
+    return `Its batch ${esc(batch)} is ${esc(standing)}: no run tries it again until that changes. The batch says how, at the top of Activity.`;
   return `The next run of ${esc(batch)} tries it again. ${inTheChat(`thurcast batch run ${batch}`)}`;
 }
 

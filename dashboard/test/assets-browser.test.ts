@@ -43,7 +43,7 @@ function lanternWorld(): { world: World; config: string } {
   return { world, config };
 }
 
-describe("Assets: one grid with a stage strip per asset, and an asset panel", {
+describe("Assets: one grid with a strip of steps per asset, and an asset panel", {
   skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let world: World;
@@ -62,16 +62,6 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
   after(async () => {
     await browser?.close();
     server?.kill();
-  });
-
-  test("a tile's strip has one cell per pipeline stage", async () => {
-    const board = (await (await fetch(`${base}/p/demo/api/board`)).json()) as { columns: unknown[] };
-    await browser.open(`${base}/p/demo/assets`, GRID);
-    const cells = await browser.evaluate<number>(
-      `document.querySelectorAll('.asset-tile[data-asset="lantern"] .stage-strip > *').length`,
-    );
-    assert.ok(board.columns.length > 0);
-    assert.equal(cells, board.columns.length);
   });
 
   test("the state filters are a 6-segment control, and Queued, the last state token, waits under Filters", async () => {
@@ -112,9 +102,9 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
     assert.equal(new URL(close, base).searchParams.get("status"), "approved", close);
   });
 
-  test("the asset panel shows each stage's files, provenance, rerun and run only", async () => {
+  test("the asset panel shows each step's files, provenance, rerun and run only", async () => {
     await browser.open(
-      `${base}/p/demo/assets?asset=lantern&stage=batch-a`,
+      `${base}/p/demo/assets?asset=lantern&stage=concept`,
       "document.querySelector('.asset-step[data-step=\"concept\"] .stage-file')",
     );
     const shown = await browser.evaluate<{
@@ -124,7 +114,7 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
       rerun: boolean;
       only: boolean;
     }>(`(() => {
-      const panel = document.querySelector('.asset-stage[data-stage="batch-a"] .asset-step[data-step="concept"]');
+      const panel = document.querySelector('.asset-stage[data-stage="concept"] .asset-step[data-step="concept"]');
       return {
         stages: [...document.querySelectorAll('.asset-stages [data-stage]')].map((el) => el.dataset.stage),
         files: [...panel.querySelectorAll('.stage-file')].map((el) => el.textContent.trim()),
@@ -133,11 +123,7 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
         only: Boolean(panel.querySelector('[data-action="stage-only"][data-stage="concept"]')),
       };
     })()`);
-    const board = (await (await fetch(`${base}/p/demo/api/board`)).json()) as { columns: { id: string }[] };
-    assert.deepEqual(
-      shown.stages,
-      board.columns.map((column) => column.id),
-    );
+    assert.deepEqual(shown.stages, ["concept", "shape", "winner"]);
     assert.ok(
       shown.files.some((name) => name.includes("front.png")),
       JSON.stringify(shown.files),
@@ -173,7 +159,7 @@ describe("Assets: one grid with a stage strip per asset, and an asset panel", {
 
   test("rerun from the panel queues the same job as batch rerun", async () => {
     const rerun = `.asset-step[data-step="concept"] [data-action="rerun"]`;
-    await browser.open(`${base}/p/demo/assets?asset=lantern&stage=batch-a`, `document.querySelector('${rerun}')`);
+    await browser.open(`${base}/p/demo/assets?asset=lantern&stage=concept`, `document.querySelector('${rerun}')`);
     await browser.evaluate(`document.querySelector('${rerun}').click()`);
     await browser.until(`document.querySelector('dialog[open] input[name="param:seed"]')`, "the rerun params");
     await browser.evaluate(`document.querySelector('dialog[open] input[name="param:seed"]').value = "8"`);

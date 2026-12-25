@@ -19,6 +19,9 @@ test("a step that did not fail gets no next step", () => {
 test("a failed job in a stopped batch does not promise a retry", () => {
   const failed = { kind: "stage" as const, stage: "shape", state: "failed" };
   const said = failedStepNext("lamp", { name: "lamps-1", standing: "stopped" }, failed, [failed]);
-  assert.match(said, /Its batch lamps-1 is stopped: no run tries it again until that changes/);
+  assert.match(
+    said,
+    /Its batch lamps-1 is stopped: no run tries it again until that changes\. The batch says how, at the top of Activity\./,
+  );
   assert.doesNotMatch(said, /batch run/);
 });
