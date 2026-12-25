@@ -124,24 +124,29 @@ function outsideOf({ run, tool }: StageRecord): StepFacts["made_outside"] {
   return { with: run?.origin?.with ?? null, licence: run?.origin?.licence ?? null };
 }
 
-type Reading = { store: string; asset: string; titles: Map<string, string>; labels: Map<string, string> };
+type Reading = {
+  store: string;
+  asset: string;
+  titles: Map<string, string>;
+  labelOf: (stage: string, batch: string) => string | undefined;
+};
 
 const labelKey = (batch: string, stage: string) => `${batch}/${stage}`;
-const stageLabels = (entries: QueueEntry[]) =>
+const batchLabels = (entries: QueueEntry[]) =>
   new Map(
     entries.flatMap(({ batch }) =>
       batch.stages.flatMap(({ stage, label }) => (label ? [[labelKey(batch.name, stage), label] as const] : [])),
     ),
   );
 
-function factsOf({ store, asset, titles, labels }: Reading, step: VersionStep): StepFacts {
+function factsOf({ store, asset, titles, labelOf }: Reading, step: VersionStep): StepFacts {
   const { stage, round, record, version, kept, comment } = step;
   const { redo_comments: _answered, ...settings } = record.params;
   const run = record.run ?? {};
   const outside = outsideOf(record);
   return {
     step: stage,
-    label: labels.get(labelKey(run.batch ?? "", stage)) ?? stepLabel(stage, outside ? { made: "outside" } : undefined),
+    label: labelOf(stage, run.batch ?? "") ?? stepLabel(stage, outside ? { made: "outside" } : undefined),
     state: record.state,
     kept: kept ? { version, round } : null,
     round,
@@ -180,7 +185,10 @@ function readVersions(scope: Scope, asset: string): { reading: Reading; versions
   try {
     const versions = versionsOf(reviewedManifest(store, asset));
     const entries = readQueue(store);
-    return { reading: { store, asset, titles: batchTitles(entries), labels: stageLabels(entries) }, versions };
+    const labels = batchLabels(entries);
+    const labelOf = (stage: string, batch: string) =>
+      scope.config.steps.labels[stage] ?? labels.get(labelKey(batch, stage));
+    return { reading: { store, asset, titles: batchTitles(entries), labelOf }, versions };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;

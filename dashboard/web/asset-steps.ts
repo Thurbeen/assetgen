@@ -481,21 +481,20 @@ const arrow = (old: string, now: string) => `${old} → ${now}`;
 const diff = (line: string) => `<small class="diff">${line}</small>`;
 
 function differences(a: StepFacts, b: StepFacts, { changed, same_settings }: StepPair): string {
+  if (a.made_outside || b.made_outside) return smallLines(b);
   const oldToNew = (old: string, now: string) => (old === now ? `<small>${now}</small>` : diff(arrow(old, now)));
   const settings = changed.settings.map(
     ({ key, old, new: now }) =>
       `<small class="diff"><span class="mono">${esc(key)}</span>: ${esc(arrow(valueText(old), valueText(now)))}</small>`,
   );
-  const facts =
-    a.made_outside || b.made_outside
-      ? [smallLines(b)]
-      : [
-          changed.model ? oldToNew(modelLine(a), modelLine(b)) : "",
-          changed.place ? oldToNew(whereLine(a.where), whereLine(b.where)) : "",
-          oldToNew(timeText(a), timeText(b)),
-          oldToNew(billText(a), billText(b)),
-        ];
-  return [same_settings ? `<small class="same">same settings</small>` : "", ...settings, ...facts].join("");
+  return [
+    same_settings ? `<small class="same">same settings</small>` : "",
+    ...settings,
+    changed.model ? oldToNew(modelLine(a), modelLine(b)) : "",
+    changed.place ? oldToNew(whereLine(a.where), whereLine(b.where)) : "",
+    oldToNew(timeText(a), timeText(b)),
+    oldToNew(billText(a), billText(b)),
+  ].join("");
 }
 
 function pairRow(pair: StepPair, versions: [number, number], drawing: Drawing): string {

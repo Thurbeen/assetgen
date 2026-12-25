@@ -320,7 +320,11 @@ test("a change that reads the same on both sides is not marked as a difference",
 
 test("a model added over one Thurcast made says so in the comparison", async () => {
   const added = shape({ made_outside: { with: null, licence: null } });
-  const cell = await secondCell(shape(), added, { model: { old: shape().model, new: added.model } });
+  const cell = await secondCell(shape(), added, {
+    model: { old: shape().model, new: added.model },
+    settings: [{ key: "resolution", old: 1536 }],
+  });
   assert.match(plain(cell), /made outside Thurcast/);
+  assert.doesNotMatch(cell, /same settings|not set/);
   assert.doesNotMatch(cell, /billed|→/);
 });

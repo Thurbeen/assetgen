@@ -239,7 +239,10 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
 
     test(`no stored round name is text of the page, at ${viewport.name}`, async () => {
       await open(viewport, "asset=lantern&stage=concept", `${FACTS_READY} && ${VERSIONS}.length === 2`);
-      await browser.evaluate("document.querySelector('.asset-rounds summary').click()");
+      await browser.until(
+        "((fold) => fold.open || (fold.querySelector('summary').click(), false))(document.querySelector('.asset-rounds'))",
+        "the pictures by version",
+      );
       await browser.until("document.querySelector('.provenance dl, .provenance .note')", "the record of the file");
       await browser.evaluate("document.querySelector('.provenance').open = true");
       const seen = await browser.evaluate<string>("document.querySelector('.asset-view').innerText");

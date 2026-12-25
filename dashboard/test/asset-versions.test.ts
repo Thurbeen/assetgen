@@ -254,3 +254,16 @@ describe("versions that keep steps, and steps nothing was recorded for", () => {
     assert.match(refusal(at, "asset", "compare", "anvil").error, /needs two versions/);
   });
 });
+
+test("a step has the name the project gives it, as in the list of runs", () => {
+  const at = emptyProject();
+  const config = JSON.parse(readFileSync(at.config, "utf8"));
+  config.projects[0].steps = { labels: { shape: "Sculpted body" } };
+  writeFileSync(at.config, JSON.stringify(config));
+  answer(at, "batch", "add", fileOf("one.json", batch(at.world, "props-1", ["lantern"], [stage("shape")])));
+  answer(at, "batch", "run");
+  assert.deepEqual(
+    answer<Steps>(at, "asset", "steps", "lantern").steps.map(({ label }) => label),
+    ["Sculpted body"],
+  );
+});

@@ -6134,11 +6134,12 @@ async function rerunFromHere(button: HTMLElement) {
   const { params, round } = source;
   const version = galleryAsset() === asset ? versionThatMade(asset, stage, round) : undefined;
   const kind = version ? "version" : "round";
+  const name = nameOnPage(asset, stage);
   const rerun = version ? `Version ${version}` : `round ${round}`;
   const fields = Object.entries(params).flatMap(([name, value]) => (isScalar(value) ? [paramField(name, value)] : []));
   const form = await askWithEstimate(
     { asset, stage, alone: "true" },
-    `Rerun ${stage} of ${asset} from ${rerun}?`,
+    `Rerun ${name} of ${asset} from ${rerun}?`,
     "Queue the rerun",
     `<p class="note">It runs as a new ${kind}; ${esc(rerun)} stays as it is. Change at least one param, such as the seed: the same params give the job already produced.</p><div class="rerun-params">${fields.join("") || `<p class="note">This step records no param to change.</p>`}</div>`,
   );
@@ -6146,7 +6147,7 @@ async function rerunFromHere(button: HTMLElement) {
   await sendRunAction(
     "stages/rerun",
     { asset, stage, round, params: editedParams(form, params) },
-    `${stage} of ${asset} queued again as a new ${kind}`,
+    `${name} of ${asset} queued again as a new ${kind}`,
   );
 }
 
@@ -6168,12 +6169,16 @@ async function sendRunAction(path: string, body: object, done: string) {
   render();
 }
 
+const nameOnPage = (asset: string, stage: string): string =>
+  (galleryAsset() === asset && assetStations(asset).find((station) => station.stage === stage)?.label) || stage;
+
 async function runStageOnly(button: HTMLElement) {
   const asset = button.dataset.asset ?? "";
   const stage = button.dataset.stage ?? "";
-  if (!(await confirmEstimate({ asset, stage, alone: "true" }, `Run only ${stage} of ${asset}?`, "Run it alone")))
+  const name = nameOnPage(asset, stage);
+  if (!(await confirmEstimate({ asset, stage, alone: "true" }, `Run only ${name} of ${asset}?`, "Run it alone")))
     return;
-  await sendRunAction("stages/only", { asset, stage }, `${stage} of ${asset} queued alone`);
+  await sendRunAction("stages/only", { asset, stage }, `${name} of ${asset} queued alone`);
 }
 
 const HOLDS: string[] = ["queued", "waiting"];

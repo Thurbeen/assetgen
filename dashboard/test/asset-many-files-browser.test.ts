@@ -20,12 +20,18 @@ const ANSWER_WITHIN_MS = 3000;
 const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const MOST_PICTURES = 12;
 
+const PICTURES = 20;
+
 const DRAWS_FRAMES = `
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 const dot = Buffer.from("${DOT}", "base64");
-for (let n = 1; n <= ${FILES}; n += 1)
-  writeFileSync(join(process.argv[2], "frame-" + String(n).padStart(3, "0") + ".png"), Buffer.concat([dot, Buffer.from(process.env.THURCAST_SET_look + n)]));
+for (let n = 1; n <= ${FILES}; n += 1) {
+  const text = Buffer.from(process.env.THURCAST_SET_look + n);
+  const isPicture = n <= ${PICTURES};
+  const name = "frame-" + String(n).padStart(3, "0") + (isPicture ? ".png" : ".txt");
+  writeFileSync(join(process.argv[2], name), isPicture ? Buffer.concat([dot, text]) : text);
+}
 `;
 
 const READY = "document.querySelector('.step-line a small')";
@@ -83,6 +89,21 @@ describe("Assets: a step an agent ran with hundreds of files", {
       );
     });
   }
+
+  test("the question before a rerun names the step as the page does", async () => {
+    await browser.open(`${dashboard.base}/p/demo/assets?asset=chest&stage=${STEP}`, `${READY} && ${BLOCK}`);
+    for (const action of ["rerun", "stage-only"]) {
+      const button = `${BLOCK}.querySelector('.stage-actions [data-action="${action}"]')`;
+      await browser.until(button, action);
+      await browser.evaluate(`${button}.click()`);
+      await browser.until("document.querySelector('dialog[open] h3')", "the question");
+      assert.match(
+        await browser.evaluate("document.querySelector('dialog[open] h3').textContent"),
+        new RegExp(` ${NAME} of chest`),
+      );
+      await browser.evaluate("document.querySelector('dialog[open]').close()");
+    }
+  });
 
   test("the row of pictures under the result stays short", async () => {
     const pictures = "document.querySelectorAll('.asset-hero [data-action=\"hero-view\"]').length";
