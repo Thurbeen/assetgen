@@ -9,6 +9,29 @@ import {
   typeSwitch,
   typeTabs,
 } from "./asset-types.ts";
+import {
+  type AssetVersions,
+  chosenVersion,
+  comparisonView,
+  type Drawing,
+  loadComparison,
+  loadVersions,
+  ownersOfFiles,
+  ownerText,
+  pairText,
+  pairToCompare,
+  resultModel,
+  resultPictures,
+  type Station,
+  stationsOf,
+  type StepFacts,
+  stepLine,
+  type VersionHeading,
+  versionEntry,
+  versionInFull,
+  versionsOfAsset,
+  whatMadeIt,
+} from "./asset-steps.ts";
 import { headCounts, inTheOrderHeld, needsSomeoneFirst } from "./run-list.ts";
 import { emptyState } from "./empty-state.ts";
 import {
@@ -361,6 +384,7 @@ type Step = {
   decisions: { decision: string; by: string; at: string; comment: string }[];
   error?: string;
   log?: string;
+  run?: { cost?: { price_per_hour?: number; basis?: string } };
   placement?: string;
   rental?: {
     name: string;
@@ -804,6 +828,7 @@ let isGoingBack = false;
 
 function closeAsset() {
   if (isGoingBack) return;
+  if (comparedPair()) return navigate(hrefHere({ compare: null }));
   if (!(history.state as HistoryMark)?.openedFromList) return navigate(assetHref(undefined, "gallery"));
   isGoingBack = true;
   history.back();
@@ -863,6 +888,14 @@ async function loadTimeline(force: boolean) {
   render();
 }
 
+async function loadAssetVersions(force: boolean) {
+  const wanted = galleryAsset();
+  if (wanted === null) return;
+  const pair = comparedPair();
+  await Promise.all([loadVersions(wanted, force, getJson), pair && loadComparison(wanted, pair, force, getJson)]);
+  if (galleryAsset() === wanted) render();
+}
+
 let loadsInFlight = 0;
 let pageLoaded = false;
 
@@ -900,6 +933,7 @@ async function loadFindings() {
 async function loadPage(force: boolean) {
   const r = route();
   void loadTimeline(force);
+  void loadAssetVersions(force);
   const inspected = galleryAsset();
   if (inspected) void loadOrigin(inspected).catch(() => undefined);
   if (r === "qa" && (force || !state.findings))
@@ -1231,7 +1265,7 @@ async function loadProvenance(path: string) {
   renderLightbox();
 }
 
-function provenancePanel(path: string | undefined): string {
+function provenancePanel(path: string | undefined, { namesTheRun = true } = {}): string {
   if (!path) return "";
   const known = state.provenance.get(path);
   if (known === undefined) void loadProvenance(path);
@@ -1249,8 +1283,8 @@ function provenancePanel(path: string | undefined): string {
     ["References", p.references.join(", ") || null],
     ["Adapters", p.adapters.map((a) => `${a.name} ${a.sha256.slice(0, 12)}`).join(", ") || null],
     ["Rules", p.rules.join(" · ") || null],
-    ["Stage", `${p.stage} · round ${p.round}`],
-    ["Run", p.stamp?.run ?? null],
+    ["Stage", namesTheRun ? `${p.stage} · round ${p.round}` : null],
+    ["Run", namesTheRun ? (p.stamp?.run ?? null) : null],
     ["Params hash", p.stamp ? p.stamp.params_sha256.slice(0, 12) : null],
     [
       "Tools",
@@ -1615,6 +1649,15 @@ function filters(): URLSearchParams {
   return new URLSearchParams(location.search);
 }
 
+const OF_ONE_ASSET = ["version", "round", "compare"];
+const comparedPair = () => (galleryAsset() === null ? null : filters().get("compare"));
+
+function hrefHere(changes: Record<string, string | null>): string {
+  const params = filters();
+  for (const [key, value] of Object.entries(changes)) value === null ? params.delete(key) : params.set(key, value);
+  return `${location.pathname}?${params}`;
+}
+
 function pointAt(params: URLSearchParams, { asset, batch }: InboxItem) {
   params.set("asset", asset);
   params.set("batch", batch);
@@ -1800,6 +1843,7 @@ function assetHref(asset?: string, page: "all" | "gallery" = "all"): string {
   const params = withPresetStatus(filters());
   if (asset) params.set("asset", asset);
   else for (const opened of ["asset", "stage", "model"]) params.delete(opened);
+  for (const ofOneAsset of OF_ONE_ASSET) params.delete(ofOneAsset);
   return routeHref(page, Object.fromEntries(params));
 }
 
@@ -2039,7 +2083,7 @@ const typesOf = (asset: string): ResultType[] => boardRow(asset)?.types ?? ["2d"
 function typeHref(type: ResultType, asset?: string): string {
   const params = filters();
   params.set("type", type);
-  for (const opened of ["stage", "model"]) params.delete(opened);
+  for (const opened of ["stage", "model", ...OF_ONE_ASSET]) params.delete(opened);
   if (asset) params.set("asset", asset);
   else params.delete("asset");
   return `${location.pathname}?${params}`;
@@ -2263,39 +2307,67 @@ function failureNext(asset: string, name: string): string {
   return run && step ? nextForFailed(asset, run, step) : "";
 }
 
-function chosenStep(asset: string): string | undefined {
-  const { strip = [] } = boardRow(asset) ?? {};
-  const asked = filters().get("stage");
-  return (strip.find(({ step }) => step === asked) ?? strip.find(({ state }) => state !== "done") ?? strip.at(-1))
-    ?.step;
+const shownVersions = (asset: string): AssetVersions | undefined => {
+  const found = versionsOfAsset(asset);
+  return found?.versions.length ? found : undefined;
+};
+
+function shownVersion(asset: string): VersionHeading | undefined {
+  const found = shownVersions(asset);
+  const params = filters();
+  const asked = { version: params.get("version"), model: params.get("model"), stage: params.get("stage") };
+  return found && chosenVersion(found, asked);
+}
+
+const stepsShown = (asset: string): StepFacts[] =>
+  shownVersions(asset)?.steps.get(shownVersion(asset)?.version ?? 0) ?? [];
+
+function assetStations(asset: string): Station[] {
+  const { strip = [], next } = boardRow(asset) ?? {};
+  return stationsOf(shownVersions(asset), shownVersion(asset)?.version, strip, next);
+}
+
+function chosenStation(asset: string): Station | undefined {
+  const reached = assetStations(asset).filter(({ chip }) => chip);
+  const params = filters();
+  const asked = reached.filter(({ stage }) => stage === params.get("stage"));
+  return (
+    asked.find(({ round }) => round === params.get("round")) ??
+    asked.at(-1) ??
+    reached.find(({ chip }) => chip !== "done") ??
+    reached.at(-1)
+  );
 }
 
 const gateLink = (asset: string) =>
   `<a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} <span><span class="wide-only">Open in </span>Review</span></a>`;
 
+const assetDrawing = (asset: string): Drawing => ({
+  thumb: thumbnailOf,
+  picture: img,
+  blank: boardRow(asset)?.model ? icon("prop") : esc(asset.charAt(0).toUpperCase()),
+});
+
 function assetStages(asset: string): string {
   const row = boardRow(asset);
-  if (!row) return "";
-  const { strip, next } = row;
   const why = (state: ChipState, reason: string) => `<p class="muted asset-why">${stateChip(state)} ${esc(reason)}</p>`;
+  const stations = assetStations(asset);
   const refused =
-    row.state === "failed" && !strip.some(({ state }) => state === "failed") ? why(row.state, row.detail) : "";
-  const chosen = chosenStep(asset);
-  if (chosen === undefined) return refused;
-  const tab = ({ step, state, reason }: (typeof strip)[number]) => {
-    const params = filters();
-    params.set("stage", step);
-    return `<a class="stage-pick" data-nav data-stage="${esc(step)}" href="${esc(`${location.pathname}?${params}`)}"${step === chosen ? ` aria-current="step"` : ""}><span class="mono">${esc(step)}</span> ${stateChip(state, reason ? { reason } : {})}</a>`;
+    row?.state === "failed" && !stations.some(({ chip }) => chip === "failed") ? why(row.state, row.detail) : "";
+  const problem = versionsOfAsset(asset)?.problem;
+  const unread = problem ? `<p class="muted">What made each step could not be read: ${esc(problem)}</p>` : "";
+  const now = chosenStation(asset);
+  if (!now) return `${refused}${unread}`;
+  const stationHref = ({ stage, round }: Station) => {
+    const isOnlyOne = stations.filter((station) => station.stage === stage).length === 1;
+    return hrefHere({ stage, round: isOnlyOne ? null : (round ?? null) });
   };
-  const nextCell = next
-    ? `<span class="stage-pick is-next" data-stage="${esc(next)}"><span class="mono">${esc(next)}</span> <small>${NEXT_IN_RECIPE}</small></span>`
-    : "";
-  const now = strip.find(({ step }) => step === chosen);
-  return `${refused}<nav class="asset-stages" aria-label="Steps">${strip.map(tab).join("")}${nextCell}</nav>
-  <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(chosen)}">
-    ${now?.reason ? why(now.state, now.reason) : ""}${now?.state === "failed" ? failureNext(asset, chosen) : ""}
-    ${stepBlock(asset, chosen)}
-    ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions">${gateLink(asset)}</div>` : ""}
+  const version = shownVersion(asset);
+  return `${refused}${version ? versionInFull(version) : ""}${unread}<nav class="asset-stages" aria-label="Steps">${stepLine(stations, now, assetDrawing(asset), stationHref)}</nav>
+  <section class="asset-stage" data-stage="${esc(now.stage)}" aria-label="${esc(now.label)}">
+    ${now.chip && now.reason ? why(now.chip, now.reason) : ""}${now.chip === "failed" ? failureNext(asset, now.stage) : ""}
+    ${stepBlock(asset, now)}
+    ${now.chip === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions">${gateLink(asset)}</div>` : ""}
   </section>`;
 }
 
@@ -2303,24 +2375,38 @@ function assetAgents(asset: string): string {
   return doorsPanel(
     doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], {
       project: pipelineContext().project,
-      fill: { ASSET: asset, STAGE: chosenStep(asset) },
+      fill: { ASSET: asset, STAGE: chosenStation(asset)?.stage },
     }),
     "The same asset for an agent",
   );
 }
 
-function stepBlock(asset: string, name: string): string {
+function ranStep(asset: string, { stage, round }: Station): Step | undefined {
+  const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
+  const steps = runs.flatMap((run) => run.steps.filter((step) => step.kind === "stage" && step.stage === stage));
+  return round === undefined ? stageStepOf(asset, stage) : steps.findLast((step) => step.round === round);
+}
+
+function stepBlock(asset: string, station: Station): string {
+  const { stage: name, facts } = station;
+  const ran = ranStep(asset, station);
+  const made = facts ? whatMadeIt(facts, ran?.run?.cost) : `<h3>${esc(station.label)}</h3>`;
+  const block = (inside: string) => `<div class="asset-step" data-step="${esc(name)}">${made}${inside}</div>`;
   if (!state.steps)
-    return state.stepsFailed
-      ? `<p class="muted" role="alert">The steps could not be loaded. Open the asset again to retry.</p>`
-      : `<p class="muted" role="status">Loading the steps…</p>`;
-  const step = stageStepOf(asset, name);
-  const files = step?.outputs.length
-    ? `<ul class="stage-files">${step.outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a>${isShownModel(file) ? modelLink(asset, file) : ""}</li>`).join("")}</ul>`
+    return block(
+      state.stepsFailed
+        ? `<p class="muted" role="alert">The steps could not be loaded. Open the asset again to retry.</p>`
+        : `<p class="muted" role="status">Loading the steps…</p>`,
+    );
+  const outputs: StepFile[] = facts?.files.map((file) => ({ ...file, url: fileUrl(file.path) })) ?? ran?.outputs ?? [];
+  const files = outputs.length
+    ? `<ul class="stage-files">${outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a>${isShownModel(file) ? modelLink(asset, file) : ""}</li>`).join("")}</ul>`
     : `<p class="muted">No file yet.</p>`;
-  const made = step?.outputs.find((file) => file.media === "image")?.path ?? step?.outputs[0]?.path;
-  return `<div class="asset-step" data-step="${esc(name)}"><h3 class="mono">${esc(name)}</h3>${files}${made ? provenancePanel(made) : ""}
-    <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;
+  const log = ran?.log ? `<details class="log"><summary>Log</summary><pre>${esc(ran.log)}</pre></details>` : "";
+  const source = outputs.find((file) => file.media === "image")?.path ?? outputs[0]?.path;
+  const round = facts?.round ?? ran?.round;
+  return block(`${files}${log}${source ? provenancePanel(source, { namesTheRun: false }) : ""}
+    <div class="stage-actions">${round ? rerunButton(asset, name, round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this step</button></div>`);
 }
 
 let heroView: { asset: string; type: ResultType; view?: string } | undefined;
@@ -2338,26 +2424,35 @@ type ModelFile = Pick<StepFile, "name" | "path" | "url">;
 const recordedModels = (asset: string): ModelVersion[] =>
   state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.models : [];
 
-function versionsOf(asset: string, path: string): ModelVersion[] {
-  const recorded = recordedModels(asset);
-  const shown = recorded.find((model) => model.path === path);
-  return recorded.filter(({ stage, name }) => stage === shown?.stage && name === shown.name);
+function versionLinks(asset: string, shown: ModelFile | undefined): string {
+  const found = shownVersions(asset);
+  if (!found || found.versions.length < 2) return "";
+  const current = shownVersion(asset);
+  const entries = found.versions.map((heading) => {
+    const model = shown && resultModel(found.steps.get(heading.version) ?? [], shown.path);
+    const href = hrefHere({ version: String(heading.version), round: null, model: model?.path ?? null });
+    return versionEntry(heading, href, heading === current);
+  });
+  return `<div class="model-versions" role="group" aria-label="Versions of the asset"><div class="gallery-views" data-keep-scroll="versions">${entries.join("")}</div></div>`;
 }
 
-function versionLinks(asset: string, shown: ModelFile): string {
-  const versions = versionsOf(asset, shown.path);
-  if (versions.length < 2) return "";
-  const links = versions.map(({ round, path }) => {
-    const params = filters();
-    params.set("model", path);
-    return `<a class="chip" data-nav href="${esc(`${location.pathname}?${params}`)}"${path === shown.path ? ` aria-current="true"` : ""}>${esc(round)}</a>`;
-  });
-  return `<div class="gallery-views model-versions" role="group" aria-label="Versions of the model"><span class="note">Version</span>${links.join("")}</div>`;
+function fromAnotherVersion(asset: string, path: string | undefined, what: string): string {
+  const found = shownVersions(asset);
+  const current = shownVersion(asset);
+  const owner = path && found ? ownersOfFiles(found).get(path) : undefined;
+  if (!owner || !current || owner.version === current.version) return "";
+  const isKept = stepsShown(asset).some(({ files }) => files.some((file) => file.path === path));
+  return isKept
+    ? ""
+    : `<p class="note other-version">Version ${current.version} has no ${what} of its own: this is the one of Version ${owner.version}.</p>`;
 }
 
 function finishedModel(asset: string): ModelFile | undefined {
   const asked = filters().get("model");
-  const path = boardRow(asset)?.model?.model;
+  const newest = boardRow(asset)?.model?.model;
+  const ofVersion = asked === null ? resultModel(stepsShown(asset), newest) : undefined;
+  if (ofVersion) return { ...ofVersion, url: fileUrl(ofVersion.path) };
+  if (asked === null && filters().has("version")) return undefined;
   const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
   const made = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
   const models: ModelFile[] = [
@@ -2366,10 +2461,34 @@ function finishedModel(asset: string): ModelFile | undefined {
   ];
   const found = models.findLast((file) => file.path === asked);
   if (!found && asked && state.timelineOf !== asset) return undefined;
-  return found ?? models.findLast((file) => file.path === path);
+  return found ?? models.findLast((file) => file.path === newest);
 }
 
-function assetHero(id: string, current: { view: string; path: string; round: string }[]): string {
+type ShownPicture = { view: string; path: string };
+
+function versionPictures(asset: string, current: ShownPicture[]): ShownPicture[] {
+  const made = resultPictures(stepsShown(asset));
+  const isOfThisVersion = current.some(({ path }) => made.some((file) => file.path === path));
+  if (isOfThisVersion || !made.length) return current;
+  const rounds = state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.rounds : [];
+  const known = rounds.flatMap(({ images }) => images);
+  return made.map(({ path, name }) => ({
+    path,
+    view: known.find((image) => image.path === path)?.view ?? name.replace(/\.[^.]+$/, ""),
+  }));
+}
+
+function pictureLabel(asset: string, { view, path }: ShownPicture): string {
+  const found = shownVersions(asset);
+  const owner = found && ownersOfFiles(found).get(path);
+  return owner ? `${view} · Version ${owner.version}` : view;
+}
+
+function assetHero(id: string, drawn: ShownPicture[]): string {
+  if (filters().has("version") && !versionsOfAsset(id))
+    return `<div class="asset-hero">${waitingFor("gallery", "Loading the version…")}</div>`;
+  const current = versionPictures(id, drawn);
+  lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${pictureLabel(id, i)}` }));
   const model = finishedModel(id);
   const type = shownType();
   const picked = heroView?.asset === id && heroView.type === type ? heroView : undefined;
@@ -2381,13 +2500,14 @@ function assetHero(id: string, current: { view: string; path: string; round: str
   );
   const shown = current[index];
   const path = shown?.path ?? boardRow(id)?.picture;
+  const label = shown ? pictureLabel(id, shown) : "";
   const picture = path
     ? `<img decoding="async" width="640" height="640" src="${esc(img(path))}" alt="">`
     : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
   const stage = showsModel
     ? turntableSlot(model.url, id, "turntable-slot")
     : shown
-      ? `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="${index}" aria-label="${esc(id)}, ${esc(shown.view)}, round ${esc(shown.round)}, larger">${picture}<span class="tag">${esc(shown.view)} · ${esc(shown.round)}</span></button>`
+      ? `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="${index}" aria-label="${esc(id)}, ${esc(label)}, larger">${picture}<span class="tag">${esc(label)}</span></button>`
       : `<span class="asset-lit" data-turntable>${picture}</span>`;
   const modelChip = model
     ? `<button type="button" class="chip" data-action="hero-model" aria-pressed="${showsModel}">3D model</button>`
@@ -2401,7 +2521,7 @@ function assetHero(id: string, current: { view: string; path: string; round: str
         ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
         : "";
   const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
-  return `<div class="asset-hero">${showsModel ? versionLinks(id, model) : ""}${stage}${views}</div>`;
+  return `<div class="asset-hero">${versionLinks(id, showsModel ? model : undefined)}${showsModel ? fromAnotherVersion(id, model.path, "3D model") : fromAnotherVersion(id, path, "picture")}${stage}${views}</div>`;
 }
 
 const showsAssetDetails = () => state.assetDetails ?? filters().has("stage");
@@ -2416,6 +2536,26 @@ function neighbourLinks(id: string, listed: string[]): string {
   return `<nav class="asset-neighbours" aria-label="Assets of the list">${step(listed[at - 1], "previous", "Previous asset", "K", "prev")}<span class="note">${at + 1} of ${listed.length}</span>${step(listed[at + 1], "next", "Next asset", "J", "next")}</nav>`;
 }
 
+function compareLink(asset: string): string {
+  const pair = pairToCompare(shownVersions(asset)?.versions ?? [], shownVersion(asset));
+  return pair
+    ? `<a class="btn ghost compare-versions" data-nav href="${esc(hrefHere({ compare: pair }))}" aria-label="Compare versions" title="Compare versions">${icon("compare")}<span class="wide-only">Compare versions</span></a>`
+    : "";
+}
+
+function comparedVersions(asset: string, pair: string): string {
+  const found = shownVersions(asset);
+  const open = (version: number) => {
+    const model =
+      shownType() === "3d"
+        ? resultModel(found?.steps.get(version) ?? [], filters().get("model") ?? undefined)
+        : undefined;
+    return hrefHere({ compare: null, round: null, version: String(version), model: model?.path ?? null });
+  };
+  const view = comparisonView(asset, pair, assetDrawing(asset), { open, versions: found?.versions ?? [] });
+  return `<div class="asset-compare" data-keep-scroll="asset-compare" tabindex="-1">${view}</div>`;
+}
+
 type OpenedAsset = { meta?: string; decide?: string; hero: string; details?: string };
 
 function assetWindow(id: string, listed: string[], { meta = "", decide = "", hero, details }: OpenedAsset): string {
@@ -2423,8 +2563,13 @@ function assetWindow(id: string, listed: string[], { meta = "", decide = "", her
   const toggle =
     details === undefined
       ? ""
-      : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Stages, rounds, prompt and commands (I)">${icon("advanced")}<span class="wide-only">Details</span></button>`;
-  return `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${neighbourLinks(id, listed)}${toggle}<div class="crumb"><a class="btn ghost" data-nav href="${esc(assetHref(undefined, "gallery"))}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div></header>
+      : `<button type="button" class="btn ghost" data-action="asset-details" aria-label="Details" aria-expanded="${isOpen}" aria-controls="asset-details" title="Steps, pictures, prompt and commands (I)">${icon("advanced")}<span class="wide-only">Details</span></button>`;
+  const pair = comparedPair();
+  const controls = pair ? "" : `${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
+  const closeHref = pair ? hrefHere({ compare: null }) : assetHref(undefined, "gallery");
+  const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div></div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div></header>`;
+  if (pair) return `${bar}${comparedVersions(id, pair)}`;
+  return `${bar}
   <article class="gallery-asset">${hero}${details === undefined ? "" : `<div id="asset-details" class="asset-details" data-keep-scroll="asset-details"${isOpen ? "" : " hidden"}>${details}</div>`}</article>`;
 }
 
@@ -2455,20 +2600,24 @@ function galleryAssetView(listed: string[]): string {
     );
   const asset = allAssets().find((a) => a.asset === id);
   const { current } = timeline;
-  lightboxGroups.gallery = current.map((i) => ({ src: img(i.path), label: `${id} · ${i.view} · ${i.round}` }));
+  const found = shownVersions(id);
+  const owners = found ? ownersOfFiles(found) : new Map();
+  const version = shownVersion(id);
+  const batch = stepsShown(id).findLast((step) => !step.kept && step.batch)?.batch?.title ?? null;
   const rounds = timeline.rounds
     .map((r, n) => {
       lightboxGroups[`round-${n}`] = r.images.map((i) => ({
         src: img(i.path),
-        label: `${id} · ${i.view} · ${r.round}`,
+        label: `${id} · ${pictureLabel(id, i)}`,
       }));
-      return `<li data-round="${esc(r.round)}"><div class="label">${icon("history", "sm")} ${esc(r.round)} <span class="faint">· ${esc(new Date(r.at).toLocaleString())}</span>${r.current ? ` <span class="chip new current">current</span>` : ""}</div>
-        <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(i.view)}, round ${esc(r.round)}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
+      const owner = r.images.map(({ path }) => owners.get(path)).find(Boolean);
+      return `<li data-round="${esc(r.round)}"><div class="label">${icon("history", "sm")} ${owner ? esc(ownerText(owner)) : `<span class="not-recorded">version: not recorded</span>`} <span class="faint">· ${esc(new Date(r.at).toLocaleString())}</span>${r.current ? ` <span class="chip new current">current</span>` : ""}</div>
+        <div class="strip reel">${r.images.map((i, index) => `<button class="thumb" data-lightbox="round-${n}" data-index="${index}" aria-label="${esc(pictureLabel(id, i))}"><img loading="lazy" decoding="async" width="160" height="160" src="${small(i.path, 160)}" alt=""><span class="tag">${esc(i.view)}</span></button>`).join("")}</div></li>`;
     })
     .join("");
   const waiting = asset?.status === "to-review" || asset?.status === "partly";
   return shown({
-    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc([timeline.kind, ...(timeline.round ? [`round ${timeline.round}`] : [])].join(" · "))}</span>`,
+    meta: `${row ? stateChip(row.state) : ""}${asset ? ` ${statusChip(asset.status)}${asset.qa === "open" ? ` <span class="chip status-open">${icon("alert", "sm")} ${QA_LABEL.open}</span>` : ""}` : ""} <span class="note">${esc([timeline.kind, ...(version ? [ownerText({ version: version.version, batch })] : [])].join(" · "))}</span>`,
     decide: asset
       ? `<a class="btn approve to-review" data-nav href="${esc(assetHref(id))}">${icon("review")} ${waiting ? "Review it" : `<span><span class="wide-only">Open in </span>Review</span>`}</a>`
       : row?.state === "waiting-for-you" && state.steps?.runner
@@ -2476,7 +2625,7 @@ function galleryAssetView(listed: string[]): string {
         : "",
     hero: assetHero(id, current),
     details: `${cameFrom(id)}${assetStages(id)}
-    <details class="fold asset-rounds" data-keep-open="rounds:${esc(id)}"${state.openFolds.has(`rounds:${id}`) ? " open" : ""}><summary>Rounds (${timeline.rounds.length}) and provenance</summary><ol class="timeline">${rounds}</ol></details>
+    <details class="fold asset-rounds" data-keep-open="rounds:${esc(id)}"${state.openFolds.has(`rounds:${id}`) ? " open" : ""}><summary>Pictures by version (${timeline.rounds.length})</summary><ol class="timeline">${rounds}</ol></details>
     ${assetAgents(id)}`,
   });
 }
@@ -3212,6 +3361,7 @@ document.addEventListener("click", (event) => {
       if (narrowWindow.matches) state.assetDetails = false;
     }
     navigate(nav.getAttribute("href") ?? "/");
+    if (nav.matches(".line-step")) document.querySelector(".asset-stage")?.scrollIntoView({ block: "nearest" });
     return;
   }
   const lb = target.closest<HTMLElement>("[data-lightbox]");
@@ -3506,6 +3656,10 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
   if (editsPipeline(route()) && handlePipelineChange(target)) return;
+  if (target instanceof HTMLSelectElement && target.matches("#compare-a, #compare-b")) {
+    const picked = (id: string) => (document.getElementById(id) as HTMLSelectElement).value;
+    return navigate(hrefHere({ compare: pairText(picked("compare-a"), picked("compare-b")) }));
+  }
   if (target.id === "finding-kind" || target.id === "asset-kind")
     setFilter("kind", (target as HTMLSelectElement).value || undefined);
 });

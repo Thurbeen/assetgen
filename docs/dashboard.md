@@ -109,7 +109,14 @@ On Assets, an asset opens over the whole window: its picture, or its finished mo
 | --- | --- | --- |
 | Close | `Escape` | Returns to the list at the same place, as the browser's Back button does, however many assets were seen since. |
 | Previous and next | `K` and `J`, or the left and right arrows on a picture | Goes through the list as it is filtered. |
-| Details | `I` | Shows or hides the stages with their files and prompt, the rounds, where the asset came from and the commands: beside the asset, or in its place on a phone. An address with `stage=` opens with them shown. |
+| Details | `I` | Shows or hides the steps of the shown version, the pictures of every version, where the asset came from and the commands: beside the asset, or in its place on a phone. An address with `stage=` opens with them shown. |
+| Compare versions | | Puts two versions side by side. Shown when the asset has two versions or more. |
+
+**Steps.** Details starts with one line of the steps that made the shown version, in the order they ran, whatever a saved pipeline says. Each step has its picture, its name, its state and three facts: the model and its short revision (or the tool and its version), where it ran with its GPU, and its time and cost. A fact no record holds reads "not recorded". A step made elsewhere reads "made outside Thurcast", and a step the version took over reads "kept from Version N". On the newest version, the steps that wait to run follow. Pressing a step shows what made it under the line: the full revision, the licence, every recorded setting, the machine and the memory used, what the cost counts, who started it and when, and the comment it answers, then its files, its log, Rerun from here and Run only this step.
+
+**Versions.** With two versions or more, a row above the asset lists each one with its date and the comment that led to it. Pressing one changes the picture, the model and the steps together, and `version=N` in the address keeps it. An address with only `model=` or `stage=` opens the newest version that holds that file or that step. When a version has no picture or model of its own, the page shows another version's and says so. Rounds keep their stored names in addresses and files; the page names versions and batch titles instead.
+
+**Compare.** `compare=1-2` in the address shows the results of the two versions side by side, as pictures (a 3D model shows its render), and under them each step with what differs: settings old → new, model, place, time and cost. A step with nothing changed reads "same settings", and a kept step appears once. With three versions or more, a list on each side picks the version. `Escape` and Close return to the asset. The page reads `GET /api/asset-steps` and `GET /api/asset-compare`, the same reports as `thurcast asset steps` and `thurcast asset compare`.
 
 ### 3D viewer
 
