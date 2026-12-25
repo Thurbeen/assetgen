@@ -6553,8 +6553,10 @@ body:has(.rv-bar) .toasts {
   margin: 0;
   font-size: 13px;
 }
-.assets-bar > select {
-  min-height: 40px;
+@media (not (pointer: coarse)) and (min-width: 761px) and (min-height: 501px) {
+  .assets-bar > select {
+    min-height: 40px;
+  }
 }
 .assets-bar .segmented button {
   flex: none;
