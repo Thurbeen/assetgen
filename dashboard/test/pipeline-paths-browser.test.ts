@@ -23,15 +23,24 @@ import { startDashboard } from "./dashboard-server.ts";
 const chromium = findChromium();
 
 type Shown = {
-  tiles: Record<string, string>;
   badge: string;
-  paths: {
-    label: string;
-    approval: boolean;
-    cost: string;
-    steps: { name: string; chips: string[]; why: string }[];
-    batches: { name: string; where: string; standing: string; jobs: string; cost: string; bar: string }[];
+  lines: {
+    heading: string;
+    quiet: string;
+    steps: {
+      name: string;
+      label: string;
+      meta: string;
+      counts: string[];
+      pictures: number;
+      gate: boolean;
+      why: string;
+    }[];
   }[];
+  decision: string;
+  finished: string;
+  failed: string;
+  blocked: string;
   page: string;
   wide: boolean;
 };
@@ -39,33 +48,28 @@ type Shown = {
 const SHOWN = `(() => {
   const text = (scope, selector) => scope.querySelector(selector)?.textContent.trim().replace(/\\s+/g, " ") ?? "";
   return {
-    tiles: Object.fromEntries([...document.querySelectorAll('[data-tile]')].map((t) => [t.dataset.tile, t.innerText.replace(/\\s+/g, " ").trim()])),
-    badge: document.querySelector('#side a[href$="/review"] .count')?.textContent ?? "",
-    paths: [...document.querySelectorAll('[data-path]')].map((path) => ({
-      label: text(path, 'h2'),
-      approval: /no approval asked/.test(path.textContent),
-      cost: text(path, '.path-sum'),
-      steps: [...path.querySelectorAll('[data-step-name]')].map((step) => ({
+    badge: text(document, '#side a[href$="/review"] .count'),
+    lines: [...document.querySelectorAll('[data-path]')].map((line) => ({
+      heading: text(line, 'h3'),
+      quiet: text(line, 'header .note'),
+      steps: [...line.querySelectorAll('.station')].map((step) => ({
         name: step.dataset.stepName,
-        chips: [...step.querySelectorAll('.state-chip')].map((chip) => chip.textContent.trim()),
-        why: text(step, '.path-step-why'),
-      })),
-      batches: [...path.querySelectorAll('[data-path-batch]')].map((row) => ({
-        name: row.dataset.pathBatch,
-        where: text(row, '.path-batch-where'),
-        standing: text(row, '.batch-standing'),
-        jobs: text(row, '.path-batch-jobs'),
-        cost: text(row, '.path-batch-cost'),
-        bar: row.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') ?? "",
+        label: text(step, '.row-label'),
+        meta: text(step, '.row-meta'),
+        counts: [...step.querySelectorAll('.station-count')].map((count) => count.textContent.trim()),
+        pictures: step.querySelectorAll('.station-pics .pic').length,
+        gate: step.classList.contains('is-gate'),
+        why: text(step, '.row-reason'),
       })),
     })),
+    decision: text(document, '.next-decision'),
+    finished: text(document, '[aria-label="Finished"]'),
+    failed: text(document, '[aria-label="Failed"]'),
+    blocked: text(document, '[aria-label="Blocked"]'),
     page: document.querySelector('main').innerText,
     wide: document.documentElement.scrollWidth > innerWidth,
   };
 })()`;
-
-const NAMES = `[...document.querySelectorAll('[data-path-batch]')].map((row) => row.dataset.pathBatch).sort()`;
-const press = (selector: string) => `document.querySelector('${selector}').click()`;
 
 const writeJson = (path: string, data: unknown) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -185,125 +189,68 @@ describe("the Pipeline page is drawn from the batches", {
     await runner?.exited;
   });
 
-  const REASONS = "document.querySelector('.path-step-why:not(:empty)')";
+  const REASONS = "document.querySelector('.station .row-reason')";
   const open = async (ready = REASONS) => {
     await browser.open(`${base}/p/demo/pipeline`, ready);
     return browser.evaluate<Shown>(SHOWN);
   };
 
   for (const viewport of VIEWPORTS)
-    test(`the tiles and the paths say what the store holds (${viewport.name})`, async () => {
+    test(`the lines, the next decision and the panels say what the store holds (${viewport.name})`, async () => {
       await browser.viewport(viewport);
-      const { tiles, badge, paths, page, wide } = await open();
-      assert.match(tiles.running ?? "", /^Running now 1 job this machine/);
-      assert.match(tiles.waiting ?? "", /^Waiting for you 2/);
+      const { badge, lines, decision, finished, failed, blocked, page, wide } = await open();
       assert.equal(badge, "2");
-      assert.match(tiles.failed ?? "", /^Failed 1/);
-      assert.match(tiles.next ?? "", /^Next mugs-1 waiting for you/);
-      assert.match(tiles.cost ?? "", /^Cost \$6\.00 of \$20\.00/);
-
-      const pathWith = (name: string) => paths.find(({ batches }) => batches.some((each) => each.name === name));
-      const boxes = pathWith("boxes-1");
+      const lineWith = (name: string) => lines.find(({ steps }) => steps.some((step) => step.name === name));
+      const boxes = lineWith("fold");
+      assert.equal(boxes?.quiet, "no approval asked");
       assert.deepEqual(boxes?.steps, [
-        { name: "fold", chips: ["1 failed", "1 done"], why: "" },
-        { name: "crease", chips: ["1 blocked", "1 done"], why: "fold is not produced yet" },
+        {
+          name: "fold",
+          label: "fold",
+          meta: "this machine",
+          counts: ["1 failed", "1 done"],
+          pictures: 2,
+          gate: false,
+          why: "",
+        },
+        {
+          name: "crease",
+          label: "crease",
+          meta: "this machine",
+          counts: ["1 blocked", "1 done"],
+          pictures: 2,
+          gate: false,
+          why: "Blocked: fold is not produced yet",
+        },
       ]);
-      assert.deepEqual(
-        boxes?.batches.map(({ standing, jobs, bar }) => [standing, jobs, bar]),
-        [["failed", "2 of 4 jobs done, 1 failed", "2"]],
-      );
-      assert.equal(boxes?.approval, true);
-      assert.equal(pathWith("mugs-1")?.approval, false);
-      assert.deepEqual(
-        pathWith("rugs-1")?.batches.map(({ name, where, standing, cost }) => [name, where, standing, cost]),
-        [
-          ["rugs-1", "this machine", "done", ""],
-          ["rugs-2", "rented GPU", "on hold", "$6.00"],
-        ],
-      );
-      assert.match(pathWith("rugs-1")?.cost ?? "", /2 batches · 2 jobs · \$6\.00/);
-      assert.equal(paths.flatMap(({ batches }) => batches).length >= 6, true);
-      assert.match(page, /the mesh has a hole/);
+      const [glaze] = lineWith("glaze")?.steps ?? [];
+      assert.equal(lineWith("glaze")?.quiet, "");
+      assert.deepEqual([glaze?.gate, glaze?.counts], [true, ["2 waiting for you"]]);
+      const [weave] = lineWith("weave")?.steps ?? [];
+      assert.equal(weave?.meta, "this machine, rented GPU");
+      assert.deepEqual(lineWith("knit")?.steps[0]?.counts, ["1 running"]);
+      assert.equal(lines.length, 5);
+      assert.ok(lines.every(({ heading }) => heading !== ""));
+      assert.match(decision, /^Your next decision\s*(blue|red)-mug.*Review 2$/);
+      assert.match(finished, /^Finished/);
+      assert.match(failed, /^Failed 1\s*chest fold\s*the mesh has a hole/);
+      assert.match(failed, /thurcast /);
+      assert.match(blocked, /^Blocked 2.*crease: fold is not produced yet.*weave: queued on hold until it is released/);
       assert.doesNotMatch(page, /outside the pipeline|planned/i);
-      assert.equal(wide, false);
-      if (viewport.name.startsWith("phone-")) {
-        const perRow = await browser.evaluate<number>(
-          `(() => { const tops = [...document.querySelectorAll('[data-tile]')].map((t) => Math.round(t.getBoundingClientRect().top)); return tops.filter((top) => top === tops[0]).length; })()`,
-        );
-        assert.equal(perRow, 2);
-      }
-    });
-
-  test("a tile keeps the batches it counts, and a second click shows them all again", async () => {
-    await browser.viewport(VIEWPORTS[0]);
-    await open();
-    const all = await browser.evaluate<string[]>(NAMES);
-    for (const [tile, kept] of [
-      ["running", ["scarves-1"]],
-      ["failed", ["boxes-1"]],
-      ["next", ["mugs-1"]],
-      ["cost", ["rugs-2"]],
-    ] as const) {
-      await browser.evaluate(press(`button[data-tile="${tile}"]`));
-      assert.deepEqual(await browser.evaluate<string[]>(NAMES), kept, tile);
       assert.equal(
-        await browser.evaluate(`document.querySelector('button[data-tile="${tile}"]').getAttribute('aria-pressed')`),
-        "true",
+        await browser.evaluate(
+          `document.querySelectorAll('.path-tiles, .path-card, .path-batch, .recipe, [role="progressbar"], #workflow-toggle').length`,
+        ),
+        0,
       );
-      await browser.evaluate(press(`button[data-tile="${tile}"]`));
-      assert.deepEqual(await browser.evaluate<string[]>(NAMES), all, tile);
-    }
-    assert.equal(
-      await browser.evaluate(`document.querySelector('a[data-tile="waiting"]').getAttribute('href')`),
-      "/p/demo/review",
-    );
-  });
-
-  test("a click on a batch opens its details in place, with its command and its run on Activity", async () => {
-    await browser.viewport(VIEWPORTS[0]);
-    await open();
-    await browser.evaluate(press('[data-path-batch="rugs-2"] [data-action="path-batch"]'));
-    const details = await browser.evaluate<{ text: string; command: string; run: string }>(`(() => {
-      const details = document.querySelector('[data-path-batch="rugs-2"] .path-batch-details');
-      return { text: details.innerText, command: details.querySelector('code').textContent, run: details.querySelector('a').getAttribute('href') };
-    })()`);
-    assert.match(details.text, /Robin/);
-    assert.match(details.text, /rented GPU/);
-    assert.equal(details.command, "thurcast board show");
-    assert.equal(details.run, "/p/demo/activity?run=runner-rug%7Crugs-2");
-  });
-
-  test("the recipe is one fold at the end that says it binds no one", async () => {
-    await open();
-    const recipe = await browser.evaluate<{
-      open: boolean;
-      summary: string;
-      stages: number;
-      text: string;
-      last: boolean;
-    }>(`(() => {
-      const fold = document.querySelector('details.recipe');
-      const was = fold.open;
-      fold.open = true;
-      return { open: was, summary: fold.querySelector('summary').textContent.trim(), stages: fold.querySelectorAll('li').length, text: fold.textContent, last: fold === document.querySelector('main').lastElementChild };
-    })()`);
-    assert.equal(recipe.open, false);
-    assert.match(recipe.summary, /^Recipe: .+ · version \d+$/);
-    assert.ok(recipe.stages > 3);
-    assert.match(recipe.text, /thurcast pipeline save/);
-    assert.match(recipe.text, /ignore it/);
-    assert.equal(recipe.last, true);
-  });
+      assert.equal(wide, false);
+    });
 
   test("a step queued while the page is open appears after the next refresh", async () => {
     await browser.viewport(VIEWPORTS[0]);
     await open();
     add(batch(world, "kites-1", ["kite"], [stage("tie-knots")]));
-    await browser.until(
-      `document.querySelector('[data-path-batch="kites-1"]') && document.querySelector('[data-step-name="tie-knots"]')`,
-      "the step queued meanwhile",
-      20_000,
-    );
+    await browser.until(`document.querySelector('[data-step-name="tie-knots"]')`, "the step queued meanwhile", 20_000);
   });
 
   test("the page waits for the paths, the recipe and the summary alone, asked for together", async () => {
@@ -312,8 +259,8 @@ describe("the Pipeline page is drawn from the batches", {
     await browser.send("Network.enable");
     await browser.send("Network.setBlockedURLs", { urls: notWaitedFor.map((path) => `*/api/${path}*`) });
     try {
-      const { tiles } = await open("document.querySelector('[data-path-batch]')");
-      assert.match(tiles.running ?? "", /^Running now 1 job/);
+      const { page } = await open("document.querySelector('.next-decision h2')");
+      assert.match(page, /1 job is running/);
       const asked = await browser.evaluate<{ path: string; start: number; end: number }[]>(
         `performance.getEntriesByType("resource").filter(({ name }) => /[/]api[/]/.test(name) && !name.endsWith("/api/events")).map(({ name, startTime, responseEnd }) => ({ path: name.split("/api/")[1], start: startTime, end: responseEnd }))`,
       );
@@ -399,7 +346,7 @@ describe("the Pipeline page is drawn from the batches", {
       await browser.evaluate(`goTo("/p/demo/activity"); releaseSummary();`);
       await browser.until("document.querySelector('[data-run-asset]')", "Activity");
       await browser.evaluate(`goTo("/p/demo/pipeline")`);
-      await browser.until("document.querySelector('[data-path-batch]')", "the paths");
+      await browser.until("document.querySelector('.station')", "the paths");
       assert.equal(await browser.evaluate<number>(pathsAsked), 2);
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
@@ -423,7 +370,7 @@ describe("the Pipeline page is drawn from the batches", {
       await block("api/paths");
       await browser.open(`${base}/p/demo/pipeline`, "document.querySelector('main').innerText.includes('Loading the')");
       await block();
-      await browser.until("document.querySelector('[data-path-batch]')", "the paths", 15_000);
+      await browser.until("document.querySelector('.station')", "the paths", 15_000);
     } finally {
       await browser.send("Network.setBlockedURLs", { urls: [] });
     }
@@ -440,7 +387,7 @@ describe("the Pipeline page is drawn from the batches", {
     }
   });
 
-  test("a failure whose rerun passed leaves its batch and the Failed tile", async () => {
+  test("a failure whose rerun passed leaves the Failed panel", async () => {
     await browser.viewport(VIEWPORTS[0]);
     const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `const send = window.fetch;
@@ -453,7 +400,6 @@ describe("the Pipeline page is drawn from the batches", {
             for (const { counts } of steps) counts.blocked = 0;
             for (const each of batches) each.failed = 0;
           }
-          report.answers.failed = 0;
           return new Response(JSON.stringify(report));
         };`,
     });
@@ -462,19 +408,14 @@ describe("the Pipeline page is drawn from the batches", {
       const update = JSON.stringify(await firstUpdate());
       const send = `window.live.dispatchEvent(new MessageEvent('update', { data: ${update} }))`;
       await browser.evaluate(`${send}; window.passes = true; ${send}; true`);
-      await browser.until(
-        `/^Failed\\s*0/.test(document.querySelector('[data-tile="failed"]').innerText)`,
-        "no failure",
-      );
+      await browser.until("!document.querySelector('[aria-label=\"Failed\"]')", "no failure");
       assert.doesNotMatch((await browser.evaluate<Shown>(SHOWN)).page, /the mesh has a hole/);
-      await browser.evaluate(press('button[data-tile="failed"]'));
-      assert.deepEqual(await browser.evaluate<string[]>(NAMES), []);
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     }
   });
 
-  test("a new failure is drawn together with its reason", async () => {
+  test("a new problem is drawn once every reason is read", async () => {
     await browser.viewport(VIEWPORTS[0]);
     const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `const send = window.fetch;
@@ -486,20 +427,20 @@ describe("the Pipeline page is drawn from the batches", {
           if (path === "steps") return new Promise((resolve) => { window.answerSteps = () => resolve(res); });
           if (path !== "paths") return res;
           const report = await res.json();
-          for (const { batches } of report.paths) for (const each of batches) if (each.name === "rugs-1") each.failed = 1;
+          for (const { batches } of report.paths) for (const each of batches) if (each.name === "rugs-1") Object.assign(each, { standing: "refused", title: "Winter rugs", reason: "the loom is broken" });
           return new Response(JSON.stringify(report));
         };`,
     });
-    const RUGS = `document.querySelector('[data-path-batch="rugs-1"]').textContent`;
+    const FAILED = `document.querySelector('[aria-label="Failed"]').textContent`;
     try {
       await open();
       const update = JSON.stringify(await firstUpdate());
       const send = "window.live.dispatchEvent(new MessageEvent('update', { data: " + update + " }))";
       await browser.evaluate(`${send}; window.fails = true; ${send}; true`);
       await browser.until("window.answerSteps", "the steps to be asked for");
-      assert.doesNotMatch(await browser.evaluate<string>(RUGS), /1 failed|later batch/);
+      assert.doesNotMatch(await browser.evaluate<string>(FAILED), /the loom is broken/);
       await browser.evaluate("window.answerSteps()");
-      await browser.until(`/1 failed/.test(${RUGS})`, "the failure");
+      await browser.until(`/Winter rugs was refused: the loom is broken/.test(${FAILED})`, "the refusal");
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     }
@@ -508,28 +449,21 @@ describe("the Pipeline page is drawn from the batches", {
   test("a failure that a later batch made good is not failed now, and a stopped decision says why", async () => {
     await browser.viewport(VIEWPORTS[0]);
     await browser.open(`${base}/p/redone/pipeline`, REASONS);
-    const { tiles, paths, page } = await browser.evaluate<Shown>(SHOWN);
-    assert.match(tiles.failed ?? "", /^Failed 0/);
+    const { failed, lines, page } = await browser.evaluate<Shown>(SHOWN);
+    assert.equal(failed, "");
     assert.doesNotMatch(page, /the mesh has a hole/);
-    assert.match(page, /A later batch does the failed work again/);
-    const glaze = paths.flatMap(({ steps }) => steps).find(({ name }) => name === "glaze");
-    assert.deepEqual([glaze?.chips, glaze?.why], [["1 blocked"], "the glaze is wrong"]);
-    await browser.evaluate(press('button[data-tile="failed"]'));
-    assert.deepEqual(await browser.evaluate<string[]>(NAMES), []);
+    const glaze = lines.flatMap(({ steps }) => steps).find(({ name }) => name === "glaze");
+    assert.deepEqual([glaze?.counts, glaze?.why], [["1 blocked"], "Blocked: the glaze is wrong"]);
   });
 
   for (const viewport of VIEWPORTS)
-    test(`an empty store shows zeros, the recipe and how to start (${viewport.name})`, async () => {
+    test(`an empty store says how to start and draws no planned step (${viewport.name})`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${base}/p/bare/pipeline`, "document.querySelector('.first-use')");
-      const { tiles, paths, page, wide } = await browser.evaluate<Shown>(SHOWN);
-      assert.match(tiles.running ?? "", /^Running now 0 jobs/);
-      assert.match(tiles.waiting ?? "", /^Waiting for you 0/);
-      assert.match(tiles.failed ?? "", /^Failed 0/);
-      assert.match(tiles.next ?? "", /^Next nothing/i);
-      assert.match(tiles.cost ?? "", /^Cost \$0\.00/);
-      assert.deepEqual(paths, []);
-      assert.match(page, /Recipe: /);
+      const { lines, decision, finished, page, wide } = await browser.evaluate<Shown>(SHOWN);
+      assert.deepEqual(lines, []);
+      assert.match(decision, /Nothing waits for you/);
+      assert.match(finished, /Nothing has finished yet/);
       assert.match(page, /thurcast batch add/);
       assert.doesNotMatch(page, /outside the pipeline|planned/i);
       assert.equal(wide, false);

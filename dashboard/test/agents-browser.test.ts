@@ -288,18 +288,13 @@ describe("the Agents page", {
     rmSync(settings);
   });
 
-  test("an agent at work on a stage of the recipe is named there, with a link to the Agents page", async () => {
-    const chip = `document.querySelector('.recipe .agent-chip[href$="task=views-fixer"]')`;
-    await browser.open(`${readOnly.base}/pipeline`, chip);
-    assert.equal(await browser.evaluate<string>(`${chip}.textContent.trim()`), "by views-fixer");
-    assert.match(await browser.evaluate<string>(`${chip}.getAttribute("href")`), /\/agents\?task=views-fixer$/);
-  });
-
-  test("the stage on an agent's card opens the recipe at that stage", async () => {
-    const link = `document.querySelector('a[href*="/pipeline#stage-"]')`;
-    await browser.open(`${readOnly.base}/agents?task=views-fixer`, link);
-    await browser.evaluate(`${link}.click()`);
-    await browser.until(`document.querySelector('.recipe[open] [id="' + location.hash.slice(1) + '"]')`, "the stage");
+  test("the Pipeline page names no agent, links to none and reads no agent list", async () => {
+    await browser.open(`${readOnly.base}/pipeline`, "document.querySelector('.pipeline-lower')");
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    const found = await browser.evaluate<{ links: number; reads: number }>(
+      `({ links: document.querySelectorAll('main a[href*="/agents"]').length, reads: performance.getEntriesByType("resource").filter(({ name }) => name.endsWith("/api/fleet")).length })`,
+    );
+    assert.deepEqual(found, { links: 0, reads: 0 });
   });
 
   test("with terminal_input on, a line typed in the field reaches the session", async () => {

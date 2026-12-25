@@ -130,6 +130,7 @@ describe("Agents with two tabs, Capabilities inside it, and closed agent panels"
   const panels: [string, string][] = [
     ["/review", "document.querySelector('.inbox-detail .pf-doors')"],
     ["/assets?asset=anvil", "document.querySelector('.pf-doors')"],
+    ["/pipeline?stage=previews", "document.querySelector('.stage-panel .pf-doors')"],
     ["/settings/pipeline", "document.querySelector('.pf-doors')"],
     ["/settings/compute", "document.querySelector('.pf-doors')"],
     ["/settings/rental", "document.querySelector('.pf-doors')"],

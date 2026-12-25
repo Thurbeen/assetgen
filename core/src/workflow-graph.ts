@@ -145,6 +145,8 @@ const percentField = (percent: number | undefined) => (percent === undefined ? {
 const mean = (values: number[]) =>
   values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : undefined;
 
+export const meanPercent = (steps: Step[]) => mean(steps.map(percentOf).filter((percent) => percent !== undefined));
+
 const aheadField = (state: NodeState, step: Step) =>
   state === "queued" && step.ahead !== undefined ? { ahead: step.ahead } : {};
 

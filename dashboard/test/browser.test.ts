@@ -9,7 +9,7 @@ import { startDashboard } from "./dashboard-server.ts";
 
 const ACTIVITY_READY = "document.querySelector('#gpu .chart') && !document.querySelector('#rentals .empty')";
 const READY: Record<string, string> = {
-  "/pipeline": "document.querySelector('.path-tiles')",
+  "/pipeline": "document.querySelector('.pipeline-lower')",
   "/overview": ACTIVITY_READY,
   "/ideas": "document.querySelector('#main .empty-state')",
   "/monitor": ACTIVITY_READY,
@@ -21,7 +21,7 @@ const READY: Record<string, string> = {
   "/review/all": "document.querySelector('.asset-tile')",
   "/gallery": "document.querySelector('.gallery-tile img')",
   "/runs": "document.querySelector('.empty')",
-  "/workflow": "document.querySelector('.path-tiles')",
+  "/workflow": "document.querySelector('.pipeline-lower')",
   "/fleet": "document.querySelector('.agent-card')",
   "/capabilities": "document.querySelector('.cap-row')",
   "/settings": "document.querySelector('.settings-nav [aria-current=\"page\"]') && document.querySelector('.pl-row')",

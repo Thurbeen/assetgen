@@ -13,11 +13,30 @@ import {
   stagesAnAgentDecides,
 } from "./standing.ts";
 import type { Step, StepsReport } from "./steps.ts";
-import { type NodeCounts, needsOf, noStates, ranks, STATE_ORDER, stepChip } from "./workflow-graph.ts";
+import {
+  meanPercent,
+  type NodeCounts,
+  type NodeState,
+  needsOf,
+  noStates,
+  ranks,
+  STATE_ORDER,
+  stepChip,
+} from "./workflow-graph.ts";
 
 export type Place = "local" | "cpu" | "rented";
 
-export type PathStep = { name: string; needs: string[]; counts: NodeCounts; gate: Gate; where: Place[] };
+export type PathAsset = { asset: string; batch: string; state: NodeState; picture?: string };
+
+export type PathStep = {
+  name: string;
+  needs: string[];
+  counts: NodeCounts;
+  gate: Gate;
+  where: Place[];
+  shown: PathAsset[];
+  percent?: number;
+};
 
 export type PathBatch = {
   name: string;
@@ -50,6 +69,8 @@ export type PathAnswers = {
   waitingForYou: number;
   failed: number;
   next: { batch: string; standing: Standing } | null;
+  finished: { assets: number; shown: PathAsset[] };
+  blocked: number;
   cost: { spent: number; ceiling: number | null };
 };
 
@@ -71,6 +92,8 @@ const WAITING: Standing[] = [
   "ready to start",
   "on hold",
 ];
+
+const ASSETS_SHOWN = 3;
 
 const unique = <Value>(values: Value[]) => [...new Set(values)];
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -131,17 +154,28 @@ function jobState({ run, step }: Row) {
   return STATE_ORDER.find((state) => chips.includes(state)) ?? step.chip;
 }
 
+const inOrderOfNeed = (a: PathAsset, b: PathAsset) =>
+  STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.asset.localeCompare(b.asset);
+
+const assetsIn = (rows: Row[]): PathAsset[] =>
+  rows.map((row) => ({ asset: row.asset, batch: row.run.batch, state: jobState(row) })).sort(inOrderOfNeed);
+
+const firstOf = (assets: PathAsset[]) => assets.slice(0, ASSETS_SHOWN);
+
 function stepOf(name: string, runs: BatchRun[], rows: Row[]): PathStep {
   const uses = runs.flatMap((run) => run.steps.filter((step) => step.stage === name).map((step) => ({ run, step })));
   const stages = uses.filter(({ step }) => isStage(step));
   const counts = noStates();
   for (const row of rows) counts[jobState(row)] += 1;
+  const percent = meanPercent(rows.map(({ step }) => step));
   return {
     name,
     needs: unique(stages.flatMap(({ run, step }) => needsOf(run, step))),
     counts,
     gate: GATES_BY_WEIGHT.find((gate) => uses.some(({ step }) => step.gate === gate)) ?? "checks",
     where: unique(stages.map(({ step }) => placeOf(step))),
+    shown: firstOf(assetsIn(rows)),
+    ...(percent === undefined ? {} : { percent }),
   };
 }
 
@@ -222,14 +256,23 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   };
   const running = now.runnerWorks ? stageRows.filter(({ step }) => step.state === "running") : [];
   const forYou = decisionsInEveryRun(shown).filter((waiting) => waiting.for === "you");
+  const paths = groupsOf(batches).map((group) => pathOf(group, seen));
+  const lastSteps = new Set(paths.map(({ steps }) => steps.at(-1)?.name));
+  const atTheEnd = assetsIn(stageRows.filter(({ step }) => lastSteps.has(step.stage)));
+  const finished = [
+    ...new Map(atTheEnd.filter(({ state }) => state === "done").map((each) => [each.asset, each])).values(),
+  ];
+  const blocked = assetsIn(stageRows).filter(({ state }) => state === "blocked");
   const [first] = lines.filter(({ standing }) => WAITING.includes(standing)).sort(firstToRead);
   return {
-    paths: groupsOf(batches).map((group) => pathOf(group, seen)),
+    paths,
     answers: {
       running: { jobs: running.length, places: unique(running.map(({ step }) => placeOf(step))) },
       waitingForYou: unique(forYou.map(({ asset }) => asset)).length,
       failed: rows.filter((row) => isFailed(rows, row)).length,
       next: first ? { batch: first.name, standing: first.standing } : null,
+      finished: { assets: finished.length, shown: firstOf(finished) },
+      blocked: unique(blocked.map(({ asset }) => asset)).length,
       cost: { spent: report.rentals.spent, ceiling: report.rentals.ceiling },
     },
   };

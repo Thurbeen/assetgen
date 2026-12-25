@@ -1,5 +1,12 @@
 import { envVar, NAME } from "../../core/src/compat.ts";
-import { type BatchPath, type PathBatch, type PathsReport, type PathStep, pathsOf } from "../../core/src/paths.ts";
+import {
+  type BatchPath,
+  type PathAsset,
+  type PathBatch,
+  type PathsReport,
+  type PathStep,
+  pathsOf,
+} from "../../core/src/paths.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
 import { type GrantState, grantState } from "../../core/src/rental/allowance.ts";
@@ -8,7 +15,7 @@ import type { ResultType } from "../../core/src/result-type.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { assetList, countsByType } from "./asset-list.ts";
 import type { Config } from "./config.ts";
-import { IMAGE_REVIEW, inbox } from "./inbox.ts";
+import { IMAGE_REVIEW, inbox, type NextDecision, waitingNow } from "./inbox.ts";
 import {
   type BatchStanding,
   batchStandings,
@@ -22,6 +29,7 @@ import {
   startOf,
   type Waiting,
 } from "./standing.ts";
+import { newestPicture } from "./review.ts";
 import { reportOf, steps } from "./steps.ts";
 
 export type RunningStage = {
@@ -252,14 +260,35 @@ export function statusLines(found: Status, now = new Date()): string[] {
   return lines;
 }
 
-export function paths(config: Config): PathsReport {
+type PathsShown = PathsReport & { answers: { decision: NextDecision | null } };
+
+function withPicture(config: Config, asset: PathAsset): PathAsset {
+  const picture = newestPicture(config, asset.asset);
+  return picture ? { ...asset, picture } : asset;
+}
+
+export function paths(config: Config): PathsShown {
   const report = reportOf(config);
   const { pipeline } = pipelineOf(config.store, config.project);
   const found = pathsOf(report, pipeline, {
     runnerWorks: isHeld(runnerLockName(config.store)),
     held: heldIn(report, config.store),
   });
-  return { ...found, answers: { ...found.answers, waitingForYou: inbox(config).total } };
+  const pictured = (assets: PathAsset[]) => assets.map((asset) => withPicture(config, asset));
+  const { finished } = found.answers;
+  const { total, decision } = waitingNow(config);
+  return {
+    paths: found.paths.map((path) => ({
+      ...path,
+      steps: path.steps.map((step) => ({ ...step, shown: pictured(step.shown) })),
+    })),
+    answers: {
+      ...found.answers,
+      finished: { ...finished, shown: pictured(finished.shown) },
+      waitingForYou: total,
+      decision,
+    },
+  };
 }
 
 const listed = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(", ");

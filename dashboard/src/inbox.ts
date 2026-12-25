@@ -8,7 +8,7 @@ import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
 import { type DrawnFrom, drawnFrom, picturesIn } from "./drawn-from.ts";
 import { type PictureFile, widestOf } from "./picture-size.ts";
-import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
+import { type Decision, newestPicture, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
 
@@ -221,10 +221,35 @@ const failedImage = ({ asset, run, step }: Placed): FailedImage => ({
 });
 
 type Inbox = { total: number; groups: InboxGroup[]; labels: Record<string, string> };
+export type NextDecision = Pick<InboxItem, "asset" | "round"> & { label: string; pictures: string[] };
 
-export const inbox = (config: Config): Inbox => readingManifestsOnce(() => readInbox(config));
+export const inbox = (config: Config): Inbox => readingManifestsOnce(() => readInbox(config).queue);
 
-function readInbox(config: Config): Inbox {
+export const waitingNow = (config: Config): { total: number; decision: NextDecision | null } =>
+  readingManifestsOnce(() => {
+    const { queue, imagesOfItem } = readInbox(config);
+    const group = queue.groups.find(({ items }) => items.length);
+    const item = group?.items[0];
+    if (!group || !item) return { total: queue.total, decision: null };
+    const { asset, round } = item;
+    const drawn = picturesIn(config.store, imagesOfItem.get(item) ?? []);
+    const newest = drawn.length ? undefined : newestPicture(config, asset);
+    return {
+      total: queue.total,
+      decision: { asset, round, label: group.label, pictures: newest ? [newest] : drawn },
+    };
+  });
+
+function readInbox(config: Config): { queue: Inbox; imagesOfItem: Map<InboxItem, string[]> } {
+  const imagesOfItem = new Map<InboxItem, string[]>();
+  const addItem = (group: InboxGroup, images: PictureFile[], item: Omit<InboxItem, "width" | "height">) => {
+    const sized = { ...item, ...widestOf(config, images) };
+    group.items.push(sized);
+    imagesOfItem.set(
+      sized,
+      images.map(({ path }) => path),
+    );
+  };
   const groups = new Map<string, InboxGroup>();
   const stages = pipelineOf(config.store, config.project).pipeline.stages;
   const gateAt = (stage: string) => stages.findIndex((s) => s.kind === "gate" && s.steps.includes(stage));
@@ -256,7 +281,7 @@ function readInbox(config: Config): Inbox {
       const decision = `${asset.id}|${type}`;
       if (decisions.has(decision)) continue;
       decisions.add(decision);
-      groupOf(gate.stage, gate.label).items.push({
+      addItem(groupOf(gate.stage, gate.label), imagesOf(run.steps, gate.stage), {
         asset: asset.id,
         kind: asset.kind,
         type,
@@ -264,7 +289,6 @@ function readInbox(config: Config): Inbox {
         round: gate.round ?? run.round,
         stage: gate.stage,
         gate: gate.gate ?? "owner",
-        ...widestOf(config, imagesOf(run.steps, gate.stage)),
         ...drawnFromOf(asset.id, run, gate),
       });
     }
@@ -272,7 +296,8 @@ function readInbox(config: Config): Inbox {
   for (const item of [...review.toReview, ...review.rigPose.filter((pose) => !pose.last)]) {
     if (decisions.has(`${item.asset}|2d`)) continue;
     decisions.add(`${item.asset}|2d`);
-    groupOf(IMAGE_REVIEW, IMAGES_TO_REVIEW).items.push({
+    const images = Object.values(item.views).map(({ path, sha }) => ({ path, sha256: sha }));
+    addItem(groupOf(IMAGE_REVIEW, IMAGES_TO_REVIEW), images, {
       asset: item.asset,
       kind: item.kind ?? "",
       type: "2d",
@@ -280,10 +305,6 @@ function readInbox(config: Config): Inbox {
       round: item.round,
       stage: IMAGE_REVIEW,
       gate: "owner",
-      ...widestOf(
-        config,
-        Object.values(item.views).map(({ path, sha }) => ({ path, sha256: sha })),
-      ),
       ...earlierInImageReview(config, item),
     });
   }
@@ -315,5 +336,5 @@ function readInbox(config: Config): Inbox {
     ...stages.flatMap((s) => (s.kind === "gate" ? s.steps.map((step) => [step, s.label] as const) : [])),
     ...sorted.map((g) => [g.stage, g.label] as const),
   ]);
-  return { total: decisions.size, groups: sorted, labels };
+  return { queue: { total: decisions.size, groups: sorted, labels }, imagesOfItem };
 }

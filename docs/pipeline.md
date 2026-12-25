@@ -6,7 +6,7 @@ A project's pipeline is its list of stages, left to right. The board shows every
 | --- | --- |
 | Fields and their meaning | `core/src/schema/pipeline.ts`, written to [`core/schemas/project.schema.json`](../core/schemas/project.schema.json) (`pipeline`) and [`pipeline-versions.schema.json`](../core/schemas/pipeline-versions.schema.json) |
 | Checks, versions and the board | `core/src/pipeline.ts` |
-| The editor | Settings › Pipeline, with its Stages tab and its All fields tab (one row per stage, one column per concern: kind, runs on, who decides, storage, limits and routing). They share one draft, check and save, so each save is the next version. A store the runner does not own is read-only there. |
+| The editor | Settings › Pipeline, with its Stages tab and its All fields tab (one row per stage, one column per concern: kind, runs on, who decides, storage, limits and routing), and the stage panel on the Pipeline page. They share one draft, check and save, so each save is the next version. A store the runner does not own is read-only there. |
 
 ## A stage
 
@@ -79,7 +79,7 @@ A pipeline is refused when it has no stage, an id is used twice, a stage runs no
 
 Each save appends a version to `_pipeline/pipeline.json` and never edits an earlier one. Assets keep the results they already have; the board places them on the new stages at once. Only a runner store is written: a store the runner does not own is read-only here, and its pipeline comes from the project config.
 
-A save names its base, the version it was built on. When another tab or the CLI saved a newer version first, the save is refused with the newest version, and the editor says the pipeline changed elsewhere and offers to reload it. Nobody's change is overwritten without being seen.
+A save names its base, the version it was built on. When another tab, the stage panel or the CLI saved a newer version first, the save is refused with the newest version, and the editor says the pipeline changed elsewhere and offers to reload it. Nobody's change is overwritten without being seen.
 
 ## From the command line and the API
 
@@ -111,7 +111,9 @@ A step counts each asset once, at the latest batch that has the step, so a job d
 
 The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
 
-`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, the first batch that waits, and the spend against the ceiling.
+`shown` of a step names its first three assets, the ones that need attention first, and `percent` is how far its running jobs are.
+
+`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, how many assets are blocked, how many are done at the last step of a path, the first batch that waits, and the spend against the ceiling. The dashboard's answer also has a picture of each asset it names and `decision`, the first asset of the Review queue.
 
 ## Steps
 

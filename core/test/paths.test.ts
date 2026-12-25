@@ -55,6 +55,11 @@ describe("batches that share a step name are one path", () => {
         counts: { ...noJobs, "waiting-for-you": 1, queued: 5 },
         gate: "owner",
         where: ["local"],
+        shown: [
+          { asset: "lantern-1", batch: "final-1", state: "waiting-for-you" },
+          { asset: "lantern-2", batch: "final-2", state: "queued" },
+          { asset: "lantern-3", batch: "final-3", state: "queued" },
+        ],
       },
     ]);
     assert.deepEqual(
@@ -76,8 +81,42 @@ describe("batches that share a step name are one path", () => {
       waitingForYou: 1,
       failed: 0,
       next: { batch: "final-1", standing: "waiting for you" },
+      finished: { assets: 0, shown: [] },
+      blocked: 0,
       cost: { spent: 0, ceiling: null },
     });
+  });
+});
+
+describe("the assets of a step and those that finished their path", () => {
+  test("a step shows three assets, what needs someone first, and only the last step of a path finishes an asset", () => {
+    const world = makeWorld();
+    const crates = ["ash", "birch", "cedar", "elm"];
+    const stages = [stage("fold", { params: { files: ["a.png"] } }), stage("crease", { needs: ["fold"] })];
+    add(world, "crates", crates, stages);
+    const broken = { id: "fir", kind: "prop", params: { fold: { fail: "a hole" } } };
+    assert.equal(addBatch(world, batch(world, "broken", [broken], stages)).code, 0);
+    cli(world, "run");
+    const { paths, answers } = pathsOf(stepsReport(world.store));
+    const [fold, crease] = paths[0]?.steps ?? [];
+    const named = (shown: { asset: string; state: string }[] = []) => shown.map(({ asset, state }) => [asset, state]);
+    assert.deepEqual(named(fold?.shown), [
+      ["fir", "failed"],
+      ["ash", "done"],
+      ["birch", "done"],
+    ]);
+    assert.deepEqual(named(crease?.shown), [
+      ["fir", "blocked"],
+      ["ash", "done"],
+      ["birch", "done"],
+    ]);
+    assert.equal(answers.finished.assets, 4);
+    assert.deepEqual(named(answers.finished.shown), [
+      ["ash", "done"],
+      ["birch", "done"],
+      ["cedar", "done"],
+    ]);
+    assert.equal(answers.blocked, 1);
   });
 });
 

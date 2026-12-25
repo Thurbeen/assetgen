@@ -77,7 +77,7 @@ describe("the queue position and the running count", () => {
       await browser.open(`${base}/p/demo/workflow`, "document.querySelector('[data-step-name=\"preview\"]')");
       assert.deepEqual(
         await browser.evaluate<string[]>(
-          `[...document.querySelectorAll('[data-step-name="preview"] .state-chip')].map((chip) => chip.textContent)`,
+          `[...document.querySelectorAll('[data-step-name="preview"] .station-count')].map((count) => count.textContent)`,
         ),
         ["1 running", "2 queued"],
       );
