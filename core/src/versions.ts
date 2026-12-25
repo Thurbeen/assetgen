@@ -60,29 +60,35 @@ function recordedIn(manifest: Manifest): Recorded[] {
   );
 }
 
+type Giver<Step> = { step: Step; outputs: Set<string>; inputs: Set<string>; gives: number };
+
 function producerOf<Step extends Recorded>(
-  steps: Step[],
-  inputs: Record<string, string>,
+  givers: Giver<Step>[],
   [name, sha256]: [string, string],
   before: number,
 ): Step | undefined {
-  const made = steps.filter(({ record }) => Object.values(record.outputs).includes(sha256));
-  const named = made.filter(({ stage }) => name.startsWith(`${stage}/`));
-  const originators = made.filter(({ record }) => !Object.values(record.inputs).includes(sha256));
+  const made = givers.filter(({ outputs }) => outputs.has(sha256));
+  const named = made.filter(({ step }) => name.startsWith(`${step.stage}/`));
+  const originators = made.filter(({ inputs }) => !inputs.has(sha256));
   const possible = named.length ? named : originators;
-  const wanted = new Set(Object.values(inputs));
-  const gives = ({ record }: Step) =>
-    [...wanted].filter((sha256) => Object.values(record.outputs).includes(sha256)).length;
-  const most = Math.max(...possible.map(gives));
-  const candidates = possible.filter((step) => gives(step) === most);
+  const most = Math.max(...possible.map(({ gives }) => gives));
+  const candidates = possible.filter(({ gives }) => gives === most).map(({ step }) => step);
   return candidates.findLast((step) => timeOf(step) <= before) ?? candidates[0];
 }
 
-export const producersOf = <Step extends Recorded>(
+export function producersOf<Step extends Recorded>(
   steps: Step[],
   inputs: Record<string, string>,
   before = Number.POSITIVE_INFINITY,
-): Step[] => [...new Set(Object.entries(inputs).flatMap((input) => producerOf(steps, inputs, input, before) ?? []))];
+): Step[] {
+  const wanted = new Set(Object.values(inputs));
+  const givers = steps.flatMap((step) => {
+    const outputs = new Set(Object.values(step.record.outputs));
+    const gives = [...wanted].filter((sha256) => outputs.has(sha256)).length;
+    return gives ? [{ step, outputs, inputs: new Set(Object.values(step.record.inputs)), gives }] : [];
+  });
+  return [...new Set(Object.entries(inputs).flatMap((input) => producerOf(givers, input, before) ?? []))];
+}
 
 function inNeedsThenTimeOrder(steps: Recorded[]): Recorded[] {
   const waiting = new Set(steps.toSorted((a, b) => timeOf(a) - timeOf(b)));
