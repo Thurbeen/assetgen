@@ -204,12 +204,15 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     await browser.evaluate("scrollTo(0, 700)");
     await browser.until("scrollY > 0", "the grid to scroll");
     await browser.evaluate(`document.querySelector('.asset-tile[data-asset="${ASSETS[9]}"]').click()`);
-    await browser.until(`document.querySelector('.asset-panel a[href*="filter=all"]')`, "the inspector's Review link");
+    await browser.until(
+      `document.querySelector('.asset-panel .asset-stage a[href*="/review?"]')`,
+      "the inspector's Review link",
+    );
     await browser.evaluate(`(() => {
       const tall = document.createElement("style");
       tall.textContent = "body { min-height: 6000px }";
       document.head.append(tall);
-      document.querySelector('.asset-panel a[href*="filter=all"]').click();
+      document.querySelector('.asset-panel .asset-stage a[href*="/review?"]').click();
     })()`);
     await browser.until("!document.querySelector('.asset-panel')", "the Review page");
     assert.equal(await browser.evaluate<number>("scrollY"), 0);

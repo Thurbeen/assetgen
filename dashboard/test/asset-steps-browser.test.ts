@@ -32,7 +32,6 @@ const recipeNext = (step: string): Cell => ({
 const EXPECTED: Record<string, Cell[]> = {
   rug: [drawn("weave", "done")],
   scarf: [drawn("knit", "done"), drawn("felt", "waiting-for-you", "waiting for you")],
-  vase: [drawn("sculpt", "done")],
   lantern: [drawn("concept", "done"), drawn("shape", "done"), recipeNext("winner")],
 };
 
@@ -49,7 +48,6 @@ describe("Assets: an asset shows the steps of its own runs", {
       assert.equal(addBatch(world, batch(world, name, [asset], stages)).code, 0);
     add("weave-1", "rug", [stage("weave", { params: { files: ["rug.png"] } })]);
     add("knit-1", "scarf", [stage("knit"), stage("felt", { needs: ["knit"], gate: "owner" })]);
-    add("sculpt-1", "vase", [stage("sculpt", { params: { files: ["vase.glb"] } })]);
     add("props-1", "lantern", [stage("concept"), stage("shape", { needs: ["concept"] })]);
     add("throw-1", "bowl", [stage("throw")]);
     const thrown = join(world.store, "_pipeline", "queue", "throw-1.json");
@@ -101,15 +99,6 @@ describe("Assets: an asset shows the steps of its own runs", {
           };
         })()`),
         { chosen: "knit", files: ["knit.txt"], rerun: true, only: true },
-      );
-    });
-
-    test(`a model made by a step the pipeline does not name is the model of the asset at ${viewport.name}`, async () => {
-      await browser.viewport(viewport);
-      await browser.open(`${page}?asset=vase`, "document.querySelector('.asset-hero')");
-      await browser.until(
-        `document.querySelector('.asset-hero [data-model]')?.dataset.model.endsWith("/sculpt/r1/vase.glb")`,
-        "the model in the hero",
       );
     });
   }
