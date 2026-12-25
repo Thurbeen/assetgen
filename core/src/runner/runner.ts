@@ -472,7 +472,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     },
   });
 
-  const attempts = new Map<string, { run: StepRun; result?: JobResult }>();
+  const attempts = new Map<string, { run: StepRun; result?: JobResult; cardFreeAt?: Date }>();
   const askedBy = (job: PlannedJob) => ({
     batch: job.batch.name,
     startedBy: options.startedBy,
@@ -492,6 +492,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     if (attempt && result.job_key === job.key) attempt.result = result;
   };
 
+  const leftTheCard = (job: PlannedJob) => {
+    const attempt = attempts.get(job.key);
+    if (attempt) attempt.cardFreeAt = new Date();
+  };
+
   const reported = (job: PlannedJob, result: JobResult, atCommit: string) => ({
     metrics: result.metrics,
     provenance: {
@@ -509,7 +514,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       record(job, {
         state: "failed",
         error,
-        run: ended(attempt.run, attempt.result),
+        run: ended(attempt.run, attempt.result, attempt.cardFreeAt),
         ...(attempt.result ? reported(job, attempt.result, commit) : {}),
       });
     else if (before?.run)
@@ -555,7 +560,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         what: check.message,
       });
     record(job, { state: "produced", ...produced });
-    await publish(stageEvent(job, "produced"));
+    await publish(stageEvent(job, "produced", run.seconds === undefined ? {} : { seconds: run.seconds }));
     if (notPassed.length > 0) return { state: "ran" };
     record(job, { state: "checked", ...produced });
     await publish(stageEvent(job, "checked"));
@@ -564,8 +569,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
 
   const finishAttempt = (job: PlannedJob, dir: string, document: Job, result: JobResult) => {
     answered(job, result);
-    const run = attempts.get(job.key)?.run ?? notStarted(askedBy(job));
-    return finish(job, dir, document, result, commit, ended(run, result));
+    const attempt = attempts.get(job.key);
+    const run = attempt?.run ?? notStarted(askedBy(job));
+    return finish(job, dir, document, result, commit, ended(run, result, attempt?.cardFreeAt));
   };
 
   let plans: StagePlan[] = [];
@@ -652,6 +658,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           }
           answers.say({ message: WORKS_ON_THE_JOB });
           const reply = await runOnWorker(onTheInstance, run, true);
+          leftTheCard(job);
           computed();
           const result = JSON.parse(rentals.masked(JSON.stringify(reply))) as typeof reply;
           answered(job, result);
@@ -667,6 +674,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           const endedBefore = rentals.whyEnded(group);
           if (!hasBegun && endedBefore !== undefined) throw new NeverBegun(endedBefore);
           const lost = await rentals.lost(group, whyUnusable(error));
+          if (!hasBegun && lost !== undefined) throw new NeverBegun(lost);
           throw new JobFailure(lost === undefined ? said : `${lost}: ${said}`);
         })
         .finally(answers.end);
@@ -691,7 +699,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     const { promise: isComputed, resolve: computed } = Promise.withResolvers<void>();
     const others = [...underway.values()].map(({ ended }) => ended);
     const line = { isFirst: others.length === 0, cardIsFree, othersEnded: Promise.all(others), sent, computed };
-    cardIsFree = isComputed;
+    cardIsFree = Promise.all([cardIsFree, isComputed]).then(() => undefined);
     const ended = attemptRented(job, group, line)
       .then(note)
       .catch((error: unknown) => {

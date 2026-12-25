@@ -1,14 +1,25 @@
 import assert from "node:assert/strict";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { rentalsReport } from "../../src/rentals-report.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
-import { addBatch, cliJson } from "../runner/support.ts";
+import {
+  addBatch,
+  cliJson,
+  cliStart,
+  fakeWorker,
+  readManifestJson,
+  stage,
+  until,
+  type World,
+} from "../runner/support.ts";
 import {
   creations,
   enabled,
   instanceRecords,
   PRICE_PER_HOUR,
+  present,
   readJsonFile,
   rentalWorld,
   rentedBatch,
@@ -24,6 +35,7 @@ const ASSETS = ["anvil", "barrel", "crate", "drum"];
 const SAMPLES = [{ seconds: COMPUTE_MS / 1000, util: 100, memory_mib: 9000, phase: "compute" }];
 
 const costOf = (seconds: number) => (PRICE_PER_HOUR * seconds) / 3600;
+const shapeOf = (world: World, asset: string) => readManifestJson(world, asset).rounds["r1"]?.stages["shape"];
 const assetsOf = (jobs: { asset: string }[]) => jobs.map(({ asset }) => asset);
 
 test("the machine takes the next piece as soon as the card is free, while the finished one is sent back", async (t) => {
@@ -58,6 +70,11 @@ test("the machine takes the next piece as soon as the card is free, while the fi
   assert.ok(time && machine);
   assert.equal(time.compute, ASSETS.length);
   assert.ok(time.sending > sendingAtLeast);
+  const stepSeconds = ASSETS.map((asset) => shapeOf(world, asset)?.run?.seconds ?? Infinity);
+  assert.ok(
+    stepSeconds.reduce((sum, seconds) => sum + seconds, 0) <= machine.seconds,
+    `no paid second counts for two steps: ${stepSeconds.join(", ")} of ${machine.seconds}`,
+  );
   assert.ok(Math.abs(time.compute_share - batch.compute_share) < 1e-9);
   assert.ok(Math.abs(time.startup + time.model_load + time.compute + time.waiting - machine.seconds) < 1e-6);
 });
@@ -91,19 +108,24 @@ test("a limit that ends the machine fails the piece on the card, and those sent 
   assert.equal(instanceRecords(world)[0]?.ended, "budget");
 });
 
-for (const { has, spareSeconds, isAhead } of [
-  { has: "enough for every piece in line", spareSeconds: 60, isAhead: true },
-  { has: "too little for one more in line", spareSeconds: 0.01, isAhead: false },
+const PROJECTED_SECONDS = 20;
+const NO_LIMIT = 100;
+const nearlyAll = 3 * PROJECTED_SECONDS + 0.01;
+
+for (const { limits, settings, rental, isAhead } of [
+  { limits: "they leave room", settings: {}, rental: {}, isAhead: true },
+  { limits: "the ceiling is nearly used", settings: { ceiling: costOf(nearlyAll) }, rental: {}, isAhead: false },
+  { limits: "the batch limit is nearly used", settings: {}, rental: { max_cost: costOf(nearlyAll) }, isAhead: false },
+  { limits: "the maximum age is near", settings: { maxInstanceSeconds: nearlyAll }, rental: {}, isAhead: false },
 ])
-  test(`a piece is sent ahead only when the money covers all in line: ${has}`, async (t) => {
+  test(`a piece is sent ahead only when every piece in line fits the limits: ${limits}`, async (t) => {
     const world = rentalWorld();
     const provider = await startProvider(t);
-    const secondsPerJob = 20;
-    const assets = ASSETS.slice(0, 3);
-    const ceiling = costOf(assets.length * secondsPerJob + spareSeconds);
-    writeSettings(world, enabled(provider, { ceiling }));
-    const workers = { gpu: rentedWorker({ startup_seconds: 0, seconds_per_job: secondsPerJob }) };
-    addBatch(world, rentedBatch("b1", assets, { sleep_ms: 2000 }, { workers }));
+    writeSettings(world, enabled(provider, { ceiling: NO_LIMIT, ...settings }));
+    const workers = {
+      gpu: rentedWorker({ startup_seconds: 0, seconds_per_job: PROJECTED_SECONDS, ...rental }),
+    };
+    addBatch(world, rentedBatch("b1", ASSETS.slice(0, 3), { sleep_ms: 2000 }, { workers }));
 
     const { code, stderr } = cliJson<RunReport>(world, "run");
 
@@ -111,3 +133,64 @@ for (const { has, spareSeconds, isAhead } of [
     const [first, , last] = (await provider.state()).computed;
     assert.equal((last?.sent ?? Infinity) < (first?.to ?? 0), isAhead);
   });
+
+function withADrawnInput(world: World, assets: string[], params: Record<string, unknown>, rental = {}) {
+  const batch = rentedBatch("b1", assets, params, { workers: { gpu: rentedWorker(rental) } });
+  batch.workers["fake"] = fakeWorker(world);
+  batch.stages = [stage("concept"), { ...present(batch.stages[0]), needs: ["concept"] }];
+  addBatch(world, batch);
+}
+
+test("a piece that cannot be sent does not let the one behind it start while the card is taken", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { start_delay_ms: 1500 });
+  writeSettings(world, enabled(provider));
+  withADrawnInput(world, ASSETS.slice(0, 3), { sleep_ms: 3000 }, { max_job_seconds: 4.5 });
+
+  const runner = cliStart(world, "run");
+  await until(async () => creations(await provider.state()).length === 1, "the machine to be asked for");
+  const concept = readManifestJson(world, "barrel").rounds["r1"]?.stages["concept"];
+  writeFileSync(join(world.store, "barrel", Object.keys(concept?.outputs ?? {})[0] ?? ""), "changed by hand");
+  await runner.exited;
+
+  assert.deepEqual(
+    ["anvil", "barrel", "crate"].map((asset) => shapeOf(world, asset)?.state),
+    ["checked", "failed", "checked"],
+  );
+  const [first, second] = (await provider.state()).computed;
+  assert.ok(Date.parse(shapeOf(world, "crate")?.run?.started_at ?? "") >= (first?.to ?? Infinity));
+  assert.equal(second?.asset, "crate");
+  assert.equal(instanceRecords(world)[0]?.ended, "drained");
+});
+
+test("a stopped runner begins none of the pieces in line, however slow the deletion is", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { delete_delay_ms: 5000 });
+  writeSettings(world, enabled(provider));
+  addBatch(world, rentedBatch("b1", ASSETS.slice(0, 3), { sleep_ms: 2500 }));
+
+  const runner = cliStart(world, "run");
+  await until(async () => (await provider.state()).posts.length === 3, "every piece to be in line");
+  runner.child.kill("SIGTERM");
+  await runner.exited;
+
+  assert.equal(shapeOf(world, "anvil")?.state, "failed");
+  assert.match(shapeOf(world, "anvil")?.error ?? "", /the runner was stopped/);
+  for (const asset of ["barrel", "crate"])
+    assert.equal(existsSync(join(world.store, asset, "manifest.json")), false, `${asset} never ran`);
+  assert.equal(instanceRecords(world)[0]?.ended, "stopped");
+});
+
+test("a piece the card never took waits when its own upload finds that the machine is gone", async (t) => {
+  const world = rentalWorld();
+  world.env["THURCAST_REQUEST_TIMEOUT_MS"] = "400";
+  const provider = await startProvider(t, { inputs_until_silent: 1 });
+  writeSettings(world, enabled(provider));
+  withADrawnInput(world, ASSETS.slice(0, 2), { sleep_ms: 3000 });
+
+  const { report } = cliJson<RunReport>(world, "run");
+
+  assert.deepEqual([assetsOf(report.failed), assetsOf(report.waiting)], [[], ["barrel"]]);
+  assert.equal(shapeOf(world, "anvil")?.state, "checked");
+  assert.equal(instanceRecords(world)[0]?.ended, "interrupted");
+});

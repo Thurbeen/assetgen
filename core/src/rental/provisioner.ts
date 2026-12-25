@@ -1104,7 +1104,6 @@ export function openRentals({
     },
 
     countTransfers(group: RentedGroup, transferred: Transferred) {
-      if (transferred.files + transferred.retries === 0) return;
       const session = sessions.get(idOf(group));
       const record = session?.record ?? releasedRecords.get(idOf(group));
       if (!record) return;
@@ -1162,6 +1161,10 @@ export function openRentals({
 
     async closeAll(ended: "drained" | "stopped" = "drained") {
       stopping ||= ended === "stopped";
+      for (const session of sessions.values()) {
+        endedIn.set(idOf(session.group), ended === "stopped" ? "the runner was stopped" : "the run ended");
+        session.given.abort();
+      }
       await renting?.catch(() => undefined);
       await Promise.allSettled([...releasing]);
       const failures: unknown[] = [];

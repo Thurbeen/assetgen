@@ -35,6 +35,7 @@ export type FakeBehaviour = {
   silent_questions: number;
   silent_outputs: number;
   silent_inputs: number;
+  inputs_until_silent?: number;
   reset_inputs: number;
   mute_worker: boolean;
   input_bytes_per_ms: number | null;
@@ -289,7 +290,8 @@ async function receiveInput(
   jobKey: string,
   name: string,
 ) {
-  if (behaviour.silent_inputs > 0) {
+  const goesSilent = state.inputs.length >= (behaviour.inputs_until_silent ?? Infinity);
+  if (behaviour.silent_inputs > 0 || goesSilent) {
     behaviour.silent_inputs -= 1;
     state.inputs.push({ pod: pod.id, job_key: jobKey, name, whole: false });
     return stopReadingEarly(request);
