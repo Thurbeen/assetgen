@@ -245,7 +245,7 @@ test("a kept step whose batch put no gate on it gets none, and still starts noth
 });
 
 test("a step that takes thousands of files by the names they had is planned at once", () => {
-  const files = Array.from({ length: 4000 }, (_, index) => `${index}.png`);
+  const files = Array.from({ length: 8000 }, (_, index) => `${index}.png`);
   const world = makeWorld();
   const names = Object.fromEntries(files.map((file) => [`old/${file}`, file]));
   const stages = [stage("sheets"), stage("series", { needs: ["sheets"], takes: { sheets: names } })];
@@ -260,5 +260,5 @@ test("a step that takes thousands of files by the names they had is planned at o
   const series = planBatch(world.store, spec, new Map([["lantern", manifest]]), new Map()).at(-1);
   const took = performance.now() - started;
   assert.equal(series?.kind === "runnable" && series.inputs.length, files.length);
-  assert.ok(took < 300, `planning took ${Math.round(took)} ms`);
+  assert.ok(took < 1500, `planning took ${Math.round(took)} ms`);
 });

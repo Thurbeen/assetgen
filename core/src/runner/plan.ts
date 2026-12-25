@@ -351,15 +351,16 @@ function planAsset(
           sha256,
         }));
         const taken = takenFrom(definition, need);
-        const byOutput = new Map(produced.map((file) => [file.output, file]));
-        const absent = taken?.find(({ output }) => !byOutput.has(output))?.output;
+        const outputs = new Set(produced.map(({ output }) => output));
+        const absent = taken?.find(({ output }) => !outputs.has(output))?.output;
         if (absent !== undefined) {
           blockedBy ??= `${need} has no output ${absent}`;
           blockedByFailure = true;
         }
-        for (const { name, output } of taken ?? produced.map(({ output }) => ({ name: `${need}/${output}`, output }))) {
-          const made = byOutput.get(output);
-          if (made) inputs.push({ name, file: made.file, sha256: made.sha256 });
+        const takenByOutput = taken && Map.groupBy(taken, ({ output }) => output);
+        for (const { output, file, sha256 } of produced) {
+          const names = takenByOutput ? (takenByOutput.get(output) ?? []) : [{ name: `${need}/${output}` }];
+          for (const { name } of names) inputs.push({ name, file, sha256 });
         }
       }
     }

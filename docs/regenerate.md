@@ -33,9 +33,9 @@ After a step made outside, make the new file from the new picture and add it wit
 
 A new version is a batch like any other: the same holds, limits, agent cap and switches apply. One that rents is queued on hold, and the answer gives the expected cost, the limits and the commands that release and start it. A rented step keeps the GPU list and the limits of the batch that ran it. Any other version is queued and run at once, or waits when a run already works on the store.
 
-Regenerating approves nothing. Each new result waits for its review as its gate says. When two batches put a gate on the same step, the stricter one holds. A kept step must stay past its gate: sending it to redo holds the new version.
+Regenerating approves nothing. Each new result waits for its review as its gate says. When two batches put a gate on the same step, the stricter one holds. A kept step that had a gate must stay past it: sending it to redo holds the new version. One without a gate is checked only when the version is planned.
 
-An asset with shape tries gets one texture job. Once it ran, no other cutout seed or shape try can be picked and the texture is not repeated, so a new version stops before that pick. `--dry-run` says so before anything runs.
+An asset with shape tries gets one texture job. While that texture stands, no other cutout seed or shape try can be picked and the texture is not repeated, so a new version stops before that pick. `--dry-run` says so before anything runs.
 
 Several assets take one comment and share one title. Assets with the same steps go in one batch, the others in a batch each.
 
