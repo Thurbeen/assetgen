@@ -44,7 +44,15 @@ class OutOfMemory(ComfyFailed):
     pass
 
 
+class TookTooLong(ComfyFailed):
+    pass
+
+
 class OutOfGpuMemory(OutOfMemory):
+    pass
+
+
+class OutOfTime(Exception):
     pass
 
 
@@ -167,22 +175,33 @@ class Comfy:
                     raise ComfyFailed(f"ComfyUI did not answer within {START_SECONDS} s") from None
                 time.sleep(0.1)
 
-    def run(self, flow: Workflow, activity: Activity) -> Ran:
+    def run(self, flow: Workflow, activity: Activity, limit_seconds: float) -> Ran:
+        give_up_at = time.monotonic() + limit_seconds
         client = uuid.uuid4().hex
         try:
             events = websocket.create_connection(f"ws://{self._address}/ws?clientId={client}", timeout=SILENCE_SECONDS)
         except (OSError, websocket.WebSocketException) as error:
             raise ComfyFailed(f"ComfyUI took no listener: {error}{self._how_it_ended()}") from error
         try:
-            told = self._events(events)
+            told = self._events(events, give_up_at)
             next(kind for kind, _ in told if kind == LISTENER_IS_REGISTERED)
             prompt = self.ask("/prompt", {"prompt": flow.graph, "client_id": client})["prompt_id"]
             return self._follow(told, prompt, flow, activity)
+        except OutOfTime:
+            step = activity.told()["step"]
+            raise TookTooLong(
+                f"given up after {limit_seconds:.0f} s in the step {step}: the piece did not end within its limit of "
+                f"{limit_seconds:.0f} s"
+            ) from None
         finally:
             events.close()
 
-    def _events(self, events: Any) -> Iterator[tuple[str, dict[str, Any]]]:
+    def _events(self, events: Any, give_up_at: float) -> Iterator[tuple[str, dict[str, Any]]]:
         while True:
+            left = give_up_at - time.monotonic()
+            if left <= 0:
+                raise OutOfTime
+            events.settimeout(min(left, SILENCE_SECONDS))
             try:
                 message = events.recv()
             except websocket.WebSocketTimeoutException:

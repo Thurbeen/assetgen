@@ -37,6 +37,22 @@ Use `--models trellis-2` for models that are reduced afterwards. In the [measure
 
 A job that does not fit in the GPU's memory fails, and names the resolution and the step. It is never drawn at a lower resolution instead.
 
+## A piece that takes too long
+
+Each piece has a time limit for its drawing, counted from the moment ComfyUI has started, so one piece that hangs does not cost the whole batch:
+
+| Piece | Limit |
+| --- | --- |
+| the first of a model and resolution on the machine | 600 s |
+| a later one | three times the median of those made before it, from 300 s to 900 s |
+| one whose picture has `"longest_seconds": 750` in the list | that, from 60 to 900 |
+
+Past its limit the piece fails and says at which step it was, its ComfyUI is ended, and the next piece is made on the same machine. After two such pieces in a row the machine is deleted, and the rest waits for the next `run`.
+
+A solid subject that fills the volume, such as a block of rock, can be more than 20 times slower per step than a figure and be given up without having hung. `longest_seconds` gives it more time. It is not part of what the piece is made from, so a change of it alone does not make a finished piece again. It needs a `--revision` that knows it; an older one refuses the job.
+
+The 1200 s one job may take on the machine, below, stay as the last guard.
+
 ## Two pieces at once
 
 A large part of a piece is processor work: starting ComfyUI, unwrapping, baking and saving. The worker therefore makes two pieces at the same time when it can, each in a ComfyUI of its own, so one can sample while the other needs the processor.
@@ -60,7 +76,7 @@ For another try at a shape, queue another seed. A redo runs the same seed again,
 }
 ```
 
-`picture` is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. With `sha256`, a picture that is not that file is refused. A picture with transparent parts is taken as already cut out; any other is cut out on the machine.
+`longest_seconds` is optional: see [A piece that takes too long](#a-piece-that-takes-too-long). `picture` is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. With `sha256`, a picture that is not that file is refused. A picture with transparent parts is taken as already cut out; any other is cut out on the machine.
 
 ## What comes home
 

@@ -17,6 +17,7 @@ from .contract.job import Job
 from .contract.job_result import GpuSample, JobResult
 from .job import Machine, folders_of, run_job
 from .models import ModelStore
+from .patience import Patience
 from .room import MOST_AT_ONCE, UNREADABLE, Memory, Room, last_seconds, ram_of_the_container
 
 COMFYUI = "comfyui"
@@ -25,7 +26,13 @@ SAMPLE_SECONDS = 1.0
 
 class DenseWorker(Worker):
     def __init__(
-        self, machine: Machine, jobs_dir: Path, contract: Contract, probe: Probe, sample_seconds: float
+        self,
+        machine: Machine,
+        jobs_dir: Path,
+        contract: Contract,
+        probe: Probe,
+        sample_seconds: float,
+        patience: Patience,
     ) -> None:
         super().__init__(jobs_dir, contract, probe, sample_seconds)
         self._machine = machine
@@ -34,6 +41,7 @@ class DenseWorker(Worker):
         self._began: dict[str, float] = {}
         self._counted_until = 0.0
         self._room = Room(machine.memory)
+        self._patience = patience
 
     def running(self, key: str) -> dict[str, Any]:
         activity, sampler = self._activities.get(key), self._samplers.get(key)
@@ -53,18 +61,21 @@ class DenseWorker(Worker):
         folder = self._jobs_dir / key
         kind = f"{job['params'].get('model')} at {job['params'].get('resolution')}"
         with self._room.held(key, kind, alone) as stay:
+            limit_seconds = job.get("longest_seconds", self._patience.limit_of(kind))
             self._began[key] = time.monotonic()
             sampler = Sampler(self._note_memory, self._sample_seconds)
             activity = Activity(key, folders_of(folder).log)
             self._activities[key], self._samplers[key] = activity, sampler
             sampler.start(key, "load")
             try:
-                result = run_job(job, folder, self._contract, self._machine, sampler, activity, stay)
+                result = run_job(job, folder, self._contract, self._machine, sampler, activity, stay, limit_seconds)
                 sampler.stop()
                 samples = self._not_yet_counted(key, sampler.samples_of(key))
             finally:
                 sampler.stop()
                 del self._activities[key], self._samplers[key], self._began[key]
+        if stay.is_complete:
+            self._patience.took(kind, stay.seconds)
         return {**result, "gpu_samples": samples} if samples else result
 
     def _note_memory(self) -> Reading:
@@ -116,6 +127,7 @@ def main(arguments: list[str]) -> None:
     parser.add_argument("--schemas", type=Path, default=SCHEMAS, help="the folder of the core's JSON Schema files")
     parser.add_argument("--sample-seconds", type=float, default=SAMPLE_SECONDS, help="the time between two GPU samples")
     parser.add_argument("--stand-in-fault", default="", help="NODE=oom, NODE=die, NODE=stall or NODE=slow, for a test")
+    parser.add_argument("--stand-in-limits", default="", help="FIRST,SHORTEST: seconds a piece may take, for a test")
     parser.add_argument(
         "--stand-in-memory", default="", help="NEEDED,WHOLE: the MiB of one piece and of the machine, for a test"
     )
@@ -124,7 +136,10 @@ def main(arguments: list[str]) -> None:
     home = options.home or options.jobs_dir / "comfyui"
     faked = ["--fault", options.stand_in_fault, "--mesh-mib", options.stand_in_mesh_mib]
     machine, probe = machine_named(options.model, home, faked, options.stand_in_memory)
-    worker = DenseWorker(machine, options.jobs_dir, Contract(options.schemas), probe, options.sample_seconds)
+    limits = (float(seconds) for seconds in options.stand_in_limits.split(",") if seconds)
+    worker = DenseWorker(
+        machine, options.jobs_dir, Contract(options.schemas), probe, options.sample_seconds, Patience(*limits)
+    )
     for _ in range(MOST_AT_ONCE):
         threading.Thread(target=worker.draw_batches_forever, daemon=True).start()
     server = ThreadingHTTPServer((options.host, options.port), handler_for(worker))

@@ -271,6 +271,12 @@ export const Job = Type.Object(
     tool: Tool,
     image: WorkerImage,
     assetgen_commit: Type.String(),
+    longest_seconds: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description: "how long the worker may draw this job before it gives it up",
+      }),
+    ),
     output_dir: Type.Unsafe<string>({
       ...StorePath,
       description: "where the worker writes its output files, relative to the job folder",
@@ -298,6 +304,9 @@ export const JobResult = Type.Object(
     model_revision: Type.Union([Type.String(), Type.Null()]),
     tool_versions: MapOf(Type.String()),
     error: Type.Optional(Type.String()),
+    overdue: Type.Optional(
+      Type.Boolean({ description: "the worker gave the job up because it passed the time it may take" }),
+    ),
     device: Type.Optional(
       Type.Object(
         {

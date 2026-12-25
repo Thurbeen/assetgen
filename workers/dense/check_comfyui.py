@@ -12,6 +12,7 @@ from thurcast_dense.activity import Activity
 from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, comfyui, fetch_source, started
 from thurcast_dense.graph import Asked, Workflow, workflow_of
 from thurcast_dense.interface import SNAPSHOT
+from thurcast_dense.patience import FIRST_SECONDS
 from thurcast_dense.pins import files_of
 from thurcast_dense.stand_in import glb
 
@@ -41,7 +42,7 @@ def lay_out(folders: Folders) -> None:
 
 def check(comfy: Comfy, folders: Folders, asked: Asked, flow: Workflow) -> None:
     try:
-        comfy.run(flow, Activity("check", folders.log))
+        comfy.run(flow, Activity("check", folders.log), FIRST_SECONDS)
     except ComfyFailed as stopped:
         if NO_WEIGHTS not in str(stopped):
             raise

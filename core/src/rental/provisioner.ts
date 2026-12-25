@@ -1115,6 +1115,14 @@ export function openRentals({
       if (record.deleted_at !== null) writeBatchRecord(store, record.batch, Date.now());
     },
 
+    async giveUp(group: RentedGroup, reason: string): Promise<void> {
+      const session = sessions.get(idOf(group));
+      if (!session) return;
+      endedIn.set(idOf(group), reason);
+      session.given.abort();
+      await release(session, "interrupted", reason);
+    },
+
     async lost(group: RentedGroup, whyUnusable?: string): Promise<string | undefined> {
       const session = sessions.get(idOf(group));
       if (!session) return undefined;

@@ -22,6 +22,7 @@ from thurcast_dense.activity import LOG_TAIL_BYTES, Activity
 from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, OutOfMemory, fetch_source, started
 from thurcast_dense.graph import Asked, workflow_of
 from thurcast_dense.job import Machine, Planned, place_inputs
+from thurcast_dense.patience import Patience
 from thurcast_dense.server import DenseWorker
 from thurcast_dense.stand_in import stand_in
 
@@ -56,7 +57,7 @@ class Jobs(unittest.TestCase):
         late = stand_in(["--listens-after", str(registers_after_seconds)])
         with started(late, Folders(self.folder)) as running, ThreadPoolExecutor() as pool:
             asked = Asked("trellis-2", 1, 1024, 10, True)
-            ran = pool.submit(running.run, workflow_of(asked), Activity("job", self.folder / "comfyui.log"))
+            ran = pool.submit(running.run, workflow_of(asked), Activity("job", self.folder / "comfyui.log"), 10)
             self.assertIn("mesh.glb", ran.result(timeout=10).files)
 
     def test_a_comfyui_that_is_killed_while_it_starts_counts_as_out_of_memory(self) -> None:
@@ -68,7 +69,7 @@ class Jobs(unittest.TestCase):
 
     def test_a_short_piece_inside_a_long_one_takes_none_of_its_seconds(self) -> None:
         machine = Machine(lambda: stand_in([]), lambda files: None, self.folder)
-        worker = DenseWorker(machine, self.folder, Contract(SCHEMAS), no_gpu, 1)
+        worker = DenseWorker(machine, self.folder, Contract(SCHEMAS), no_gpu, 1, Patience())
         sample: GpuSample = {"seconds": 5, "util": 0, "memory_mib": 0, "phase": "compute"}
         now = time.monotonic()
         worker._began = {"long": now - 5, "short": now - 1}

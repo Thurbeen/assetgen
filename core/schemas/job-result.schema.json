@@ -84,6 +84,10 @@
     "error": {
       "type": "string"
     },
+    "overdue": {
+      "type": "boolean",
+      "description": "the worker gave the job up because it passed the time it may take"
+    },
     "device": {
       "type": "object",
       "required": ["name", "memory_mib"],

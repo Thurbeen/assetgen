@@ -133,6 +133,12 @@ const BatchAsset = Type.Object(
     id: Name,
     kind: Type.String(),
     params: MapOf(FreeForm, { description: "params by stage, laid over the stage's own" }),
+    longest_seconds: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description: "how long the worker may draw each job of this asset before it gives the job up",
+      }),
+    ),
     inputs: Type.Optional(
       MapOf(PinnedInputs, {
         description:
