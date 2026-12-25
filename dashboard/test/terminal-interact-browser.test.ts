@@ -276,6 +276,10 @@ esac
     );
     assert.equal(pastes()[0], "first\nsecond");
     assert.ok(!typed().includes("\x16"), "Ctrl+V itself is not sent");
+    await browser.until(
+      `${TERM}.buffer.active.type === "alternate" && ${TERM}.modes.mouseTrackingMode !== "none" && ${LINES}.some((line) => line.startsWith("row 1 "))`,
+      "the agent's screen and its mouse mode, which both clear a selection when they arrive",
+    );
     await browser.evaluate(`(() => {
       window.__copied = undefined;
       document.addEventListener("copy", (event) => { window.__copied = event.clipboardData.getData("text/plain"); });
@@ -291,7 +295,10 @@ esac
     await browser.until(`${LINES}.some((line) => line.startsWith("row 1 "))`, "the agent's screen");
     assert.equal(await browser.evaluate(`${TERM}.buffer.active.type`), "alternate");
     await fitted("on opening");
-    assert.equal(await browser.evaluate(`${TERM}.buffer.active.length === ${TERM}.rows`), true, "no stray scrollback");
+    await browser.until(
+      `${TERM}.buffer.active.type === "alternate" && ${TERM}.buffer.active.length === ${TERM}.rows`,
+      "the alternate screen without scrollback, once the fit's redraw has arrived",
+    );
     await browser.wheel(PANE, -120);
     await eventually(
       () => typed().includes(WHEEL_UP),
