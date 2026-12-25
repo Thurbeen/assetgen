@@ -127,11 +127,21 @@ test("a run that does not say who started it is an agent's", async (t) => {
 });
 
 test("a wait ends without another request when the price rises over the cap between attempts", async (t) => {
-  const { world, provider } = await queued(t, { agentCap: 1, behaviour: { refuse_create: NO_STOCK } });
-  const run = startRun(t, world, "--wait-for-gpu");
-  await until(async () => creations(await provider.state()).length >= 2, "two attempts");
-  await provider.behave({ prices: { [RTX_4090]: both(50) }, refuse_create: null });
-  assert.equal(await run.exited, 1);
+  const { world, provider } = await queued(t, {
+    agentCap: 1,
+    behaviour: {
+      refuse_create: NO_STOCK,
+      changes: [
+        {
+          request: `GET /catalog/gpus/${RTX_4090}`,
+          nth: 3,
+          behaviour: { prices: { [RTX_4090]: both(50) }, refuse_create: null },
+        },
+      ],
+    },
+  });
+  assert.equal(await startRun(t, world, "--wait-for-gpu").exited, 1);
+  assert.equal(creations(await provider.state()).length, 2, "the attempt that read the new price asked for nothing");
   assert.equal((await provider.state()).created.length, 0);
   const wait = JSON.parse(readFileSync(join(world.store, "_pipeline", "rentals", "waits", "b1--gpu.json"), "utf8"));
   assert.match(wait.ended, /over the agent cap of \$1\.0000 per machine/);

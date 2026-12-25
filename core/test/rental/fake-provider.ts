@@ -3,7 +3,10 @@ import { encode } from "fast-png";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+export type ChangeOnRequest = { request: string; nth: number; behaviour: Partial<FakeBehaviour> };
+
 export type FakeBehaviour = {
+  changes: ChangeOnRequest[];
   forbidden_reads: string[];
   refuse_create?: { status: number; detail: string } | null;
   sold_out: string[];
@@ -98,6 +101,7 @@ const CREATE_FIELDS = new Set([
 ]);
 
 const behaviour: FakeBehaviour = {
+  changes: [],
   forbidden_reads: [],
   sold_out: [],
   refuse_types: [],
@@ -317,7 +321,7 @@ function addPod(body: Record<string, unknown>): Pod {
     status: "PROVISIONING",
     image: body["image"] as string,
     gpu: { id: gpu.id, count },
-    cost: (behaviour.prices[gpu.id]?.[cloud] ?? 0) * count,
+    cost: Number(((behaviour.prices[gpu.id]?.[cloud] ?? 0) * count).toFixed(4)),
     body,
     createdAt: new Date().toISOString(),
     startedAt: null,
@@ -391,12 +395,18 @@ function listPage(url: URL) {
   };
 }
 
+function applyChangesDueAt(request: string) {
+  for (const change of behaviour.changes)
+    if (change.request === request && --change.nth === 0) Object.assign(behaviour, change.behaviour);
+}
+
 async function api(request: IncomingMessage, response: ServerResponse, url: URL) {
   if (request.headers.authorization !== `Bearer ${API_KEY}`)
     return problem(response, 401, "Unauthorized", "missing or invalid API key");
   const path = url.pathname.replace(/^\/v2/, "");
   if (request.method === "GET" && behaviour.forbidden_reads.some((area) => path.startsWith(area)))
     return problem(response, 403, "Forbidden", `this token may not read ${path}`);
+  applyChangesDueAt(`${request.method} ${decodeURIComponent(path)}`);
   const podId = path.match(/^\/pods\/([^/]+)$/)?.[1];
   const gpuId = path.match(/^\/catalog\/gpus\/([^/]+)$/)?.[1];
   if (gpuId && behaviour.refuse_catalog !== null)

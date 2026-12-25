@@ -123,7 +123,7 @@ test("a row whose idea is gone or a draft again is refused in words and stays pr
   );
 });
 
-test("rows can be proposed by hand from ready ideas; drafts, unknown kinds and a fourth picture are refused", async () => {
+test("rows can be proposed by hand from ideas; unknown kinds, unknown ideas and bad names are refused", async () => {
   const { store, crate } = await dock();
   const row = { name: "crate", kind: "prop", prompt: "One crate", entries: [crate.id] };
   const { added } = await proposeAssets(store, PROJECT, [row], "Fleet Task painter");
@@ -133,6 +133,39 @@ test("rows can be proposed by hand from ready ideas; drafts, unknown kinds and a
   await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, name: "../up" }], by), /name/);
   await assert.rejects(proposeAssets(store, PROJECT, [{ ...row, prompt: " " }], by), /what it is/);
   assert.equal(readProposals(store).length, 1);
+});
+
+test("a row may name a draft picture as its subject, and creating it says which idea to mark ready", async () => {
+  const { store, picture, crate } = await dock();
+  const bell = await picture("Bell", "#7a5c1e", { state: "draft" });
+  const row = { name: "bell", kind: "prop", prompt: "A bell", entries: [bell.id], subject: bell.id };
+  const [added] = (await proposeAssets(store, PROJECT, [row], by)).added;
+  assert.ok(added);
+  assert.equal(added.subject, bell.id);
+  const edited = await editProposal(store, PROJECT, added.id, { entries: [bell.id, crate.id] });
+  assert.deepEqual([edited.subject, edited.entries], [bell.id, [bell.id, crate.id]]);
+  assert.equal((await editProposal(store, PROJECT, added.id, { subject: bell.id })).subject, bell.id);
+  await assert.rejects(createProposed(store, PROJECT, edited), /bell: Bell \(\w+\) is a draft: mark it ready/);
+  await assert.rejects(
+    createAsset(store, PROJECT, { id: "bell", kind: "prop", prompt: "A bell", entries: [], subject: bell.id }),
+    /Bell \(\w+\) is a draft: mark it ready/,
+  );
+  const horn = readLibrary(store).find(({ title }) => title === "Fog horn");
+  assert.ok(horn);
+  await assert.rejects(editProposal(store, PROJECT, added.id, { subject: horn.id }), /has no picture/);
+  assert.equal(readQueue(store).length, 0);
+  await editReference(store, bell.id, { state: "ready" });
+  assert.equal((await createProposed(store, PROJECT, edited)).proposal.state, "created");
+});
+
+test("a row of more pictures than an image can use is refused, drafts or not", async () => {
+  const { store, picture } = await dock();
+  const entries: string[] = [];
+  for (const hex of ["#101010", "#404040", "#707070", "#a0a0a0"])
+    entries.push((await picture(`Grey ${hex}`, hex, { state: "draft" })).id);
+  const row = { name: "stone", kind: "prop", prompt: "A stone", entries };
+  await assert.rejects(proposeAssets(store, PROJECT, [row], by), /at most 3 pictures/);
+  assert.equal((await proposeAssets(store, PROJECT, [{ ...row, entries: entries.slice(1) }], by)).added.length, 1);
 });
 
 test("a renamed group is not proposed again, even when the row's ideas were changed", async () => {

@@ -800,7 +800,7 @@ Object.assign(COMMANDS, {
   },
   "asset propose": {
     usage: "asset propose [FILE]",
-    help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID,"pose":POSE,"ends_as":"2d"|"3d","family":TEXT}], the last four optional and "entries" [] for an asset with no idea; other keys are ignored and named; only a person creates them, in the app',
+    help: 'propose one asset per group and per written idea that is ready, or the rows of a JSON file: [{"name","kind","prompt","entries":[ID],"subject":ID,"pose":POSE,"ends_as":"2d"|"3d","family":TEXT}], the last four optional and "entries" [] for an asset with no idea; the ideas may be drafts, but creating the asset needs them ready; other keys are ignored and named; only a person creates them, in the app',
     run: ({ args: [file], scope }: Call) => (file === undefined ? proposeReady(scope()) : proposeRows(scope(), file)),
     line: ({ added, reason }: Awaited<ReturnType<typeof proposeReady>>) =>
       reason ?? `proposed: ${added.map(({ name }) => name).join(", ")}`,

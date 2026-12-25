@@ -45,7 +45,7 @@
               "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
             },
             "uniqueItems": true,
-            "description": "ids of the ready ideas it is drawn from"
+            "description": "ids of the ideas it is drawn from; creating it needs them ready"
           },
           "subject": {
             "type": "string",

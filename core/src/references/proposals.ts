@@ -6,7 +6,7 @@ import { kindOf, type ProjectConfig } from "../project/index.ts";
 import { readQueue, Refusal } from "../runner/queue.ts";
 import { LIMITS, Proposal, type ProposalEdit, type ProposedRow, type Reference } from "../schema/references.ts";
 import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
-import { chosen, createWhileHeld, poseOf, refusingInWords, withSubject } from "./create.ts";
+import { createWhileHeld, planned, poseOf, refuseDrafts, refusingInWords, withSubject } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
 import { nameFrom, shortNameFrom } from "./names.ts";
 import { groupSource, isOnlyALink, PROPOSAL_ID_BYTES, readProposals, saveProposals } from "./proposals-file.ts";
@@ -81,7 +81,7 @@ function checked(store: string, project: ProjectConfig, wanted: Proposal, edit: 
   if (!clean.prompt) throw new Refusal("the proposed asset needs a prompt: say what it is");
   if (edit.kind !== undefined) refusingInWords(() => kindOf(project, clean.kind));
   if (edit.pose) poseOf(project, { ...clean, id: clean.name });
-  if (edit.entries !== undefined || edit.subject) chosen(readLibrary(store), clean.entries, clean.subject);
+  if (edit.entries !== undefined || edit.subject) planned(readLibrary(store), clean.entries, clean.subject);
   return clean;
 }
 
@@ -183,8 +183,10 @@ export const createProposed = (
       throw new Refusal(`${row.name} changed since it was shown: look at it again`, { code: "changed" });
     const { name, kind, prompt, entries, subject, pose } = row;
     const isTwin = proposals.some((other) => other.asset === name && !isOnlyALink(other));
+    const queued = isTwin ? undefined : queuedAs(store, row);
+    if (!queued) refuseDrafts(planned(readLibrary(store), entries, subject), name);
     const batch =
-      (isTwin ? undefined : queuedAs(store, row)) ??
+      queued ??
       (
         await createWhileHeld(store, project, {
           id: name,

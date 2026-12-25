@@ -154,6 +154,11 @@ async function answers(url: string): Promise<boolean> {
   }
 }
 
+const USD_ROUNDING = 1e-6;
+const hasRisen = (from: number, to: number) => to - from > USD_ROUNDING;
+
+class OverALimit extends Error {}
+
 export type RentalsOptions = {
   store: string;
   env: NodeJS.ProcessEnv;
@@ -354,6 +359,31 @@ export function openRentals({
     );
     for (const instance of named) await provider.deleteInstance(instance.id);
     return named.length;
+  }
+
+  async function removeAndConfirm(record: RentalInstance, id: string): Promise<boolean> {
+    const provider = providerOfRecord(record);
+    let problem = "it is still listed";
+    for (let attempt = 1; attempt <= DELETE_ATTEMPTS; attempt += 1) {
+      try {
+        await provider.deleteInstance(id);
+        const left = await provider.getInstance(id);
+        if (left === undefined || left.status === "deleted") {
+          close(record, "refused");
+          await forgetSecrets(record);
+          return true;
+        }
+      } catch (error) {
+        if (!(error instanceof ProviderError)) throw error;
+        problem = error.message;
+      }
+      if (attempt < DELETE_ATTEMPTS) await sleep(DELETE_RETRY_PAUSE_MS * attempt);
+    }
+    trouble(
+      `the rented instance ${record.name} (${id}) is not confirmed deleted: ${problem}. It may still be billed: run thurcast rentals watchdog`,
+    );
+    await forgetSecrets(record);
+    return false;
   }
 
   async function remove(record: RentalInstance, ended: InstanceEnd): Promise<boolean> {
@@ -656,6 +686,35 @@ export function openRentals({
     return asked.waits ? { tryAgain: why, record: last } : refused(group, why, last);
   }
 
+  function limitPassed(
+    account: RentalAccount,
+    group: RentedGroup,
+    jobs: number,
+    record: string,
+    pricePerHour: number,
+  ): { why: string; holdsEverywhere: boolean } | undefined {
+    const { spec } = group;
+    const count = spec.gpu_count ?? 1;
+    if (spec.max_price_per_hour !== undefined && pricePerHour > spec.max_price_per_hour * count)
+      return {
+        why: `it costs ${usd(pricePerHour)} per hour, over the ${usd(spec.max_price_per_hour * count)} the batch allows`,
+        holdsEverywhere: false,
+      };
+    const projected = costOfSeconds(pricePerHour, projectedSeconds(spec, jobs));
+    const overEverywhere = overAny(ceilingsOverEveryAccount(group), projected);
+    if (overEverywhere) return { why: overEverywhere, holdsEverywhere: true };
+    const overAccount = overAny(ceilingsOf(group, account), projected);
+    if (overAccount) return { why: `${overAccount}; ${jobs} jobs remain`, holdsEverywhere: false };
+    const answer = askToRent(store, {
+      record,
+      batch: group.batch.name,
+      projected: startedBy.kind === "person" ? projected : atLeastAsBefore(store, { ...group, jobs }, projected),
+      startedBy,
+      agentCap: agentCapOf(store),
+    });
+    return answer.allowed ? undefined : { why: answer.why, holdsEverywhere: true };
+  }
+
   type Tried =
     | { url: string; pollMs: number | undefined }
     | { passed: string; why: "not asked" | "no answer" | "ask again"; record?: undefined }
@@ -673,11 +732,12 @@ export function openRentals({
   ): Promise<Tried> {
     const { spec } = group;
     const count = spec.gpu_count ?? 1;
+    const priceIn = async (asked: Provider) => (await asked.priceOf(gpuType, spec.cloud ?? DEFAULT_CLOUD)) * count;
     let provider: Provider;
     let pricePerHour: number;
     try {
       provider = account.enabled ? providerIn(account.id) : providerOf(account, rentals, env);
-      pricePerHour = (await provider.priceOf(gpuType, spec.cloud ?? DEFAULT_CLOUD)) * count;
+      pricePerHour = await priceIn(provider);
     } catch (error) {
       if (error instanceof RentalRefusal) return { passed: error.message, why: "not asked" };
       if (error instanceof ProviderError && error.status === TOO_MANY_REQUESTS)
@@ -686,30 +746,13 @@ export function openRentals({
         return { passed: error.message, why: isAnswer(error) ? "not asked" : "no answer" };
       throw error;
     }
-    if (spec.max_price_per_hour !== undefined && pricePerHour > spec.max_price_per_hour * count)
-      return {
-        passed: `it costs ${usd(pricePerHour)} per hour, over the ${usd(spec.max_price_per_hour * count)} the batch allows`,
-        why: "not asked",
-      };
-    const seconds = projectedSeconds(spec, jobs);
-    const projected = costOfSeconds(pricePerHour, seconds);
-    const overEverywhere = overAny(ceilingsOverEveryAccount(group), projected);
-    if (overEverywhere)
-      return spec.fallback_gpus ? { passed: overEverywhere, why: "not asked" } : { stop: overEverywhere };
-    const overAccount = overAny(ceilingsOf(group, account), projected);
-    if (overAccount) return { passed: `${overAccount}; ${jobs} jobs remain`, why: "not asked" };
     const name =
       earlier?.name ??
       `${instancePrefix(ensureStoreId(store))}${group.batch.name}-${group.worker.replace(NOT_A_NAME_CHARACTER, "-")}-${Date.now().toString(36)}`;
-    const asked = {
-      record: name,
-      batch: group.batch.name,
-      projected: startedBy.kind === "person" ? projected : atLeastAsBefore(store, { ...group, jobs }, projected),
-      startedBy,
-      agentCap: agentCapOf(store),
-    };
-    const answer = askToRent(store, asked);
-    if (!answer.allowed) return spec.fallback_gpus ? { passed: answer.why, why: "not asked" } : { stop: answer.why };
+    const over = limitPassed(account, group, jobs, name, pricePerHour);
+    if (over)
+      return over.holdsEverywhere && !spec.fallback_gpus ? { stop: over.why } : { passed: over.why, why: "not asked" };
+    const seconds = projectedSeconds(spec, jobs);
 
     const record: RentalInstance = {
       version: 2,
@@ -740,13 +783,27 @@ export function openRentals({
       close(record, "stopped", record.created_at);
       return { held: "the runner was stopped", record };
     }
-    const stopAt = new Date(
-      Math.min(oldestAt(record), Date.now() + nearestCeiling(group, account, pricePerHour).leftMs),
-    ).toISOString();
+    const stopTime = () =>
+      new Date(
+        Math.min(oldestAt(record), Date.now() + nearestCeiling(group, account, record.price_per_hour).leftMs),
+      ).toISOString();
+    let stopAt = stopTime();
     let instance: Instance;
     creators.set(record.name, provider);
     try {
       const secrets = await secretEnv(provider, group, record);
+      if (record.secrets) {
+        const risen = await priceIn(provider).catch((error: unknown) =>
+          error instanceof ProviderError ? pricePerHour : Promise.reject(error),
+        );
+        if (hasRisen(pricePerHour, risen)) {
+          const passed = limitPassed(account, group, jobs, name, risen);
+          if (passed) throw new OverALimit(passed.why);
+          record.price_per_hour = risen;
+          writeInstance(store, record);
+          stopAt = stopTime();
+        }
+      }
       instance = await provider.createInstance({
         name: record.name,
         image: spec.image,
@@ -763,6 +820,11 @@ export function openRentals({
         ...(spec.env === undefined && spec.secrets === undefined ? {} : { env: { ...spec.env, ...secrets } }),
       });
     } catch (error) {
+      if (error instanceof OverALimit) {
+        await forgetSecrets(record);
+        close(record, "refused", record.created_at);
+        return { held: `no instance was created: ${error.message}`, record };
+      }
       if (!(error instanceof ProviderError) && !(error instanceof RentalRefusal)) throw error;
       const isTooSoon = error instanceof ProviderError && error.status === TOO_MANY_REQUESTS;
       const left =
@@ -805,10 +867,21 @@ export function openRentals({
       record.id = instance.id;
       clearWait(store, { batch: group.batch.name, worker: group.worker });
       waits.delete(idOf(group));
+      const checkedPrice = record.price_per_hour;
       if (instance.pricePerHour > 0) record.price_per_hour = instance.pricePerHour;
       const stopTaken = isNoLaterThan(instance.stopAt, stopAt);
       if (stopTaken) record.stop_at = stopAt;
       save(record);
+      const passed = hasRisen(checkedPrice, record.price_per_hour)
+        ? limitPassed(account, group, jobs, name, record.price_per_hour)
+        : undefined;
+      if (passed) {
+        const isGone = await removeAndConfirm(record, instance.id);
+        return {
+          held: `the instance ${instance.id} ${isGone ? "was deleted" : "is not confirmed deleted and may still be billed"}: it costs ${usd(record.price_per_hour)} per hour, not the ${usd(checkedPrice)} read before it was asked for: ${passed.why}`,
+          record,
+        };
+      }
       if (!stopTaken) {
         await remove(record, "refused");
         return {

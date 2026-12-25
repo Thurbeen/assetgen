@@ -4944,7 +4944,7 @@ body:has(.rv-bar) .toasts {
   .rv-stage {
     height: min(86vw, 36dvh);
   }
-  .rv:has(.rv-dots) .rv-stage {
+  .rv:has(.rv-dots) .rv-stage:not(.rv-turns) {
     height: min(86vw, 32dvh);
   }
   .rv .inbox-detail {
@@ -5987,12 +5987,140 @@ body:has(.rv-bar) .toasts {
 .asset-lit .pic-blank {
   font-size: 64px;
 }
-.asset-lit.turntable {
-  display: block;
+.model-viewer {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.mv-stage {
+  position: relative;
+  height: 300px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 28%, var(--g3), var(--g1) 72%);
   cursor: grab;
 }
-.asset-lit.turntable:active {
+.mv-stage:active {
   cursor: grabbing;
+}
+.mv-stage-tools {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 4px;
+}
+.mv-stage-tools button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(13, 14, 17, 0.72);
+  color: var(--text);
+  cursor: pointer;
+}
+.mv-stage-tools button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--g0);
+}
+.mv-tools {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.mv-views,
+.mv-looks,
+.mv-surface,
+.mv-triangles,
+.mv-switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.mv-facts,
+.mv-hint {
+  margin: 0;
+  font-size: 12px;
+}
+.mv-more .mv-switches {
+  margin: 8px 0;
+}
+.mv-parts {
+  display: grid;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.mv-part {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+.mv-window {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--g0);
+  color: var(--text);
+}
+.mv-window .model-viewer {
+  box-sizing: border-box;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+  padding: 10px;
+}
+.mv-window .mv-stage {
+  height: auto;
+}
+.mv-window .mv-tools {
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+.rv-stage.rv-turns {
+  align-self: start;
+  height: auto;
+  background: var(--g1);
+  color: var(--text);
+  user-select: auto;
+}
+.rv-stage.rv-turns .rv-shown {
+  background: var(--g1);
+}
+.rv-turns .rv-shown:empty {
+  display: none;
+}
+.rv-turntable {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px;
+}
+.rv-turns .mv-stage {
+  height: clamp(260px, 100dvh - 520px, 720px);
+}
+.rv-turns + .rv-others button {
+  flex: none;
+  height: 132px;
+}
+.rv-model {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.stage-model {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: 12px;
 }
 .turntable-view,
 .turntable-view canvas {
@@ -7805,5 +7933,14 @@ body:has(.rv-bar) .toasts {
   .path-step:not(:last-child)::after {
     content: "↓";
     position: static;
+  }
+}
+@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+  .mv-stage-tools button {
+    width: 44px;
+    height: 44px;
+  }
+  .mv-part {
+    min-height: 44px;
   }
 }

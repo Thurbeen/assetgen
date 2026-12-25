@@ -46,18 +46,19 @@ let unreadable = "";
 let working = false;
 let asking = false;
 let saves: Promise<unknown> = Promise.resolve();
-const unticked = new Set<string>();
+const tickedIds = new Set<string>();
 const typed = new Map<string, string>();
 const refusals = new Map<string, string>();
 const notCreated = new Map<string, { why: string; cause: string }>();
 
 const shownRows = () => (rows ?? []).filter(({ state }) => state !== "dismissed");
 const waitingRows = () => (rows ?? []).filter(({ state }) => state === "proposed");
-const ticked = () => waitingRows().filter(({ id }) => !unticked.has(id));
+const ticked = () => waitingRows().filter(({ id }) => tickedIds.has(id));
 const rowAt = (target: Element) => {
   const id = target.closest<HTMLElement>("[data-row]")?.dataset.row;
   return rows?.find((row) => row.id === id);
 };
+const isKnown = (id: string) => ideaOf(id) !== undefined;
 const isReady = (id: string) => ideaOf(id)?.state === "ready";
 const causeOf = (row: Row) => JSON.stringify([row, row.entries.map(isReady)]);
 const counted = (n: number) => `${n} ${n === 1 ? "asset" : "assets"}`;
@@ -159,8 +160,8 @@ async function changeIdeas(row: Row) {
   const drawn = await pickIdeas({
     id: row.name,
     kind,
-    entries: entries.filter(isReady),
-    ...(subject && isReady(subject) ? { subject } : {}),
+    entries: entries.filter(isKnown),
+    ...(subject && isKnown(subject) ? { subject } : {}),
     ...(pose ? { pose } : {}),
   });
   if (drawn) await save(row.id, { subject: "", ...drawn });
@@ -283,7 +284,7 @@ export function initIdeaList(options: { base: string; toast: typeof notify }) {
     const at = fieldOf(target);
     if (!at) return;
     if (at.field.name !== "tick") return saveField(at.row, at.field.name as Field, at.field.value);
-    if (!unticked.delete(at.row.id)) unticked.add(at.row.id);
+    if (!tickedIds.delete(at.row.id)) tickedIds.add(at.row.id);
     redraw();
   });
 }
@@ -314,14 +315,15 @@ function from({ entries, subject, kind, pose, state, name }: Row, off: string): 
     )
     .join("");
   const more = known.length > FACES ? `<span class="muted">+${known.length - FACES}</span>` : "";
-  const lost = state === "proposed" ? entries.filter((id) => !isReady(id)).length : 0;
+  const drafts = state === "proposed" ? known.filter(({ id }) => !isReady(id)).length : 0;
+  const lost = state === "proposed" ? entries.length - known.length : 0;
   const change =
     state === "proposed"
       ? `<button type="button" class="btn ghost" data-action="list-ideas" aria-label="Change the ideas of ${esc(name)}"${off}>Change</button>`
       : "";
   const kept = subject && ideaOf(subject)?.title;
   const stands = poseName(pose ?? usualPoseOf({ id: name, kind }));
-  return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${kept ? `<p class="muted">Subject: ${esc(kept)}${stands ? `. ${stands}` : ""}</p>` : ""}${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer ready.</p>` : ""}</div>`;
+  return `<div class="list-from"><span class="list-label">From these ideas</span><div>${faces || (entries.length ? "" : `<span class="muted">none</span>`)}${more}${change}</div>${kept ? `<p class="muted">Subject: ${esc(kept)}${stands ? `. ${stands}` : ""}</p>` : ""}${drafts ? `<p class="muted">${drafts} of its ideas ${drafts === 1 ? "is a draft: mark it" : "are drafts: mark them"} ready before you create the asset.</p>` : ""}${lost ? `<p class="muted">${lost} of its ideas ${lost === 1 ? "is" : "are"} no longer on the board.</p>` : ""}</div>`;
 }
 
 function listRow(row: Row): string {
@@ -339,7 +341,7 @@ function listRow(row: Row): string {
     ]),
   ].join(" ");
   const chip = made ? ["done", "Created"] : ["queued", "Proposed"];
-  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}${row.pose ? ` data-pose="${esc(row.pose)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && !unticked.has(id) ? " checked" : ""}${off}>
+  return `<li class="list-row" data-row="${esc(id)}" data-entries="${esc(row.entries.join(" "))}"${row.subject ? ` data-subject="${esc(row.subject)}"` : ""}${row.pose ? ` data-pose="${esc(row.pose)}"` : ""}><input type="checkbox" id="tick-${esc(id)}" name="tick" aria-label="Create ${esc(name)}"${!made && tickedIds.has(id) ? " checked" : ""}${off}>
     <label class="list-name"><span class="list-label">Name</span><input class="mono" id="name-${esc(id)}" name="name" autocomplete="off" spellcheck="false" maxlength="${limits?.assetName}" value="${now("name", name)}"${off}></label>
     <label class="list-kind"><span class="list-label">Kind</span><select id="kind-${esc(id)}" name="kind"${off}>${kinds.map((one) => `<option${one === kind ? " selected" : ""}>${esc(one)}</option>`).join("")}</select></label>
     <label class="list-prompt"><span class="list-label">What it is</span><textarea id="prompt-${esc(id)}" name="prompt" rows="2" maxlength="${limits?.note}"${off}>${now("prompt", prompt)}</textarea><span class="muted">${proposed_by === PERSON ? "proposed from the ready ideas" : `proposed by ${esc(proposed_by)}`}</span></label>

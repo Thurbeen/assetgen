@@ -102,7 +102,7 @@ There is no rest pose for more than four legs or for none, because no wording tr
 
 ## The asset list
 
-The Asset list tab (`/ideas?tab=assets`) turns ready ideas into assets in one go. Propose a list adds one row per group that holds a ready idea and one per ready written idea outside a group. A person edits the rows, ticks the ones to make and creates them. Nothing is drawn before that.
+The Asset list tab (`/ideas?tab=assets`) turns ready ideas into assets in one go. Propose a list adds one row per group that holds a ready idea and one per ready written idea outside a group. A person edits the rows, ticks the ones to make and creates them; no row starts ticked. Nothing is drawn before that.
 
 ```sh
 thurcast asset propose
@@ -111,7 +111,7 @@ thurcast asset proposals
 thurcast asset edit-proposal 5b1e9c40d2f7 --name rope-coil --prompt "A coil of thick rope"
 ```
 
-Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole.
+Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. A wanted asset may name draft ideas; creating it needs them ready. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole.
 
 An agent proposes and edits rows. Only a person creates assets from the list or dismisses a row. A request to create carries each row as the person saw it, and a row that changed since is refused instead of created.
 

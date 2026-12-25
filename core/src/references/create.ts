@@ -126,19 +126,26 @@ export function usesByEntry(store: string): Map<string, Use[]> {
 export const withSubject = (ids: string[], subject: string | undefined): string[] =>
   subject ? [...new Set([subject, ...ids])] : ids;
 
-export function chosen(library: Reference[], ids: string[], subject?: string): Reference[] {
+export function planned(library: Reference[], ids: string[], subject?: string): Reference[] {
   const entries = [...new Set(withSubject(ids, subject))].map((id) => {
     const entry = library.find((candidate) => candidate.id === id);
     if (!entry) throw new Refusal(`no entry ${id} in the library`);
-    if (entry.state !== "ready") throw new Refusal(`${entry.title} (${id}) is a draft: mark it ready to use it`);
     return entry;
   });
   const named = entries.find(({ id }) => id === subject);
-  if (named && !isUsable(named))
+  if (named && !named.picture)
     throw new Refusal(`${named.title} (${named.id}) has no picture: only a picture can be the subject`);
-  if (entries.filter(isUsable).length > MAX_STYLE_IMAGES)
+  if (entries.filter(({ picture }) => picture).length > MAX_STYLE_IMAGES)
     throw new Refusal(`an image is drawn from at most ${MAX_STYLE_IMAGES} pictures: choose fewer`);
   return entries;
+}
+
+export function refuseDrafts(entries: Reference[], row?: string) {
+  const draft = entries.find(({ state }) => state !== "ready");
+  if (draft)
+    throw new Refusal(
+      `${row === undefined ? "" : `${row}: `}${draft.title} (${draft.id}) is a draft: mark it ready to use it`,
+    );
 }
 
 type Sample = { entry: Usable; still: Picture["stills"][number]; at: number };
@@ -236,7 +243,8 @@ export async function createWhileHeld(store: string, project: ProjectConfig, ask
   const pose = poseOf(project, asked);
   const confirmed = inForce(readDirections(store));
   const subject = asked.subject || undefined;
-  const entries = chosen(readLibrary(store), asked.entries ?? leadingWith(store, subject), subject);
+  const entries = planned(readLibrary(store), asked.entries ?? leadingWith(store, subject), subject);
+  refuseDrafts(entries);
   const samples = samplesOf(entries.filter(isUsable), subject);
   const form = subject ? samples[0] : undefined;
   const others = form ? samples.slice(1) : samples;

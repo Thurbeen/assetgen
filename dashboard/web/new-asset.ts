@@ -60,7 +60,7 @@ function option(idea: Idea, ticked: boolean): string {
   const face = isPicture(idea)
     ? `<img loading="lazy" decoding="async" src="${esc(still)}" alt="">`
     : `<span class="idea-words" aria-hidden="true">${esc(idea.note)}</span>`;
-  return `<label><input type="checkbox" name="entries" value="${esc(id)}"${isPicture(idea) ? " data-picture" : ""}${ticked ? " checked" : ""}>${face}<span>${esc(title)}</span></label>`;
+  return `<label><input type="checkbox" name="entries" value="${esc(id)}"${isPicture(idea) ? " data-picture" : ""}${ticked ? " checked" : ""}>${face}<span>${esc(title)}${idea.state === "draft" ? " (draft)" : ""}</span></label>`;
 }
 
 const picturesIn = (entries: string[]) =>
@@ -94,12 +94,14 @@ function poseField({ id, kind, subject, pose }: Drawn): string {
 
 export const poseName = (pose: string | null | undefined): string => (pose && POSES[pose]) || "";
 
-function ideasField(drawn: Drawn): string {
+const READY = "Ready ideas to draw from";
+
+function ideasField(drawn: Drawn, legend = READY, drafts: string[] = []): string {
   const { entries } = drawn;
-  const ready = ideas().filter(({ state }) => state === "ready");
-  return `<fieldset><legend>Ready ideas to draw from${ready.length ? ` <span class="new-asset-count muted" role="status">${countOf(entries)}</span>` : ""}</legend>${
-    ready.length
-      ? `<div class="new-asset-ideas">${ready.map((idea) => option(idea, entries.includes(idea.id))).join("")}</div>`
+  const offered = ideas().filter(({ id, state }) => state === "ready" || drafts.includes(id));
+  return `<fieldset><legend>${legend}${offered.length ? ` <span class="new-asset-count muted" role="status">${countOf(entries)}</span>` : ""}</legend>${
+    offered.length
+      ? `<div class="new-asset-ideas">${offered.map((idea) => option(idea, entries.includes(idea.id))).join("")}</div>`
       : `<p class="muted">No idea is ready. The asset is drawn from its description and the style text alone.</p>`
   }</fieldset>${subjectField(drawn)}${poseField(drawn)}`;
 }
@@ -122,7 +124,7 @@ function form(asked: Asked, why: string, leftOut: number): string {
 export async function pickIdeas(drawn: Drawn): Promise<Omit<Drawn, "id" | "kind"> | undefined> {
   const why = tooMany(drawn.entries);
   const answered = await choose(
-    `<h3 id="${HEADING}">Ideas ${esc(drawn.id)} comes from</h3>${ideasField(drawn)}${reasonField(why)}`,
+    `<h3 id="${HEADING}">Ideas ${esc(drawn.id)} comes from</h3>${ideasField(drawn, "Ready ideas, and the drafts it already names", drawn.entries)}${reasonField(why)}`,
     "Use these",
     { className: "new-asset", labelledBy: HEADING, confirmDisabled: why !== "" },
   );
