@@ -317,8 +317,10 @@ describe("thurcast status names every standing a batch can have", () => {
       await until(() => statusOf(at).running.length > 0, "a job is running");
       const status = statusOf(at);
       assert.deepEqual([...new Set(status.running.map(({ batch }) => batch))], ["newer"]);
-      assert.equal(standingOf(status, "newer")?.standing, "running");
-      assert.notEqual(standingOf(status, "older")?.standing, "running");
+      assert.deepEqual(
+        status.batches.map(({ name, standing }) => [name, standing]),
+        [["newer", "running"]],
+      );
       const lines = linesOf(at);
       assert.match(lines, /running\s+newer {2}anvil concept, on this machine/);
       assert.doesNotMatch(lines, /running\s+older/);

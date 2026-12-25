@@ -1,4 +1,5 @@
 import { applyReviews, entryProblems, loadManifests, planBatch, readReviews, type StagePlan } from "./plan.ts";
+import { type RecordedEvent, ranByAnotherBatch, readEvents } from "./journal.ts";
 import { readQueue } from "./queue.ts";
 import type { BatchState, QueueEntry } from "./schema.ts";
 
@@ -40,7 +41,11 @@ export function queueReport(store: string): QueueReport {
   };
 }
 
-function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | undefined): StageStatus {
+function stageStatus(
+  plan: StagePlan,
+  noteOf: (plan: StagePlan) => string | undefined,
+  events: RecordedEvent[],
+): StageStatus {
   const note = noteOf(plan);
   const noted = note ? { note } : {};
   if (plan.kind === "waiting") return { stage: plan.stage, state: "queued", waiting: plan.reason };
@@ -72,6 +77,9 @@ function stageStatus(plan: StagePlan, noteOf: (plan: StagePlan) => string | unde
       job_key: previous.job_key,
       note: previous.stop?.reason ?? "",
     };
+  const elsewhere =
+    previous?.state === "running" ? ranByAnotherBatch(events, previous.job_key, plan.batch.name) : undefined;
+  if (elsewhere) return { stage: plan.stage, state: "queued", note: `running in batch ${elsewhere}` };
   if (previous?.state === "running")
     return { stage: plan.stage, state: "running", round: plan.round, job_key: previous.job_key };
   return {
@@ -90,6 +98,7 @@ export function statusReport(store: string): StatusReport {
   );
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const noteOf = (plan: StagePlan) => (plan.kind === "done" ? decisions.get(plan.record)?.note : undefined);
+  const events = readEvents(store);
   return {
     store,
     batches: entries.map((entry) => {
@@ -102,7 +111,7 @@ export function statusReport(store: string): StatusReport {
         ...(entry.stop ? { stop: entry.stop } : {}),
         assets: entry.batch.assets.map(({ id }) => ({
           id,
-          stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf)),
+          stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf, events)),
         })),
       };
     }),

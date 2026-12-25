@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
-import { type RecordedEvent, readEvents, readLogTail } from "./runner/journal.ts";
+import { type RecordedEvent, ranByAnotherBatch, readEvents, readLogTail } from "./runner/journal.ts";
 import {
   applyReviews,
   checksNotPassed,
@@ -200,12 +200,6 @@ function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step
   const start = mine.findLast((event) => event.type === "thurcast.stage.running");
   const end = start && mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "thurcast.stage.running");
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
-}
-
-function ranByAnotherBatch(events: RecordedEvent[], jobKey: string | undefined, batch: string): string | undefined {
-  const start = events.findLast((event) => event.type === "thurcast.stage.running" && event.data.job_key === jobKey);
-  const runner = start?.data.batch;
-  return typeof runner === "string" && runner !== batch ? runner : undefined;
 }
 
 function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
