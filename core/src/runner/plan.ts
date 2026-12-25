@@ -300,11 +300,13 @@ function stalePinOf(store: string, asset: string, pins: Pin[]): string | undefin
 
 function unapprovedOf(
   manifest: Manifest | undefined,
-  approved: { stage: string; round: string }[],
+  approved: { stage: string; round: string; gate?: Gate }[],
 ): string | undefined {
-  for (const { stage, round } of approved) {
-    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state ?? "not produced";
-    if (state !== "approved") return `${stage} in round ${round} is ${state}: this batch waits for its approval`;
+  for (const { stage, round, gate = "owner" } of approved) {
+    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state;
+    const waitsFor = gate === "owner" ? "waits for its approval" : `needs it ${GATE_NEEDS[gate]}`;
+    if (!state || RANK[state] < RANK[GATE_NEEDS[gate]])
+      return `${stage} in round ${round} is ${state ?? "not produced"}: this batch ${waitsFor}`;
   }
   return undefined;
 }
@@ -430,7 +432,7 @@ function planAsset(
               isSameRun: ({ record }) => record.run?.batch === batch.name,
               ...answering,
             })
-          : regeneratedPlacement(placed, { producers, batch: batch.name, from: startsFrom });
+          : regeneratedPlacement(placed, { producers, round: batch.round, from: startsFrom });
       const redrawn = startsFrom === undefined ? undefined : roundToRedraw(placed, startsFrom, definition.stage);
       if (redrawn !== undefined) redo = { of: redrawn, comment: batch.regenerates?.comment ?? "" };
       if (answering) redo ??= { of: answering.redone.round, comment: answering.comment };

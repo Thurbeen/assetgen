@@ -21,11 +21,11 @@ thurcast asset compare lantern
 
 | Answer | Meaning |
 | --- | --- |
-| runs again | with its recorded settings, placement, GPU type and account, on the new results of the steps before it |
+| runs again | with its recorded settings, placement and account, on the new results of the steps before it |
 | kept | it comes before `--from`, or nothing changes in it; the new version points at the old result |
 | not part of it | nothing that runs again uses it; it stays in the old version |
 | waits | it needs a step that cannot run, or a choice the person makes among the new results |
-| cannot be repeated | it was made outside Thurcast, or the batch that defined it is no longer in the queue |
+| cannot be repeated | it was made outside Thurcast, the batch that defined it is no longer in the queue, or it is the one pick or texture an asset has |
 
 After a step made outside, make the new file from the new picture and add it with `thurcast asset add-model ASSET MODEL.glb --still RENDER.png`. It joins the new version, because a step belongs to the version that made its input.
 
@@ -33,7 +33,9 @@ After a step made outside, make the new file from the new picture and add it wit
 
 A new version is a batch like any other: the same holds, limits, agent cap and switches apply. One that rents is queued on hold, and the answer gives the expected cost, the limits and the commands that release and start it. A rented step keeps the GPU list and the limits of the batch that ran it. Any other version is queued and run at once, or waits when a run already works on the store.
 
-Regenerating approves nothing. Each new result waits for its review as its gate says.
+Regenerating approves nothing. Each new result waits for its review as its gate says. When two batches put a gate on the same step, the stricter one holds. A kept step must stay past its gate: sending it to redo holds the new version.
+
+One texture job runs per asset. When the texture of an asset with shape tries already ran, no other cutout seed or shape try can be picked, so its new version stops before that pick. `--dry-run` says so before anything runs.
 
 Several assets take one comment and share one title. Assets with the same steps go in one batch, the others in a batch each.
 

@@ -67,10 +67,9 @@ function giveNewSeeds(params: Params, used: Set<number>): string[][] {
 
 export type StepSettings = { label: string; recorded: Params; asTyped: boolean };
 
-function newValueOf({ label, recorded, asTyped }: StepSettings, { key, to }: Edit, place: string[]): unknown {
+function newValueOf({ label, asTyped }: StepSettings, { key, to }: Edit, old: unknown): unknown {
   if ("value" in to) return to.value;
   if ("typed" in to) return typedValue(to.typed, { asTyped });
-  const old = valueAt(recorded, place);
   if (typeof old !== "string")
     throw new Refusal(`${key} of ${label} is ${JSON.stringify(old)}, not a text: give its new value with =`);
   return old + to.added;
@@ -85,13 +84,16 @@ export function changed(
   const touched = new Map<string, { place: string[]; added?: string }>();
   for (const place of usedSeeds ? giveNewSeeds(params, usedSeeds) : []) touched.set(place.join("."), { place });
   for (const edit of edits) {
-    const place = placeOf(step.recorded, edit.key);
+    const place = placeOf(params, edit.key);
     if (!place)
       throw new Refusal(
         `${step.label} has no setting ${edit.key}: it has ${keysIn(step.recorded).join(", ") || "none that is recorded"}`,
       );
-    put(params, place, newValueOf(step, edit, place));
-    touched.set(edit.key, { place, ...("added" in edit.to ? { added: edit.to.added } : {}) });
+    put(params, place, newValueOf(step, edit, valueAt(params, place)));
+    const before = touched.get(edit.key);
+    const isOnlyAdded = !before || before.added !== undefined;
+    const added = "added" in edit.to && isOnlyAdded ? { added: (before?.added ?? "") + edit.to.added } : {};
+    touched.set(edit.key, { place, ...added });
   }
   const changes = [...touched].flatMap(([key, { place, added }]): SettingChange[] => {
     const [old, now] = [valueAt(step.recorded, place), valueAt(params, place)];

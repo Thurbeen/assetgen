@@ -142,9 +142,9 @@ const BatchAsset = Type.Object(
       }),
     ),
     approved: Type.Optional(
-      Type.Array(Type.Object({ stage: Name, round: Name }, closed), {
+      Type.Array(Type.Object({ stage: Name, round: Name, gate: Type.Optional(Gate) }, closed), {
         description:
-          "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch still to run waits while one is not",
+          "stage records of the asset, from an earlier batch, that must stay approved, or stay past the gate they name: every stage of this batch still to run waits while one is not",
       }),
     ),
     brief: Type.Optional(

@@ -7,13 +7,13 @@ import { own } from "./runner/files.ts";
 import { canonicalJson, jobKey } from "./runner/key.ts";
 import { batchThatRan } from "./runner/local.ts";
 import { assertAssetName } from "./runner/names.ts";
-import { fileWithinRound, GATE_NEEDS, isProduced, RANK, reviewedManifest } from "./runner/plan.ts";
+import { fileWithinRound, GATE_NEEDS, isProduced, loadManifest, RANK, reviewedManifest } from "./runner/plan.ts";
 import { assertRunnerStore, readQueue, Refusal } from "./runner/queue.ts";
-import type { Batch, QueueEntry } from "./runner/schema.ts";
+import type { Batch, Gate, QueueEntry } from "./runner/schema.ts";
 import { regenerateTitle, stepLabel } from "./runner/titles.ts";
-import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "./seeds.ts";
+import { GATE_2_STAGE, seedsOf, TEXTURE_STAGE, WINNER_STAGE } from "./seeds.ts";
 import { changed, type Edit, type NewValue, type Params, seedsIn, type SettingChange } from "./setting-changes.ts";
-import { type AssetVersion, lastOfEachStage, type VersionStep, versionsOf } from "./versions.ts";
+import { type AssetVersion, isRoundOf, lastOfEachStage, type VersionStep, versionsOf } from "./versions.ts";
 
 const ADDED_MODEL_TOOL = "added-model";
 const BATCH_PREFIX = "regenerate";
@@ -36,6 +36,7 @@ export type PlannedStep = {
 
 type BatchStage = Batch["stages"][number];
 type BatchSpec = Batch["assets"][number];
+type Approval = NonNullable<BatchSpec["approved"]>[number];
 type Part = Pick<Batch, "workers" | "stages"> & { spec: BatchSpec; project: string };
 
 export type AssetPlan = {
@@ -151,21 +152,25 @@ function inputsOf(step: Read, asset: string, inThisVersion: FilesMade, inAnyVers
 
 function givesAChoice({ id, recorded }: Read): boolean {
   const files = Object.keys(recorded.record.outputs);
-  return (
-    id === WINNER_STAGE ||
-    (id === PREVIEW_STAGE && designsIn(files) > 1) ||
-    (id === GATE_2_STAGE && seedsOf(files).size > 1)
-  );
+  return (id === PREVIEW_STAGE && designsIn(files) > 1) || (id === GATE_2_STAGE && seedsOf(files).size > 1);
 }
 
 const ADD_THE_FILE = "made outside Thurcast: add the new file with thurcast asset add-model";
 const BATCH_IS_GONE = "the batch that defined this step is no longer in the queue";
 
+const PICKED_ONCE = "its pick starts the texture, and one texture job runs per asset: compare the shape tries instead";
+
 type Outcome = { does: Does; reason?: string };
 
 function outcomeOf(
   step: Pick<Step, "isOutside" | "definition" | "inputs" | "producers" | "changes"> & Read,
-  { earlier, isBeforeTheFirst, everyStep }: { earlier: Step[]; isBeforeTheFirst: boolean; everyStep: boolean },
+  {
+    asset,
+    earlier,
+    isBeforeTheFirst,
+    everyStep,
+    isTextured,
+  }: { asset: string; earlier: Step[]; isBeforeTheFirst: boolean; everyStep: boolean; isTextured: boolean },
 ): Outcome {
   if (isBeforeTheFirst) return { does: "kept" };
   const { producers } = step;
@@ -177,7 +182,13 @@ function outcomeOf(
   const missing = producers.find(({ does }) => does === "cannot" || does === "waits");
   if (missing) return { does: "waits", reason: `waits for ${missing.label}` };
   const choice = producers.find((producer) => producer.does === "runs" && givesAChoice(producer));
+  if (choice?.id === GATE_2_STAGE && isTextured)
+    return {
+      does: "cannot",
+      reason: `the texture of ${asset} already ran, so no other seed of ${choice.label} can be picked: one texture job runs per asset`,
+    };
   if (choice) return { does: "waits", reason: `waits for your choice at ${choice.label}, which starts it` };
+  if (step.id === WINNER_STAGE) return { does: "cannot", reason: PICKED_ONCE };
   if (!step.definition) return { does: "cannot", reason: BATCH_IS_GONE };
   const lost = step.inputs.find(({ origin }) => origin === "unknown");
   if (lost) return { does: "cannot", reason: `no record of the asset holds its input ${lost.name}` };
@@ -237,18 +248,28 @@ function refuseTheSameJob(ofEveryVersion: VersionStep[], asset: string, step: St
     );
 }
 
-function kindOfGate(consumer: Step, producer: Read) {
-  const { source } = consumer;
-  if (!consumer.definition?.needs.includes(producer.id)) return undefined;
-  return source?.stages.find(({ stage }) => stage === producer.id)?.gate ?? "checks";
+const OPEN_TO_ALL: Gate = "checks";
+
+const strictest = (gates: Gate[]): Gate =>
+  gates.reduce((most, gate) => (RANK[GATE_NEEDS[gate]] > RANK[GATE_NEEDS[most]] ? gate : most), OPEN_TO_ALL);
+
+const approvalsIn = ({ source }: Read, asset: string): Approval[] =>
+  source?.assets.find(({ id }) => id === asset)?.approved ?? [];
+
+function gateBefore(asset: string, consumer: Step, producer: Read): Gate {
+  const { source, definition } = consumer;
+  const isNeeded = definition?.needs.includes(producer.id);
+  const needed = isNeeded ? source?.stages.find(({ stage }) => stage === producer.id)?.gate : undefined;
+  const approved = approvalsIn(consumer, asset).filter(({ stage }) => stage === producer.id);
+  return strictest([...(needed ? [needed] : []), ...approved.map(({ gate }) => gate ?? "owner")]);
 }
 
 function refuseAClosedGate(asset: string, consumer: Step, kept: Step) {
-  const gate = kindOfGate(consumer, kept);
+  const needs = GATE_NEEDS[gateBefore(asset, consumer, kept)];
   const { state } = kept.recorded.record;
-  if (gate && RANK[state] < RANK[GATE_NEEDS[gate]])
+  if (RANK[state] < RANK[needs])
     throw new Refusal(
-      `${kept.label} of ${asset} is kept and it is ${state}, and ${consumer.label} needs it ${GATE_NEEDS[gate]}: start from ${kept.id}, or review it first`,
+      `${kept.label} of ${asset} is kept and it is ${state}, and ${consumer.label} needs it ${needs}: start from ${kept.id}, or review it first`,
     );
 }
 
@@ -266,20 +287,21 @@ function takesOf(asset: string, consumer: Step, producer: Step): BatchStage["tak
   return { [producer.id]: Object.fromEntries(given) };
 }
 
-function stageOf(asset: string, step: Step, worker: string, needsApproval: boolean): BatchStage {
+function stageOf(asset: string, step: Step, worker: string, gate: Gate): BatchStage {
   const running = step.producers.filter(({ does }) => does === "runs");
   const { takes: _before, ...definition } = step.definition as BatchStage;
   const takes = Object.assign({}, ...running.map((producer) => takesOf(asset, step, producer)));
-  const { placement, account } = step.recorded.record.run?.where ?? {};
+  const { placement, account, gpu } = step.recorded.record.run?.where ?? {};
   return {
     ...definition,
     worker,
     needs: running.map(({ id }) => id),
     ...(Object.keys(takes).length ? { takes } : {}),
     params: {},
-    ...(needsApproval ? { gate: "owner" as const } : {}),
+    gate,
     ...(placement ? { placement } : {}),
     ...(account ? { account } : {}),
+    ...(placement === "local" && gpu?.name ? { gpu: gpu.name } : {}),
   };
 }
 
@@ -311,35 +333,39 @@ function addTheWorkerItAsks(workers: Batch["workers"], { params, source, label }
     throw new Refusal(`${label} asks the worker ${name}, and two batches define it differently: use --from`);
 }
 
-type Approval = { stage: string; round: string };
-
-function approvalsOf(asset: string, running: Step[], steps: Step[]) {
-  const kept: Approval[] = [];
-  const asked = new Set<string>();
-  const add = (approval: Approval) => {
-    if (!kept.some(({ stage, round }) => stage === approval.stage && round === approval.round)) kept.push(approval);
+function approvalsToKeep(asset: string, running: Step[]): Approval[] {
+  const kept = new Map<string, Approval>();
+  const runs = new Set(running.map(({ id }) => id));
+  const add = ({ stage, round, gate = "owner" }: Approval) => {
+    const key = `${stage}/${round}`;
+    const both = strictest([gate, ...(kept.has(key) ? [kept.get(key)?.gate ?? "owner"] : [])]);
+    kept.set(key, { stage, round, ...(both === "owner" ? {} : { gate: both }) });
   };
   for (const step of running) {
-    for (const approval of step.source?.assets.find(({ id }) => id === asset)?.approved ?? [])
-      if (steps.some(({ id, does }) => id === approval.stage && does === "runs")) asked.add(approval.stage);
-      else add(approval);
+    for (const approval of approvalsIn(step, asset)) if (!runs.has(approval.stage)) add(approval);
     for (const producer of step.producers)
-      if (producer.does === "kept" && kindOfGate(step, producer) === "owner")
-        add({ stage: producer.id, round: producer.recorded.round });
+      if (producer.does === "kept")
+        add({ stage: producer.id, round: producer.recorded.round, gate: gateBefore(asset, step, producer) });
   }
-  return { kept, asked };
+  return [...kept.values()];
+}
+
+function gateOf(asset: string, step: Step, running: Step[]): Gate {
+  const consumers = running.filter(({ producers }) => producers.some(({ id }) => id === step.id));
+  const own = step.definition?.gate ?? OPEN_TO_ALL;
+  return strictest([own, ...consumers.map((consumer) => gateBefore(asset, consumer, step))]);
 }
 
 function partOf(manifest: Manifest, asset: string, steps: Step[]): Part {
   const running = steps.filter(({ does }) => does === "runs");
   const workers: Batch["workers"] = {};
-  const { kept, asked } = approvalsOf(asset, running, steps);
+  const kept = approvalsToKeep(asset, running);
   const stages = running.map((step) => {
     const { worker: name } = step.definition as BatchStage;
     const worker = own(step.source?.workers ?? {}, name) as Batch["workers"][string];
     const added = addWorker(workers, name, worker);
     addTheWorkerItAsks(workers, step);
-    return stageOf(asset, step, added, asked.has(step.id));
+    return stageOf(asset, step, added, gateOf(asset, step, running));
   });
   const pins = running.map((step) => [step.id, pinsOf(step)] as const).filter(([, each]) => Object.keys(each).length);
   const brief = running[0]?.source?.assets.find(({ id }) => id === asset)?.brief;
@@ -412,6 +438,7 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
   const ofEveryVersion = versions.flatMap(({ steps }) => steps.filter(({ kept }) => !kept));
   for (const step of ofEveryVersion) inAnyVersion.add(readStep([], asset, step));
 
+  const isTextured = ofEveryVersion.some(({ stage, record }) => stage === TEXTURE_STAGE && isProduced(record));
   const steps: Step[] = [];
   for (const [index, each] of read.entries()) {
     const isBeforeTheFirst = index < first;
@@ -426,7 +453,7 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
     const ids = new Set(inputs.flatMap((input) => fromStep(input)?.from.id ?? []));
     const producers = steps.filter(({ id }) => ids.has(id));
     const step = { ...each, params, changes, inputs, producers };
-    const outcome = outcomeOf(step, { earlier: steps, isBeforeTheFirst, everyStep });
+    const outcome = outcomeOf(step, { asset, earlier: steps, isBeforeTheFirst, everyStep, isTextured });
     if (own.length && outcome.does !== "runs" && outcome.does !== "kept")
       throw new Refusal(`${each.label} does not run again (${outcome.reason}): it takes no change`);
     steps.push({ ...step, ...outcome });
@@ -447,11 +474,11 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
     (entry) =>
       isStillToRun(entry) &&
       startsFrom(entry, asset) !== undefined &&
-      !ofEveryVersion.some(({ record }) => record.run?.batch === entry.batch.name),
-  ).length;
+      !ofEveryVersion.some(({ round }) => isRoundOf(entry.batch.round, round)),
+  );
   const plan: AssetPlan = {
     asset,
-    version: (versions.at(-1)?.number ?? 0) + queuedBefore + 1,
+    version: (versions.at(-1)?.number ?? 0) + new Set(queuedBefore.map(({ batch }) => batch.round)).size + 1,
     from_version: chosen.number,
     steps: steps.map((step) => ({
       step: step.id,
@@ -467,8 +494,9 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
   return plan;
 }
 
-function* freeNames(queue: QueueEntry[]) {
-  const taken = new Set(queue.map(({ batch }) => batch.name));
+function* freeNames(store: string, assets: string[]) {
+  const rounds = assets.flatMap((asset) => Object.keys(loadManifest(store, asset)?.rounds ?? {}));
+  const taken = new Set([...readQueue(store).map(({ batch }) => batch.name), ...rounds]);
   for (let n = 1; ; n += 1) if (!taken.has(`${BATCH_PREFIX}-${n}`)) yield `${BATCH_PREFIX}-${n}`;
 }
 
@@ -476,11 +504,9 @@ export function regenerateBatches(store: string, plans: AssetPlan[], comment: st
   const alike = Map.groupBy(plans, ({ part: { project, workers, stages } }) =>
     canonicalJson({ project, workers, stages }),
   );
-  const title = regenerateTitle(
-    plans.map(({ asset }) => asset),
-    comment,
-  );
-  const names = freeNames(readQueue(store));
+  const assets = plans.map(({ asset }) => asset);
+  const title = regenerateTitle(assets, comment);
+  const names = freeNames(store, assets);
   return [...alike.values()].map((together) => {
     const name = names.next().value as string;
     const [{ part }] = together as [AssetPlan];

@@ -140,13 +140,18 @@ export function placementOf(placed: PlacedStep[], job: StepToPlace): Placement {
   return { version: newest + 1, from: madeFrom };
 }
 
-export type StepToRegenerate = { producers: PlacedStep[]; batch: string; from: number };
+export const isRoundOf = (first: string, round: string) => round === first || round.startsWith(`${first}-`);
 
-export function regeneratedPlacement(placed: PlacedStep[], { producers, batch, from }: StepToRegenerate): Placement {
-  const mine = placed.filter(({ record }) => record.run?.batch === batch);
+export type StepToRegenerate = { producers: PlacedStep[]; round: string; from: number };
+
+export function regeneratedPlacement(placed: PlacedStep[], { producers, round, from }: StepToRegenerate): Placement {
+  const mine = placed.filter((step) => isRoundOf(round, step.round));
   const madeFrom = producers.filter((step) => mine.includes(step)).map(({ version }) => version);
-  const [first] = mine;
-  if (first) return { version: madeFrom.length ? Math.max(...madeFrom) : first.version, from };
+  if (mine.length)
+    return {
+      version: madeFrom.length ? Math.max(...madeFrom) : Math.min(...mine.map(({ version }) => version)),
+      from,
+    };
   return { version: Math.max(0, ...placed.map(({ version }) => version)) + 1, from };
 }
 

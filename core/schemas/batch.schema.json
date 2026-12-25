@@ -444,11 +444,15 @@
                   "type": "string",
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
                   "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+                },
+                "gate": {
+                  "enum": ["checks", "qa", "owner"],
+                  "description": "what the stage's outputs must reach before a later stage starts from them: checked, qa-passed or approved"
                 }
               },
               "additionalProperties": false
             },
-            "description": "stage records of the asset, from an earlier batch, that must stay approved: every stage of this batch still to run waits while one is not"
+            "description": "stage records of the asset, from an earlier batch, that must stay approved, or stay past the gate they name: every stage of this batch still to run waits while one is not"
           },
           "brief": {
             "type": "object",

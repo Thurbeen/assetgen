@@ -26,7 +26,7 @@ What it answers, step by step:
 
 - `runs again`, with each change, or `kept`.
 - `waits`: it needs a step that cannot run, or a choice of the person.
-- `cannot be repeated`: the reason is beside it. For a model made outside Thurcast, make the new file from the new picture, then `thurcast asset add-model ASSET MODEL.glb --still RENDER.png`: it joins the new version by its picture.
+- `cannot be repeated`: the reason is beside it. When the texture of the asset already ran, a new cutout or shape stops there: tell the person before you start. For a model made outside Thurcast, make the new file from the new picture, then `thurcast asset add-model ASSET MODEL.glb --still RENDER.png`: it joins the new version by its picture.
 
 A version that rents is queued on hold. After the person agreed to the cost, type the two commands of the answer: `thurcast batch resume BATCH`, then `thurcast batch run BATCH`. A refusal for the agent cap, a ceiling or a switch is for the person to settle ([rent.md](rent.md)).
 
