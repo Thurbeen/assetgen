@@ -179,7 +179,7 @@ test("an agent creates the assets of the list the person chose, and only those",
   );
   const again = run(at, "asset", "create-listed", first.id);
   assert.equal(again.code, 1, again.stdout);
-  assert.match(again.stderr, new RegExp(`${first.id} is created, not proposed: nothing was created`));
+  assert.match(again.stderr, new RegExp(`${first.name} already exists as an asset: nothing was created`));
   const notANumber = run(at, "direction", "confirm", "0x1");
   assert.equal(notANumber.code, 2, notANumber.stdout);
 
