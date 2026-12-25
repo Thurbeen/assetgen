@@ -1,7 +1,10 @@
 import { DEFAULT_MAX_COST, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
-import { readFinalList } from "./final-list.ts";
+import { type ListedImage, readFinalList } from "./final-list.ts";
 import { type ProjectConfig, readProject } from "./project/index.ts";
 import { forecastBatch, type StartForecast } from "./estimate.ts";
+import { OWNER } from "./decided-by.ts";
+import { type DirectionShown, directionShown } from "./references/direction.ts";
+import { type Linked, linkToIdeasOfPictures } from "./references/links.ts";
 import { heldForRelease } from "./runner/hold.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
 
@@ -18,12 +21,20 @@ export type FinalOptions = {
   "as-written"?: boolean | undefined;
 };
 
+type QueuedImages = { added: string; assets: string[]; direction: DirectionShown | null; linked: Linked[] };
+
+const picturesGiven = (images: ListedImage[]) =>
+  images.map(({ row, subject, styles }) => ({
+    asset: row.id,
+    sha256s: Object.values({ ...subject, ...styles }).map(({ sha256 }) => sha256),
+  }));
+
 export async function queueFinalImages(
   store: string,
   options: FinalOptions,
   agentTask: string | undefined,
   refuse: (message: string) => never,
-): Promise<{ added: string; assets: string[] } & StartForecast> {
+): Promise<QueuedImages & StartForecast> {
   if (!options.project) return refuse("final queue needs --project FILE");
   const maxCost = Number(options["max-cost"] ?? DEFAULT_MAX_COST);
   if (!(maxCost > 0 && Number.isFinite(maxCost))) return refuse("--max-cost takes a number of USD above 0");
@@ -33,9 +44,10 @@ export async function queueFinalImages(
   if (options.gpu !== undefined && options["any-gpu"]) return refuse("final queue takes --gpu or --any-gpu, not both");
   if (options.list !== undefined && options.asset) return refuse("final queue takes --list or --asset, not both");
   const listed = options.list === undefined ? undefined : await readFinalList(store, options.list);
+  const direction = directionShown(store);
   const batch = finalBatch(store, {
     project: typeof options.project === "string" ? readProject(options.project) : options.project,
-    sources: listed ? listedSources(listed.images) : pickedPreviews(store, options.asset ?? []),
+    sources: listed ? listedSources(listed.images, direction?.version) : pickedPreviews(store, options.asset ?? []),
     revision: options.revision ?? publishedCommit(),
     maxCost,
     asWritten: options["as-written"] ?? false,
@@ -47,5 +59,6 @@ export async function queueFinalImages(
   queueableBatch(store, batch);
   listed?.keepPictures();
   const entry = addToQueue(store, batch, "the final images", options.hold ? heldForRelease() : undefined);
-  return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id), ...forecast };
+  const linked = await linkToIdeasOfPictures(store, picturesGiven(listed?.images ?? []), agentTask ?? OWNER);
+  return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id), direction, linked, ...forecast };
 }

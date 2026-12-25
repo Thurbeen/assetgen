@@ -42,7 +42,7 @@
           },
           "state": {
             "enum": ["draft", "ready"],
-            "description": "a draft never feeds a direction, an image or a proposed asset; only a ready entry does"
+            "description": "only a ready entry feeds a direction or an asset created from ideas; final queue takes picture files and checks no entry"
           },
           "group": {
             "type": "string",

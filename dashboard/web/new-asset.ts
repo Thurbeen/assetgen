@@ -259,11 +259,13 @@ function howItWasDrawn({ drawn, direction, entries }: Origin): string {
   return [
     ...(drawn
       ? [
-          `Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.`,
+          direction === null
+            ? "Queued with no direction on record."
+            : `Queued while direction v${direction} was in force.`,
         ]
       : []),
     ...(copied ? ["The pictures were copied into the asset, so a later change on the board does not alter it."] : []),
-    ...(linked ? ["A linked idea was recorded afterwards; the images were not drawn from it."] : []),
+    ...(linked ? ["A linked idea says where the asset comes from; the link itself changes no image."] : []),
   ].join(" ");
 }
 

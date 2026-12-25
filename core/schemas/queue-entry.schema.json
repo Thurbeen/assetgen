@@ -497,7 +497,7 @@
                   "direction": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "the version of the artistic direction its style comes from"
+                    "description": "the version of the artistic direction its style comes from; for an image of a final queue list, whose prompt holds its own style, the one in force when it was queued"
                   },
                   "entries": {
                     "type": "array",

@@ -9,7 +9,13 @@ import { isOnlyALink, PROPOSAL_ID_BYTES, readProposals, saveProposals } from "./
 const UNKNOWN_KIND = "unknown";
 const FITS_A_ROW = new RegExp(`(?=^.{1,${LIMITS.assetName}}$)${NAME_PATTERN}`);
 
+const isCreatedAs = (asset: string) => (row: Proposal) => row.state === "created" && row.asset === asset;
+const ideasOf = (proposals: Proposal[], asset: string) =>
+  proposals.filter(isCreatedAs(asset)).flatMap(({ entries }) => entries);
+
 export type Linked = { asset: string; entries: string[] };
+
+export const linkedLine = ({ asset, entries }: Linked): string => `${asset} comes from ${entries.join(", ")}`;
 
 const without = (names: string[], known: Set<string>) => [...new Set(names)].filter((name) => !known.has(name));
 export const repeated = (names: string[]) => [...new Set(names.filter((name, at) => names.indexOf(name) !== at))];
@@ -47,42 +53,71 @@ function refuseWhatCannotBeLinked(store: string, links: AssetLink[], queued: Map
   if (reasons.length) throw new Refusal(`${reasons.join("; ")}: nothing was linked`, { code: "not-found" });
 }
 
-export const linkAssets = (store: string, links: AssetLink[], by: string): Promise<{ linked: Linked[] }> =>
-  changingStyle(store, () => {
-    const queued = queuedKinds(store);
-    refuseWhatCannotBeLinked(store, links, queued);
-    const linked = links.map(({ asset, entries }) => ({ asset, entries: [...new Set(entries)] }));
-    const proposals = readProposals(store);
-    const earlier = new Map(proposals.filter(isOnlyALink).map((row) => [row.asset, row.id]));
-    const rows = new Map(
-      linked.map(({ asset, entries }): [string, Proposal] => {
-        const id = earlier.get(asset) ?? randomBytes(PROPOSAL_ID_BYTES).toString("hex");
-        const kind = queued.get(asset) || manifestKind(store, asset) || UNKNOWN_KIND;
-        return [
+function linkWhileHeld(store: string, links: AssetLink[], by: string): { linked: Linked[] } {
+  const queued = queuedKinds(store);
+  refuseWhatCannotBeLinked(store, links, queued);
+  const linked = links.map(({ asset, entries }) => ({ asset, entries: [...new Set(entries)] }));
+  const proposals = readProposals(store);
+  const earlier = new Map(proposals.filter(isOnlyALink).map((row) => [row.asset, row.id]));
+  const rows = new Map(
+    linked.map(({ asset, entries }): [string, Proposal] => {
+      const id = earlier.get(asset) ?? randomBytes(PROPOSAL_ID_BYTES).toString("hex");
+      const kind = queued.get(asset) || manifestKind(store, asset) || UNKNOWN_KIND;
+      return [
+        id,
+        {
           id,
-          {
-            id,
-            state: "created",
-            name: asset,
-            kind,
-            prompt: "",
-            entries,
-            asset,
-            proposed_by: by,
-            proposed_at: new Date().toISOString(),
-          },
-        ];
-      }),
+          state: "created",
+          name: asset,
+          kind,
+          prompt: "",
+          entries,
+          asset,
+          proposed_by: by,
+          proposed_at: new Date().toISOString(),
+        },
+      ];
+    }),
+  );
+  saveProposals(store, [...new Map([...proposals.map((row) => [row.id, row] as const), ...rows]).values()]);
+  return { linked };
+}
+
+export const linkAssets = (store: string, links: AssetLink[], by: string): Promise<{ linked: Linked[] }> =>
+  changingStyle(store, () => linkWhileHeld(store, links, by));
+
+export type GivenPictures = { asset: string; sha256s: string[] };
+
+export async function linkToIdeasOfPictures(store: string, given: GivenPictures[], by: string): Promise<Linked[]> {
+  if (!given.some(({ sha256s }) => sha256s.length)) return [];
+  return changingStyle(store, () => {
+    const library = readLibrary(store);
+    const proposals = readProposals(store);
+    const found = given
+      .map(({ asset, sha256s }) => {
+        const known = new Set(ideasOf(proposals, asset));
+        const entries = library
+          .filter(({ id, picture }) => picture && sha256s.includes(picture.sha256) && !known.has(id))
+          .map(({ id }) => id);
+        return { asset, entries };
+      })
+      .filter(({ asset, entries }) => entries.length && FITS_A_ROW.test(asset));
+    if (!found.length) return [];
+    const linkedOnly = proposals.filter(isOnlyALink);
+    linkWhileHeld(
+      store,
+      found.map(({ asset, entries }) => ({ asset, entries: [...ideasOf(linkedOnly, asset), ...entries] })),
+      by,
     );
-    saveProposals(store, [...new Map([...proposals.map((row) => [row.id, row] as const), ...rows]).values()]);
-    return { linked };
+    return found;
   });
+}
 
 export const unlinkAsset = (store: string, asset: string, ideas: string[]): Promise<Linked & { removed: string[] }> =>
   changingStyle(store, () => {
     const proposals = readProposals(store);
-    const isOfAsset = (row: Proposal) => row.state === "created" && row.asset === asset;
-    const linked = [...new Set(proposals.filter(isOfAsset).flatMap(({ entries }) => entries))];
+    const isOfAsset = isCreatedAs(asset);
+    const linked = [...new Set(ideasOf(proposals, asset))];
     if (!linked.length) throw new Refusal(`${asset} is linked to no idea`, { code: "not-found" });
     const strangers = without(ideas, new Set(linked));
     if (strangers.length)

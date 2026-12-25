@@ -52,9 +52,11 @@ A run an agent starts is held to the [agent cap](rental.md#estimates-and-the-age
 | `width`, `height` | optional, 256 to 2048 in steps of 16: they win over the project's canvas |
 | `seed` | optional, 1 when absent |
 
-A picture is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. An unknown field is refused, and so is one picture given twice in a row. Nothing is copied from a list that is refused.
+A picture is the id of a ready [idea](direction.md) or a PNG, JPEG or WebP file, relative to the list. It is copied into the asset's `references/` folder and pinned by sha256. A file that is the picture of an idea is used even when the idea is a draft, and the asset is then [linked](direction.md#links-from-existing-assets) to that idea. An unknown field is refused, and so is one picture given twice in a row. Nothing is copied from a list that is refused.
 
 An animated kind gets its [rest pose](project-config.md#pose-rule), and the prompt asks to change the pose and view of the subject and keep its design. `as-drawn` leaves the pose to the subject and the prompt. A creature without a `pose` gets the general rest pose here, while an asset created from a subject keeps its subject's. A picked preview keeps the pose of its brief. Any other kind keeps the subject's silhouette.
+
+Whoever writes the list writes the style: the direction in force is not added to a prompt, only the project config's style text is. Read it with `thurcast direction show` and put it into each prompt. `final queue` prints the direction in force, or "no direction is confirmed", and the batch records its version for each listed image. A picked preview is different: its final image keeps the style text and the direction version the preview was drawn with.
 
 ## The model and its licence
 
