@@ -238,6 +238,10 @@ describe("the Agents page", {
     await browser.open(`${readOnly.base}/agents?task=views-fixer`, "document.querySelector('.agent-detail')");
     const stage = await browser.evaluate<string>(`document.querySelector(".agent-detail .agent-links a").textContent`);
     assert.match(stage, /Batch A: concept and views/);
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector(".agent-detail .agent-links a").getAttribute("href")`),
+      /\/pipeline\?stage=[a-z0-9-]+$/,
+    );
   });
 
   test("the open question shows with answer buttons, and accepting the recommendation answers it through Fleet", async () => {

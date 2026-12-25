@@ -2552,7 +2552,7 @@ function agentDetail(t: FleetTask): string {
   const stage = stageOf(t);
   const links = [
     stage
-      ? `<a class="btn ghost" data-nav href="${ROUTE_PATH.workflow}#stage-${esc(stage.id)}">${icon("lanes", "sm")} ${esc(stage.label)}</a>`
+      ? `<a class="btn ghost" data-nav href="${esc(routeHref("workflow", { stage: stage.id }))}">${icon("lanes", "sm")} ${esc(stage.label)}</a>`
       : "",
     ...t.assets.map((a) => `<a class="btn ghost" data-nav href="${esc(assetHref(a))}">${esc(a)}</a>`),
   ].join("");
@@ -3873,9 +3873,10 @@ async function refreshWorkflow() {
   try {
     const [paths, stages] = await readPipelinePage();
     const edited = editedVersion();
-    if (edited !== undefined && stages.version !== edited) await loadPipeline(true);
+    const needsSettings = stages.version !== edited && (edited !== undefined || filters().has("stage"));
+    if (needsSettings) await loadPipeline(true);
     const isShown = JSON.stringify([paths, stages]) === JSON.stringify([state.paths, state.stages]);
-    if (isShown && pathsShown.why !== "failed") return;
+    if (isShown && pathsShown.why !== "failed") return needsSettings ? render() : undefined;
     if (!(await explainPaths(paths))) return refreshWorkflowSoon();
     Object.assign(state, { paths, stages });
     render();
@@ -5014,13 +5015,10 @@ const failuresNow = (name: string) =>
       .map((step) => ({ asset, run, step })),
   );
 
-function batchFailures({ name, standing, failed }: PathBatch): string {
-  if (!failed) return "";
-  if (pathsShown.why !== "read")
-    return `<p class="note" role="status">${pathsShown.why === "failed" ? "Why it failed could not be read. The page tries again." : "Loading why it failed…"}</p>`;
+function batchFailures({ name, standing }: PathBatch): string {
   const failures = failuresNow(name);
   const [first] = failures;
-  if (!first) return `<p class="note">A later batch does the failed work again.</p>`;
+  if (!first) return "";
   const { asset, run, step } = first;
   const others = failures.length - 1;
   return `<p class="problem">${commandName(asset)} ${commandName(step.stage)}<br>${esc(step.error ?? step.detail)}</p>${failedStepNext(asset, { name, standing }, step, run.steps)}${others ? `<p class="note">${counted(others, "other failure", "other failures")} in this batch.</p>` : ""}`;
@@ -5063,7 +5061,7 @@ function station(step: PathStep, path: BatchPath, stages: Stage[]): string {
   const door = inRecipe
     ? ` type="button" data-action="stage-pick" aria-pressed="${filters().get("stage") === stage.id}"`
     : "";
-  return `<li class="stage-row station${cannotRun(counts) ? " greyed" : ""}${gate === "owner" ? " is-gate" : ""}"${inRecipe && covered[0] === step ? ` id="stage-${esc(stage.id)}"` : ""} data-row="${esc(stage.id)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
+  return `<li class="stage-row station${cannotRun(counts) ? " greyed" : ""}${gate === "owner" ? " is-gate" : ""}" data-row="${esc(stage.id)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
     <${tag} class="stage-col"${door}>
     ${shelf(shown, jobsAt(step))}<span class="station-node" aria-hidden="true"></span>
     <b class="row-label">${stageIcon(stage)} ${esc(label)}</b>
@@ -5108,9 +5106,9 @@ function pickStage(id: string | undefined) {
 
 async function loadStagePanel() {
   await Promise.all([
-    loadPipeline(editedVersion() !== state.stages?.version).catch(() => undefined),
+    loadPipeline(editedVersion() !== state.stages?.version).catch(refreshWorkflowSoon),
     loadCapabilities().catch(() => undefined),
-    state.steps || !state.paths ? undefined : explainPaths(state.paths),
+    state.paths ? explainPaths(state.paths) : undefined,
   ]);
   render();
 }
@@ -5126,7 +5124,12 @@ const assetsAtStage = ({ steps }: Stage) =>
     .map(({ id }) => id);
 
 function hereNow(steps: PathStep[], stage: Stage): string {
-  const here = steps.flatMap(({ shown }) => shown).slice(0, PICTURES_SHOWN);
+  const urgentFirst = steps
+    .flatMap(({ shown }) => shown)
+    .sort((a, b) => CHIP_ORDER.indexOf(a.state) - CHIP_ORDER.indexOf(b.state));
+  const here = urgentFirst
+    .filter(({ asset }, at) => urgentFirst.findIndex((other) => other.asset === asset) === at)
+    .slice(0, PICTURES_SHOWN);
   if (!here.length) return `<div class="stage-here"><span class="note">No asset is here now.</span></div>`;
   const pictures = here
     .map(
@@ -5182,10 +5185,12 @@ const PROBLEMS_SHOWN = 3;
 const refusedBatch = ({ name, title, reason }: PathBatch) =>
   `<p class="problem">${title ? esc(title) : commandName(name)} was refused${reason ? `: ${esc(reason)}` : ""}</p>`;
 
-function failedPanel({ paths }: PathsReport): string {
+function failedPanel({ paths, answers }: PathsReport): string {
   const batches = paths.flatMap((path) => path.batches);
   const isRead = pathsShown.why === "read";
-  const failed = batches.filter((batch) => batch.failed > 0 && (!isRead || failuresNow(batch.name).length > 0));
+  const failed = batches.filter(
+    (batch) => answers.failed > 0 && batch.failed > 0 && (!isRead || failuresNow(batch.name).length > 0),
+  );
   const refused = batches.filter(({ standing }) => standing === "refused");
   const problems = [...failed, ...refused];
   if (!problems.length) return "";
@@ -5231,11 +5236,26 @@ function leadLine({ answers: { running } }: PathsReport): string {
 const nothingRan = ({ paths }: PathsReport) =>
   paths.every(({ batches }) => batches.every(({ done, running, failed }) => done + running + failed === 0));
 
-const saysWhy = ({ paths }: PathsReport) =>
+const saysWhy = ({ paths, answers }: PathsReport) =>
   filters().has("stage") ||
-  paths.some(
-    ({ steps, batches }) => steps.some(({ counts }) => counts.blocked > 0) || batches.some(({ failed }) => failed > 0),
-  );
+  answers.failed > 0 ||
+  paths.some(({ steps }) => steps.some(({ counts }) => counts.blocked > 0));
+
+function oncePerReport<Answer>(path: string) {
+  let last: { paths: PathsReport; answer: Promise<Answer> } | undefined;
+  return (paths: PathsReport): Promise<Answer> => {
+    if (last?.paths === paths) return last.answer;
+    const read = { paths, answer: getJson<Answer>(path) };
+    last = read;
+    read.answer.catch(() => {
+      if (last === read) last = undefined;
+    });
+    return read.answer;
+  };
+}
+
+const startFor = oncePerReport<StartReport>("/api/start");
+const stepsFor = oncePerReport<StepsReport>("/api/steps");
 
 let explanationsAsked = 0;
 
@@ -5243,8 +5263,8 @@ async function explainPaths(paths: PathsReport): Promise<boolean> {
   const asked = ++explanationsAsked;
   const failed = () => "failed" as const;
   const [start, steps] = await Promise.all([
-    nothingRan(paths) ? getJson<StartReport>("/api/start").catch(failed) : undefined,
-    saysWhy(paths) ? getJson<StepsReport>("/api/steps").catch(failed) : undefined,
+    nothingRan(paths) ? startFor(paths).catch(failed) : undefined,
+    saysWhy(paths) ? stepsFor(paths).catch(failed) : undefined,
   ]);
   if (asked !== explanationsAsked) return false;
   if (start && start !== "failed") state.start = start;

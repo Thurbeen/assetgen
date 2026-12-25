@@ -400,6 +400,7 @@ describe("the Pipeline page is drawn from the batches", {
             for (const { counts } of steps) counts.blocked = 0;
             for (const each of batches) each.failed = 0;
           }
+          report.answers.failed = 0;
           return new Response(JSON.stringify(report));
         };`,
     });
@@ -443,6 +444,18 @@ describe("the Pipeline page is drawn from the batches", {
       await browser.until(`/Winter rugs was refused: the loom is broken/.test(${FAILED})`, "the refusal");
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
+
+  test("a failure that a later batch made good is not called failed while the reasons load", async () => {
+    await browser.viewport(VIEWPORTS[0]);
+    await browser.send("Network.enable");
+    await browser.send("Network.setBlockedURLs", { urls: ["*/api/steps", "*/events"] });
+    try {
+      await browser.open(`${base}/p/redone/pipeline`, "document.querySelector('.station')");
+      assert.equal((await browser.evaluate<Shown>(SHOWN)).failed, "");
+    } finally {
+      await browser.send("Network.setBlockedURLs", { urls: [] });
     }
   });
 

@@ -117,6 +117,8 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
     const world = makeWorld();
     const drafts = batch(world, "drafts", ["pear"], [stageOf("preview", { gate: "owner" })]);
     assert.equal(addBatch(world, drafts).code, 0);
+    const shaped = batch(world, "kiln", ["plum"], [stageOf("shape"), stageOf("texture", { needs: ["shape"] })]);
+    assert.equal(addBatch(world, shaped).code, 0);
     const config = join(root, "config", "dashboard.json");
     writeJson(config, { title: "Fixture", projects: [{ id: "orchard", name: "Orchard", store: world.store }] });
     ({ server, base } = await startDashboard(["--config", config], {
@@ -159,6 +161,73 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
       assert.deepEqual(panel.cards, wanted, stage.id);
       assert.equal(panel.limits, "/p/orchard/settings/pipeline?tab=fields#fields-limits", stage.id);
       assert.match(panel.doors, new RegExp(`"id": "${stage.id}"`), stage.id);
+    }
+  });
+
+  const stageOfShape = async () => {
+    const saved = (await (await fetch(`${base}/p/orchard/api/pipeline`)).json()) as {
+      pipeline: { stages: (Stage & { steps: string[] })[] };
+    };
+    const found = saved.pipeline.stages.find(({ steps }) => steps.includes("shape"));
+    assert.ok(found);
+    assert.ok(found.steps.includes("texture"));
+    return found.id;
+  };
+  const CONTROLS = "document.querySelector('.stage-panel [data-card] select')";
+
+  test("a panel opened by its address shows each asset once and reads the steps once", async () => {
+    await browser.open(
+      `${base}/p/orchard/pipeline?stage=${await stageOfShape()}`,
+      `${CONTROLS} && document.querySelector('.stage-here .btn')`,
+    );
+    assert.deepEqual(
+      await browser.evaluate(
+        `[...document.querySelectorAll('.stage-here .station-pics a')].map((link) => link.getAttribute('aria-label'))`,
+      ),
+      ["plum: its run"],
+    );
+    assert.equal(
+      await browser.evaluate(
+        `performance.getEntriesByType("resource").filter(({ name }) => name.endsWith("/api/steps")).length`,
+      ),
+      1,
+    );
+  });
+
+  test("a panel whose settings could not be read once gets them later", async () => {
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `const send = window.fetch;
+        let reads = 0;
+        window.fetch = (...args) => String(args[0]).endsWith("/api/pipeline") && ++reads === 2
+          ? Promise.resolve(new Response("", { status: 500 }))
+          : send(...args);`,
+    });
+    try {
+      await browser.open(
+        `${base}/p/orchard/pipeline?stage=${await stageOfShape()}`,
+        "document.querySelector('.stage-panel')",
+      );
+      await browser.until(CONTROLS, "the settings", 20_000);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
+
+  test("on a phone an open panel hides the lines with their headings", async () => {
+    await browser.viewport(VIEWPORTS.find(({ width }) => width === 390) as (typeof VIEWPORTS)[number]);
+    try {
+      await browser.open(
+        `${base}/p/orchard/pipeline?stage=${await stageOfShape()}`,
+        "document.querySelector('.stage-panel')",
+      );
+      assert.deepEqual(
+        await browser.evaluate(
+          `[...document.querySelectorAll('.path-line h3')].map((heading) => heading.getClientRects().length)`,
+        ),
+        [0, 0],
+      );
+    } finally {
+      await browser.viewport(VIEWPORTS[0] as (typeof VIEWPORTS)[number]);
     }
   });
 
