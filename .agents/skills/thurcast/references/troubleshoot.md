@@ -18,9 +18,10 @@
 | `machine unknown` | a rental record that cannot be read: a machine may still be up | tell the person at once |
 | `problem` | something status could not read, such as the rental settings | report it as written |
 | `gpu` | this machine's GPU is busy with something else | wait before a run on this machine |
+| `ideas` | how many ideas and drafts, how many wanted assets are not created, how many assets come from no idea | tie the assets with `thurcast asset link FILE`: see [direct.md](direct.md) |
 | `spend` | rentals on or off, spent, ceiling, agent cap | quote it when asked what it cost |
 
-Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`, and says `no approval asked` when none of its stages waits for the person's approval. `--json` gives the same facts with every field: `project`, `store`, `runner`, `batches`, `running`, `waiting`, `failed`, `spend`, `problems`.
+Each batch line also counts its stages, as in `27 of 28 stages done, 1 failed`, and says `no approval asked` when none of its stages waits for the person's approval. `--json` gives the same facts with every field: `project`, `store`, `runner`, `batches`, `running`, `waiting`, `failed`, `ideas`, `spend`, `problems`.
 
 ## Try again
 

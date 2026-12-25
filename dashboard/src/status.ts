@@ -9,8 +9,9 @@ import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/loc
 import type { TitleOf } from "../../core/src/runner/titles.ts";
 import { readRequests } from "../../core/src/regenerate-requests.ts";
 import type { RegenerateRequest } from "../../core/src/schema/regenerate.ts";
-import { assetList, countsByType } from "./asset-list.ts";
+import { assetList, countsByType, type ListedAsset } from "./asset-list.ts";
 import type { Config } from "./config.ts";
+import { type IdeaCounts, ideaCounts, ideaCountsLine } from "./idea-counts.ts";
 import { IMAGE_REVIEW, inbox } from "./inbox.ts";
 import {
   type BatchStanding,
@@ -60,6 +61,7 @@ export type Status = {
   problems: string[];
   runner: { working: boolean; gpu_busy: boolean };
   assets: Record<ResultType, number>;
+  ideas: IdeaCounts | null;
   batches: BatchStanding[];
   running: RunningStage[];
   waiting: Waiting[];
@@ -161,6 +163,18 @@ function agentCap(store: string): { cap: number | null; problems: string[] } {
   }
 }
 
+function ideasOf(store: string, assets: ListedAsset[], problems: string[]): IdeaCounts | null {
+  try {
+    return ideaCounts(
+      store,
+      assets.map(({ asset }) => asset),
+    );
+  } catch (error) {
+    problems.push(`the ideas cannot be read: ${(error as Error).message}`);
+    return null;
+  }
+}
+
 export function status(config: Config, env: NodeJS.ProcessEnv = process.env): Status {
   const report = steps(config);
   const runnerWorks = isHeld(runnerLockName(config.store));
@@ -182,12 +196,15 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const { cap, problems } = agentCap(config.store);
   const grant = grantOf(config.store, problems);
   const requests = requestsToAnswer(config.store, problems);
+  const assets = assetList(config);
+  const ideas = ideasOf(config.store, assets, problems);
   return {
     project: config.id,
     store: config.store,
     problems: ["reason" in report ? [report.reason] : [], problems].flat(),
     runner: { working: runnerWorks, gpu_busy: isHeld(envVar(env, "GPU_LOCK") || GPU_LOCK_NAME) },
-    assets: countsByType(assetList(config)),
+    assets: countsByType(assets),
+    ideas,
     batches,
     running: runnerWorks ? rows.filter(({ step }) => step.state === "running").map(runningStage) : [],
     waiting,
@@ -291,6 +308,7 @@ export function statusLines(found: Status, now = new Date(), titleOf: TitleOf = 
   if (found.runner.gpu_busy && found.running.length === 0)
     lines.push(row("gpu", "another program holds this machine's GPU"));
   lines.push(row("assets", `${found.assets["2d"]} in 2D, ${found.assets["3d"]} in 3D`));
+  if (found.ideas?.total) lines.push(row("ideas", ideaCountsLine(found.ideas)));
   const ceiling = spend.ceiling === null ? "no ceiling" : `ceiling ${usd(spend.ceiling)}`;
   const cap = spend.agent_cap === null ? "agent cap unknown" : `agent cap ${usd(spend.agent_cap)} per machine`;
   lines.push(row("spend", `rentals ${spend.rentals}, ${usd(spend.spent)} spent, ${ceiling}, ${cap}`));
