@@ -194,6 +194,10 @@ test(`a list of ${MODELS} models with no still answers without drawing one`, asy
 });
 
 describe("a model in a store of version 1 records", () => {
+  const { THURCAST_BLENDER } = standInBlender().env;
+  before(() => {
+    process.env.THURCAST_BLENDER = THURCAST_BLENDER;
+  });
   const SHA = "c".repeat(64);
   const stageOf = (files: string[]) => ({
     status: "done",
