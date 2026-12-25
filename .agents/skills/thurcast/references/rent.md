@@ -6,7 +6,7 @@ Rentals spend the person's money. Four limits apply: the switch (rentals on or o
 
 - `thurcast status --text`: the `spend` line gives rentals on or off, what was spent, the ceiling and the agent cap; `running` lines give the cost so far of a rented stage; `machine up` lines list rented machines that still exist.
 - `thurcast rental account list --text` gives each account with what it spent against its own ceiling.
-- `thurcast rental spend --text` gives the cost per account and per machine, and names each machine with no deletion on record.
+- `thurcast rental spend --text` gives the cost per account and per machine, and names each machine with no deletion on record. Per machine it also gives the share of the paid time in which the card computed, with the seconds of start-up, load, compute and waiting, and how long files moved.
 
 ## Before anything that rents
 

@@ -39,6 +39,8 @@ type RentalStatus = {
   open: { name: string }[];
 };
 
+const LONG_ENOUGH_TO_SEND_A_PIECE_BACK_MS = 2000;
+
 test("with rentals disabled a rented batch creates nothing and the message names rentals.enabled", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t);
@@ -291,7 +293,7 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
   const world = rentalWorld();
   const provider = await startProvider(t, { interrupt_on_post: 2 });
   writeSettings(world, enabled(provider));
-  addBatch(world, rentedBatch("b1", ["anvil", "barrel", "crate"], { sleep_ms: 200 }));
+  addBatch(world, rentedBatch("b1", ["anvil", "barrel", "crate"], { sleep_ms: LONG_ENOUGH_TO_SEND_A_PIECE_BACK_MS }));
 
   const first = cliJson<RunReport>(world, "run");
 
@@ -317,7 +319,7 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
   const state = await provider.state();
   assert.deepEqual(
     state.posts.map((post) => post.asset),
-    ["anvil", "barrel", "barrel", "crate"],
+    ["anvil", "barrel", "crate", "barrel", "crate"],
   );
   assert.deepEqual(
     state.completed.map((job) => job.asset),
@@ -330,7 +332,7 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
 
   const third = cliJson<RunReport>(world, "run");
   assert.equal(third.report.ran, 0);
-  assert.equal((await provider.state()).posts.length, 4);
+  assert.equal((await provider.state()).posts.length, 5);
   assert.equal(creations(await provider.state()).length, 2);
 });
 
@@ -852,7 +854,7 @@ test("a lost job is rented for again while another asset's next rented stage wai
   const world = rentalWorld();
   const provider = await startProvider(t, { interrupt_on_post: 2 });
   writeSettings(world, enabled(provider));
-  const batch = rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 200 });
+  const batch = rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: LONG_ENOUGH_TO_SEND_A_PIECE_BACK_MS });
   batch.stages = [
     { ...present(batch.stages[0]), gate: "owner" },
     { ...present(batch.stages[0]), stage: "refine", needs: ["shape"] },

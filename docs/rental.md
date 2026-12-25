@@ -186,6 +186,16 @@ flowchart LR
 ## What the runner does
 
 - **Whole batch first.** No instance is created while a job of the stage still waits on a local stage, another worker or an approval. One instance then serves every job of the stage.
+- **The next piece beside the transfer.** The card does not wait for files. While one piece is computed, the inputs of the next are sent and it waits in line on the machine, also while the model loads; the finished one is sent back and checked beside the computation. One file moves at a time, and at most three pieces are on the machine: one coming back, one on the card, one in line.
+
+  ```text
+  before   card  ▐ A ▌         ▐ B ▌         ▐ C ▌
+           files      ▐ A back ▌    ▐ B back ▌    ▐ C back ▌
+  now      card  ▐ A ▌▐ B ▌▐ C ▌
+           files ▐B up▌▐ A back ▌▐ B back ▌▐ C back ▌
+  ```
+
+  A piece counts as made only when its files are home and checked, and the machine is deleted after the last one. A piece is sent ahead only when the ceilings, the batch limit and the maximum age still cover every piece in line at `seconds_per_job` each. `max_job_seconds` starts when the card takes the piece. When the machine is lost or reaches a limit, the pieces whose files were not home fail, and a piece the card had not taken stays `waiting`; the next `run` makes only those.
 - **Budget guard.** Spend is each instance's seconds, from just before creation to deletion, times its price; an instance with no deletion on record counts up to now. Creation is refused when spent plus projected (`startup_seconds + jobs × seconds_per_job`) passes the ceiling; the jobs stay `waiting` and `run` exits 1. Once an instance answers, a timer deletes it when the remaining budget runs out, whatever the runner is doing. Each timer counts only its own instance, so two instances kept alive together by an idle window can pass the ceiling.
 - **Batch limit.** `max_cost` in a worker's `rental` block is the most its instances may cost for that batch, over every run of it. Creation is refused past it, and the timer deletes the instance when it is reached, whatever is left under the store's ceiling.
 - **Maximum age.** No instance lives longer than `rentals.maxInstanceSeconds`, 4 hours when it is absent. Its jobs that did not run wait for the next `run`.
@@ -196,7 +206,7 @@ flowchart LR
 - **What a step says.** The running step says what the runner does: sending an input, preparing the model, drawing or writing the files on the machine, bringing an output back, each with its start time. The worker reports the three in the middle; one that does not is only said to work on the job. About 10 s after an answer is due (a third of the limit, and later at the end of an upload) `thurcast status` and the Pipeline page say "no answer from the machine since 12:36", until it answers. The record's `transfers` count each side as soon as it ends, not when the job ends.
 - **A job that hangs.** The dense worker also reports the file it downloads or the ComfyUI step it runs, how far that step is, and its last sign of life. `thurcast status` and the step's page show them while the job runs. When such a job is cut off, its error names the step and the time without a sign of life. However the job ends, the last 16 KB of its ComfyUI log are kept with the step, as for a local job.
 - **Deletion.** The instance is deleted once no job of its batch can start, after `idleWindowSeconds`. An instance the provider will not delete keeps counting as spend and makes `run` exit 1.
-- **Interruption.** RunPod's API has no spot instances. Any loss of the instance fails the job it ran; the next `run` rents again, and the job keys mean only that job runs again.
+- **Interruption.** RunPod's API has no spot instances. Any loss of the instance fails the jobs whose files were not home; the next `run` rents again, and the job keys mean only what is missing runs again.
 - **A stopped runner.** On `SIGINT`, `SIGTERM` or `SIGHUP`, `run` deletes its instances before it exits. A runner killed outright leaves its instance until the next `run` or the watchdog deletes it, or until the provider stops it at its stop time.
 - **Local batches.** A run asks the provider nothing unless the queue holds a rented stage, an instance has no deletion on record, or a secret made for one is still to delete.
 
@@ -269,7 +279,7 @@ It prints, per batch and worker, the instance it would create, the projected sec
 
 ## The utilisation record
 
-A worker reports `gpu_samples` in its result: one per second with its utilisation, memory and phase (`load`, `compute` or `io`). When an instance is deleted, the runner writes `_pipeline/rentals/batches/<batch>.json` with the batch's billed seconds split into start-up, model load, compute, waiting and idle. When the compute share is under `rentals.minComputeShare`, it opens the finding `rental-compute-share-<batch>`.
+A worker reports `gpu_samples` in its result: one per second with its utilisation, memory and phase (`load`, `compute` or `io`). When an instance is deleted, the runner writes `_pipeline/rentals/batches/<batch>.json` with the batch's billed seconds split into start-up, model load, compute, waiting and idle, and with `sending_seconds`, how long files moved to and from its instances. Files move mostly while the card computes, so those seconds are not a part of the split. `thurcast rental spend` and the Machine and spend tab show the same per machine, with the share of the paid time in which the card computed; there, waiting and idle are one number. When the compute share is under `rentals.minComputeShare`, it opens the finding `rental-compute-share-<batch>`.
 
 ## The rentals report
 

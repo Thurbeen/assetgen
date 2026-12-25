@@ -20,6 +20,20 @@ const isUp = ({ state }: RentalInstance) => state !== "deleted";
 const HEADING_WIDTH = 14;
 const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}${text}`;
 
+const paidTimeText = ({ seconds, paid_time: time }: RentalInstance) =>
+  time === null
+    ? ""
+    : `; the card computed ${Math.round(time.compute_share * 100)} % of ${Math.round(seconds)} s paid: ${(
+        [
+          ["start-up", time.startup],
+          ["load", time.model_load],
+          ["compute", time.compute],
+          ["waiting", time.waiting],
+        ] as const
+      )
+        .map(([part, spent]) => `${part} ${Math.round(spent)} s`)
+        .join(", ")}; files moved for ${Math.round(time.sending)} s, mostly beside it`;
+
 const machineRow = (machine: RentalInstance, watchdogCommand: string) =>
   row(
     isUp(machine) ? "not deleted" : "machine",
@@ -29,7 +43,7 @@ const machineRow = (machine: RentalInstance, watchdogCommand: string) =>
           ? ` so far, and no run uses it: ${watchdogCommand} deletes it`
           : " so far, in use by a run"
         : ", deleted"
-    }`,
+    }${paidTimeText(machine)}`,
   );
 
 function spendLines({

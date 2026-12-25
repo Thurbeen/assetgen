@@ -436,6 +436,14 @@ type Rental = {
   cost: number;
   forgotten: boolean;
   transfers: { files: number; bytes: number; retries: number };
+  paid_time: {
+    startup: number;
+    model_load: number;
+    compute: number;
+    waiting: number;
+    sending: number;
+    compute_share: number;
+  } | null;
 };
 type Rentals = {
   enabled: boolean;
@@ -4574,6 +4582,12 @@ function withTransfers(transfers: Rental["transfers"]): string {
   return text ? ` · ${esc(text)}` : "";
 }
 
+function paidTimeLine(time: Rental["paid_time"]): string {
+  if (!time) return "";
+  const parts = `start-up ${span(time.startup)} · load ${span(time.model_load)} · compute ${span(time.compute)} · waiting ${span(time.waiting)} · files moving ${span(time.sending)}`;
+  return `<span class="mono note paid-time">card computed ${Math.round(time.compute_share * 100)} % of the paid time: ${parts}</span>`;
+}
+
 function rentalsCard(rentals: Rentals): string {
   if (!rentals.instances.length && rentals.ceiling === null) return "";
   const live = rentals.instances.filter((i) => i.state !== "deleted");
@@ -4583,7 +4597,7 @@ function rentalsCard(rentals: Rentals): string {
     `<li class="rental ${i.forgotten ? "forgotten" : ""}"><span class="ellipsis"><b>${esc(i.gpu_type || "GPU")}</b>${i.gpu_count > 1 ? ` × ${i.gpu_count}` : ""} <span class="mono">${esc(i.id ?? i.name)}</span></span>
       <span class="badge s-${i.state === "deleted" ? "done" : i.forgotten ? "failed" : "running"}">${i.forgotten ? "Forgotten" : esc(i.state)}</span>
       <span class="mono">${money(i.cost)} · ${span(i.seconds)} · ${money(i.price_per_hour)}/h</span>
-      <span class="mono note">batch ${esc(i.batch)}${i.stages.length ? ` · ${esc(i.stages.join(", "))}` : ""} · since ${esc(clock(i.created_at))}${withTransfers(i.transfers)}</span></li>`;
+      <span class="mono note">batch ${esc(i.batch)}${i.stages.length ? ` · ${esc(i.stages.join(", "))}` : ""} · since ${esc(clock(i.created_at))}${withTransfers(i.transfers)}</span>${paidTimeLine(i.paid_time)}</li>`;
   return `<section class="card rentals" aria-label="Rented GPUs">
     <div class="label">${icon("rental", "sm")} Rented GPUs ${rentals.enabled ? "" : `<span class="mono note">rentals disabled</span>`}</div>
     ${forgotten.length ? `<p class="alert" role="alert">${icon("alert", "sm")} ${forgotten.length} rented ${forgotten.length === 1 ? "GPU is" : "GPUs are"} still running with no batch running: delete ${forgotten.length === 1 ? "it" : "them"} or run the watchdog.</p>` : ""}

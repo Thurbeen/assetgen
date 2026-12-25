@@ -65,7 +65,8 @@ export type FakeState = {
   secrets: string[];
   posts: { pod: string; asset: string; stage: string; job_key: string }[];
   completed: { pod: string; asset: string; stage: string; job_key: string }[];
-  transfers: { pod: string; job_key: string; file: string; whole: boolean }[];
+  computed: { pod: string; asset: string; stage: string; sent: number; from: number; to: number }[];
+  transfers: { pod: string; job_key: string; file: string; whole: boolean; from: number; to?: number }[];
   inputs: { pod: string; job_key: string; name: string; whole: boolean }[];
 };
 
@@ -86,6 +87,7 @@ type Pod = FakePodView & {
   worker?: Server;
   workerPort?: number;
   jobs: Map<string, { job: FakeJob; doneAt: number }>;
+  freeAt: number;
   outputs: Map<string, Buffer>;
   inputs: Map<string, Buffer>;
 };
@@ -154,6 +156,7 @@ const state: Omit<FakeState, "pods" | "secrets"> = {
   booted: [],
   posts: [],
   completed: [],
+  computed: [],
   transfers: [],
   inputs: [],
 };
@@ -271,7 +274,9 @@ function sendOutput(pod: Pod, response: ServerResponse, jobKey: string, file: st
     return;
   }
   const whole = state.transfers.filter((transfer) => !transfer.whole).length >= behaviour.cut_transfers;
-  state.transfers.push({ pod: pod.id, job_key: jobKey, file, whole });
+  const transfer: FakeState["transfers"][number] = { pod: pod.id, job_key: jobKey, file, whole, from: Date.now() };
+  state.transfers.push(transfer);
+  response.on("finish", () => (transfer.to = Date.now()));
   response.writeHead(200, { "content-type": "application/octet-stream" });
   if (behaviour.output_ms_per_byte > 0) return sendByteByByte(response, bytes, behaviour.output_ms_per_byte);
   response.end(whole ? bytes : bytes.subarray(0, bytes.length / 2));
@@ -315,11 +320,16 @@ function workerOf(pod: Pod): Server {
         behaviour.silent_posts -= 1;
         return;
       }
-      state.posts.push({ pod: pod.id, asset: job.asset, stage: job.stage, job_key: job.job_key });
-      if (behaviour.interrupt_on_post === state.posts.length) {
-        setTimeout(() => interrupt(pod), (job.params.sleep_ms ?? 0) / 2);
-      }
-      pod.jobs.set(job.job_key, { job, doneAt: Date.now() + (job.params.sleep_ms ?? 0) });
+      const { asset, stage } = job;
+      const sent = Date.now();
+      const from = Math.max(sent, pod.freeAt);
+      const to = from + (job.params.sleep_ms ?? 0);
+      state.posts.push({ pod: pod.id, asset, stage, job_key: job.job_key });
+      state.computed.push({ pod: pod.id, asset, stage, sent, from, to });
+      if (behaviour.interrupt_on_post === state.posts.length)
+        setTimeout(() => interrupt(pod), (from + to) / 2 - Date.now());
+      pod.freeAt = to;
+      pod.jobs.set(job.job_key, { job, doneAt: to });
       if (behaviour.lost_post_answers > 0) {
         behaviour.lost_post_answers -= 1;
         return;
@@ -382,6 +392,7 @@ function addPod(body: Record<string, unknown>): Pod {
     startedAt: null,
     ports: (body["ports"] as string[] | undefined) ?? [],
     jobs: new Map(),
+    freeAt: 0,
     outputs: new Map(),
     inputs: new Map(),
   };

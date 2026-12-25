@@ -55,10 +55,12 @@ import {
   MachineSilent,
   resultOfAnEarlierRun,
   runOnWorker,
+  sendToMachine,
   sendTogether,
   type Transferred,
   transferInputs,
   transferOutputs,
+  WAITS_TO_COME_BACK,
   WORKS_ON_THE_JOB,
 } from "./transport.ts";
 import { fileIn, jobsFolder, newFileIn } from "../bulk.ts";
@@ -89,6 +91,18 @@ export type RunReport = {
 };
 
 type PlannedJob = StagePlan & Todo;
+
+const MOST_PIECES_ON_A_MACHINE = 3;
+
+type PlaceInLine = {
+  isFirst: boolean;
+  cardIsFree: Promise<unknown>;
+  othersEnded: Promise<unknown>;
+  sent: () => void;
+  computed: () => void;
+};
+
+class NeverBegun extends Error {}
 
 type Outcome = { state: "ran" } | { state: "failed"; error: string } | { state: "held"; reason: string };
 
@@ -565,8 +579,20 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     rmSync(dir, { recursive: true, force: true });
   };
 
-  const attemptRented = async (job: PlannedJob, group: RentedGroup): Promise<Outcome> => {
+  let lastTransfer: Promise<unknown> = Promise.resolve();
+  const oneTransferAtATime = (transfer: () => Promise<void>): Promise<void> => {
+    const moved = lastTransfer.then(transfer);
+    lastTransfer = moved.catch(() => undefined);
+    return moved;
+  };
+
+  const attemptRented = async (
+    job: PlannedJob,
+    group: RentedGroup,
+    { isFirst, cardIsFree, othersEnded, sent, computed }: PlaceInLine,
+  ): Promise<Outcome> => {
     const dir = join(jobsDir(store), job.key);
+    let hasBegun = false;
     const outcome = await (async (): Promise<Outcome> => {
       const worker = own(job.batch.workers, workerNameOf(job));
       if (!worker) throw new JobFailure(`no worker is defined for stage ${job.stage}`);
@@ -574,22 +600,33 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       if ("held" in placed) return { state: "held", reason: placed.held };
       const document = jobDocument(job, commit);
       prepareFolder(store, job, document, dir);
-      forgetWorkerLog(store, job.key);
-      const machine = rentals.machineOf(group);
-      await start(job, machine ? onAMachine(machine) : {});
+      const begin = async () => {
+        hasBegun = true;
+        forgetWorkerLog(store, job.key);
+        const machine = rentals.machineOf(group);
+        await start(job, machine ? onAMachine(machine) : {});
+      };
+      if (isFirst) await begin();
+      const pollMs = placed.pollMs ?? DEFAULT_POLL_MS;
       const onTheInstance: Worker = {
         ...worker,
-        transport: {
-          kind: "http",
-          url: placed.url,
-          ...(placed.pollMs === undefined ? {} : { poll_ms: placed.pollMs }),
-        },
+        transport: { kind: "http", url: placed.url, poll_ms: pollMs },
       };
-      const sent: Transferred = { files: 0, bytes: 0, retries: 0 };
-      const fetched: Transferred = { files: 0, bytes: 0, retries: 0 };
       const { max_job_seconds: longestSeconds } = group.spec;
       const longest = longestSeconds === undefined ? {} : { longestSeconds };
-      const answers = followAnswers(dir, placed.pollMs ?? DEFAULT_POLL_MS, rentals.masked);
+      const answers = followAnswers(dir, pollMs, rentals.masked);
+      const transfer = (move: (transferred: Transferred) => Promise<void>) => {
+        answers.rest();
+        return oneTransferAtATime(async () => {
+          const transferred: Transferred = { files: 0, bytes: 0, retries: 0, seconds: 0 };
+          const from = performance.now();
+          answers.heard();
+          await move(transferred).finally(() => {
+            transferred.seconds = (performance.now() - from) / 1000;
+            rentals.countTransfers(group, transferred);
+          });
+        });
+      };
       const result = await rentals
         .onTheInstance(group, async (signal) => {
           const run = {
@@ -602,21 +639,33 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
             answers,
             ...longest,
           };
-          await transferInputs(placed.url, run, placed.pollMs ?? DEFAULT_POLL_MS, sent).finally(() =>
-            rentals.countTransfers(group, sent),
-          );
+          await transfer((transferred) => transferInputs(placed.url, run, pollMs, transferred));
+          await sendToMachine(placed.url, run);
+          sent();
+          if (!isFirst) {
+            answers.rest();
+            await cardIsFree;
+            const ended = rentals.whyEnded(group);
+            if (ended !== undefined) throw new JobFailure(ended);
+            await begin();
+            answers.heard();
+          }
           answers.say({ message: WORKS_ON_THE_JOB });
-          const reply = await runOnWorker(onTheInstance, run);
+          const reply = await runOnWorker(onTheInstance, run, true);
+          computed();
           const result = JSON.parse(rentals.masked(JSON.stringify(reply))) as typeof reply;
           answered(job, result);
-          await transferOutputs(placed.url, run, result, placed.pollMs ?? DEFAULT_POLL_MS, fetched).finally(() =>
-            rentals.countTransfers(group, fetched),
-          );
+          answers.say({ message: WAITS_TO_COME_BACK });
+          await transfer((transferred) => transferOutputs(placed.url, run, result, pollMs, transferred));
           return result;
         })
         .catch(async (error: unknown) => {
           if (!(error instanceof JobFailure)) throw error;
           const said = `${error.message}${answers.lastSeen()}`;
+          answers.rest();
+          await othersEnded;
+          const endedBefore = rentals.whyEnded(group);
+          if (!hasBegun && endedBefore !== undefined) throw new NeverBegun(endedBefore);
           const lost = await rentals.lost(group, whyUnusable(error));
           throw new JobFailure(lost === undefined ? said : `${lost}: ${said}`);
         })
@@ -624,16 +673,54 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       rentals.observe(group, result.gpu_samples ?? []);
       return await finishAttempt(job, dir, document, result);
     })().catch(async (error: unknown): Promise<Outcome> => {
+      if (error instanceof NeverBegun) return { state: "held", reason: error.message };
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;
       return fail(job, rentals.masked(error.message));
     });
-    if (outcome.state !== "held") endFolder(job, dir);
+    if (existsSync(dir)) endFolder(job, dir);
     return outcome;
+  };
+
+  type Underway = { group: RentedGroup; ended: Promise<void> };
+  const underway = new Map<string, Underway>();
+  let cardIsFree: Promise<void> = Promise.resolve();
+  let broken: { error: unknown } | undefined;
+
+  const takeOnTheMachine = async (job: PlannedJob, group: RentedGroup, note: (outcome: Outcome) => void) => {
+    const { promise: isSent, resolve: sent } = Promise.withResolvers<void>();
+    const { promise: isComputed, resolve: computed } = Promise.withResolvers<void>();
+    const others = [...underway.values()].map(({ ended }) => ended);
+    const line = { isFirst: others.length === 0, cardIsFree, othersEnded: Promise.all(others), sent, computed };
+    cardIsFree = isComputed;
+    const ended = attemptRented(job, group, line)
+      .then(note)
+      .catch((error: unknown) => {
+        broken ??= { error };
+      })
+      .finally(() => {
+        underway.delete(job.key);
+        computed();
+        sent();
+      });
+    underway.set(job.key, { group, ended });
+    await isSent;
   };
 
   const onALiveInstance = (plan: StagePlan): boolean => {
     const group = rentedGroupOf(plan.batch, plan.stage);
     return group !== undefined && rentals.isLive(group);
+  };
+
+  const isSameGroup = (one: RentedGroup, other: RentedGroup) =>
+    one.batch === other.batch && one.worker === other.worker;
+
+  const nextBeside = (group: RentedGroup, startable: StagePlan[], heldKeys: ReadonlySet<string>) => {
+    if (underway.size >= MOST_PIECES_ON_A_MACHINE || !rentals.hasRoomFor(group, underway.size + 1)) return undefined;
+    const ofTheMachine = startable.filter((plan) => {
+      const own = rentedGroupOf(plan.batch, plan.stage);
+      return own !== undefined && isSameGroup(own, group);
+    });
+    return nextJob(ofTheMachine, new Set([...heldKeys, ...underway.keys()]));
   };
 
   const isFileSystemError = (error: unknown): error is NodeJS.ErrnoException =>
@@ -790,16 +877,24 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   await removeJobFoldersNotIn(store, everyValidEntry.flatMap(plansOf));
   try {
     for (;;) {
+      if (broken) throw broken.error;
       readTheReviews();
       plans = runnable.flatMap(activePlansOf);
       for (const plan of plans)
         if (plan.kind === "runnable" && plan.previous?.state === "stopped")
           held.set(plan.key, `stopped: ${plan.previous.stop?.reason ?? "by a person"}`);
       const heldKeys = new Set(held.keys());
-      await rentals.settle(plans, heldKeys);
+      const [working] = underway.values();
+      await rentals.settle(plans, heldKeys, working?.group);
       const deferred = deferredStages(plans);
       const startable = plans.filter((plan) => !deferred.has(stageOf(plan)));
-      const job = nextJob(startable.filter(onALiveInstance), heldKeys) ?? nextJob(startable, heldKeys);
+      const job = working
+        ? nextBeside(working.group, startable, heldKeys)
+        : (nextJob(startable.filter(onALiveInstance), heldKeys) ?? nextJob(startable, heldKeys));
+      if (!job && working) {
+        await Promise.race([...underway.values()].map(({ ended }) => ended));
+        continue;
+      }
       if (!job) {
         if (await rentals.idles()) continue;
         break;
@@ -813,11 +908,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         setState(entry, "running");
         await publish(batchEvent(entry, before === "queued" ? "started" : "resumed", { state: "running" }));
       }
-      const group = rentedGroupOf(job.batch, job.stage);
-      const outcomes = group
-        ? new Map([[job, await attemptRented(job, group)]])
-        : await attemptTogether(jobsToSendWith(job, startable, heldKeys));
-      for (const [sent, outcome] of outcomes) {
+      const note = (sent: PlannedJob, outcome: Outcome) => {
         if (outcome.state === "held") held.set(sent.key, outcome.reason);
         else if (outcome.state === "failed") {
           failed.set(sent.key, outcome.error);
@@ -826,10 +917,16 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
           ranKeys.add(sent.key);
           counts.ran += 1;
         }
-      }
+      };
+      const group = rentedGroupOf(job.batch, job.stage);
+      if (group) await takeOnTheMachine(job, group, (outcome) => note(job, outcome));
+      else
+        for (const [sent, outcome] of await attemptTogether(jobsToSendWith(job, startable, heldKeys)))
+          note(sent, outcome);
     }
   } finally {
     await rentals.closeAll();
+    await Promise.all([...underway.values()].map(({ ended }) => ended));
   }
 
   const stillDeferred = deferredStages(runnable.flatMap(activePlansOf));

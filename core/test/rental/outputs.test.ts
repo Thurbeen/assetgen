@@ -21,6 +21,14 @@ const shapeOf = (world: World, asset: string) => readManifestJson(world, asset).
 const filesUnder = (dir: string): string[] =>
   existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: "utf8" }) : [];
 
+type Moved = NonNullable<ReturnType<typeof instanceRecords>[number]["transfers"]>;
+
+function assertMoved(transfers: Moved | undefined, expected: Omit<Moved, "seconds">) {
+  const { seconds, ...counted }: Moved = transfers ?? { files: 0, bytes: 0, retries: 0 };
+  assert.deepEqual(counted, expected);
+  assert.ok((seconds ?? 0) > 0, "the seconds the files moved are kept");
+}
+
 test("a rented job's outputs come back from the instance with their sha256 and are adopted, and it is deleted after", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t);
@@ -42,7 +50,7 @@ test("a rented job's outputs come back from the instance with their sha256 and a
   assert.deepEqual(state.pods, []);
   assert.equal(run.report.rentals[0]?.outcome, "drained");
   const [record] = instanceRecords(world);
-  assert.deepEqual(record?.transfers, { files: 2, bytes: 61, retries: 0 });
+  assertMoved(record?.transfers, { files: 2, bytes: 61, retries: 0 });
   assert.equal(cli(world, "verify").code, 0);
 });
 
@@ -64,7 +72,7 @@ test("a transfer cut short is retried and only the whole file is adopted", async
     (await provider.state()).transfers.map((transfer) => transfer.whole),
     [false, false, true],
   );
-  assert.deepEqual(instanceRecords(world)[0]?.transfers, { files: 1, bytes: 30, retries: 2 });
+  assertMoved(instanceRecords(world)[0]?.transfers, { files: 1, bytes: 30, retries: 2 });
 });
 
 test("an output that never arrives whole fails the job, adopts nothing, and the instance is still deleted", async (t) => {
@@ -86,7 +94,7 @@ test("an output that never arrives whole fails the job, adopts nothing, and the 
   const state = await provider.state();
   assert.equal(state.transfers.length, 3);
   assert.deepEqual(state.pods, []);
-  assert.deepEqual(instanceRecords(world)[0]?.transfers, { files: 0, bytes: 0, retries: 2 });
+  assertMoved(instanceRecords(world)[0]?.transfers, { files: 0, bytes: 0, retries: 2 });
   assert.equal(run.report.rentals[0]?.outcome, "drained");
 });
 
@@ -116,5 +124,5 @@ test("the retries of a transfer the ceiling cuts short stay on the instance reco
   assert.match(run.report.failed[0]?.error ?? "", /rentals\.ceiling .* was reached/);
   const [record] = instanceRecords(world);
   assert.equal(record?.ended, "budget");
-  assert.deepEqual(record?.transfers, { files: 0, bytes: 0, retries: 1 });
+  assertMoved(record?.transfers, { files: 0, bytes: 0, retries: 1 });
 });

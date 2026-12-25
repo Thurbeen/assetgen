@@ -132,7 +132,7 @@ test("a machine that stops in the middle of every output is deleted, though it a
   assert.equal(code, 1);
   assert.match(report.failed[0]?.error ?? "", /bringing made\.txt back from the machine stopped 3 times/);
   const state = await provider.state();
-  assert.equal(state.posts.length, 1);
+  assert.equal(state.completed.length, new Set(state.posts.map(({ job_key }) => job_key)).size);
   assert.deepEqual(state.pods, []);
 
   await provider.behave({ silent_outputs: 0 });

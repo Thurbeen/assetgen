@@ -61,6 +61,11 @@
       "additionalProperties": false,
       "description": "billed seconds by what the instance was doing; the five add up to the billed seconds"
     },
+    "sending_seconds": {
+      "type": "number",
+      "minimum": 0,
+      "description": "how long files moved to or from the instances, mostly beside the split's compute; absent on a record from before this was kept"
+    },
     "compute_share": {
       "anyOf": [
         {
