@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { DryRun } from "../src/rental/dry-run.ts";
 import { readQueue } from "../src/runner/queue.ts";
+import { writeSettings } from "./rental/support.ts";
 import { flatPng } from "./references/pictures.ts";
 import { cli, cliJson, makeWorld, type World } from "./runner/support.ts";
 
@@ -37,6 +38,8 @@ async function listed(pictures = 3) {
   writeFileSync(list, JSON.stringify({ pictures: rows }));
   return { world, home, project, list, rows };
 }
+
+const LONGEST_LIST = 50;
 
 const asked = (project: string, list: string) => [
   "dense",
@@ -184,8 +187,24 @@ for (const [what, options, says] of [
     assert.deepEqual(readQueue(world.store), []);
   });
 
+test("the longest list goes on one machine, and a run refuses it while its estimate is over the limit of the batch", async () => {
+  const { world, project, list } = await listed(LONGEST_LIST);
+  writeSettings(world, { enabled: true, ceiling: 100, agentCap: 100 });
+  const plan = (batch: string) => cliJson<DryRun>(world, "run", "--dry-run", "--batch", batch).report;
+
+  assert.equal(queueDense(world, project, list, "--models", "trellis-2").code, 0);
+  const small = plan("dense-1");
+  assert.equal(small.rentals.length, 1);
+  assert.equal(small.rentals[0]?.jobs, LONGEST_LIST);
+  assert.equal(small.projected_cost.toFixed(2), "3.02");
+  assert.match(small.would_refuse ?? "", /max_cost|limit/);
+
+  assert.equal(queueDense(world, project, list, "--models", "trellis-2", "--max-cost", "4").code, 0);
+  assert.equal(plan("dense-2").would_refuse, null);
+});
+
 test("a list whose picture is not the pinned one, or that is too long, queues nothing and copies nothing", async () => {
-  const { world, project, list, rows } = await listed(11);
+  const { world, project, list, rows } = await listed(LONGEST_LIST + 1);
   assert.notEqual(refusedDense(world, project, list).code, 0);
 
   writeFileSync(list, JSON.stringify({ pictures: [{ ...rows[0], sha256: "0".repeat(64) }] }));

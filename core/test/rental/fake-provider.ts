@@ -338,6 +338,7 @@ function workerOf(pod: Pod): Server {
       }
       return send(response, 202, { job_key: job.job_key });
     }
+    if (request.method === "DELETE") return send(response, 200, {});
     const output = request.url?.match(/^\/jobs\/([^/]+)\/outputs\/(.+)$/);
     if (request.method === "GET" && output) return sendOutput(pod, response, output[1] ?? "", output[2] ?? "");
     if (behaviour.silent_questions > 0 && state.posts.length > 0) {

@@ -45,6 +45,7 @@ import { batchAsRun, savedPipeline, writesTo } from "./stage-settings.ts";
 import {
   DEFAULT_POLL_MS,
   followAnswers,
+  forgetOnMachine,
   gpuProcessesOf,
   JOB_FILE,
   JobFailure,
@@ -679,7 +680,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
         })
         .finally(answers.end);
       rentals.observe(group, result.gpu_samples ?? []);
-      return await finishAttempt(job, dir, document, result);
+      return await finishAttempt(job, dir, document, result).finally(() => forgetOnMachine(placed.url, job.key));
     })().catch(async (error: unknown): Promise<Outcome> => {
       if (error instanceof NeverBegun) return { state: "held", reason: error.message };
       if (!(error instanceof JobFailure) && !(error instanceof ContractError)) throw error;

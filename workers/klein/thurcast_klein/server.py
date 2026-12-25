@@ -98,6 +98,15 @@ class Worker:
                 return None
             return self._jobs_dir / key / self._latest[key]["output_dir"] / name
 
+    def forget(self, key: str) -> bool:
+        with self._guard:
+            if self._results.get(key) is None:
+                return False
+            del self._results[key]
+            del self._latest[key]
+        shutil.rmtree(self._jobs_dir / key, ignore_errors=True)
+        return True
+
     def input_path(self, key: str, name: str) -> Path:
         folder = (self._jobs_dir / key / INPUTS_DIR).resolve()
         if not JOB_KEY.match(key) or not name or "\0" in name:
@@ -262,6 +271,12 @@ def handler_for(worker: Worker) -> type[BaseHTTPRequestHandler]:
                 return self._answer(HTTPStatus.BAD_REQUEST, {"error": f"the body ended {left} bytes short"})
             part.replace(path)
             self._answer(HTTPStatus.OK, {"sha256": digest.hexdigest(), "bytes": path.stat().st_size})
+
+        def do_DELETE(self) -> None:
+            key = self.path.removeprefix(JOBS_PATH)
+            if not self.path.startswith(JOBS_PATH) or not worker.forget(key):
+                return self._answer(HTTPStatus.NOT_FOUND, {"error": "no finished job to forget"})
+            self._answer(HTTPStatus.OK, {"job_key": key})
 
         def _send_output(self, path: Path | None) -> None:
             if path is None or not path.is_file():

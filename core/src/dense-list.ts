@@ -7,7 +7,7 @@ import { Name, Sha256 } from "./schema/common.ts";
 import type { PinnedFile } from "./workers/klein/style.ts";
 
 const closed = { additionalProperties: false } as const;
-const MOST_PICTURES = 10;
+const MOST_PICTURES = 50;
 
 const DenseList = Type.Object(
   {

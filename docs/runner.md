@@ -173,7 +173,7 @@ _pipeline/jobs/<job key>/
 | Transport | How a job runs |
 | --- | --- |
 | `subprocess` | `<argv…> <path of job.json>`, in the job folder. Write `result.json` to a temporary file and rename it. Output goes to `worker.log`. |
-| `http` | `GET <url>/jobs/<key>` (404 unknown, 202 running, with the worker's `phase` when it says one: `load`, `compute` or `io`; 200 result), then `POST <url>/jobs` with the job and poll every `poll_ms` (default 1000). With `"batch": N`, up to N jobs of one batch, worker and variant go in one `POST <url>/batches` with `{"jobs": […]}`. On a rented instance, inputs and outputs travel by `PUT …/inputs/<name>` and `GET …/outputs/<path>` ([Rented GPUs](rental.md)). |
+| `http` | `GET <url>/jobs/<key>` (404 unknown, 202 running, with the worker's `phase` when it says one: `load`, `compute` or `io`; 200 result), then `POST <url>/jobs` with the job and poll every `poll_ms` (default 1000). With `"batch": N`, up to N jobs of one batch, worker and variant go in one `POST <url>/batches` with `{"jobs": […]}`. On a rented instance, inputs and outputs travel by `PUT …/inputs/<name>` and `GET …/outputs/<path>` ([Rented GPUs](rental.md)). On a rented machine, `DELETE <url>/jobs/<key>` then removes a finished job's files; a worker without it keeps them |
 | `in-process` | `{ "kind": "in-process", "stage": "views" }` runs a stage of `core/src/stages/` in the runner's process. |
 
 `core/src/runner/workers/python-stage.ts` wraps a stage of the Python pipeline (`python -m thurcast.stages.<stage>`) as a subprocess worker. Its job params are `profile`, `prompt` and the stage's own params.

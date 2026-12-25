@@ -412,6 +412,15 @@ export async function sendTogether(url: string, jobs: Job[]): Promise<void> {
 export const sendToMachine = (url: string, run: JobRun): Promise<void> =>
   postJson(jobsUrl(url), run.job, () => hasAnyOf(url, [run.job], run), run);
 
+const FORGET_TIMEOUT_MS = 5000;
+
+export async function forgetOnMachine(url: string, jobKey: string): Promise<void> {
+  await fetch(`${jobsUrl(url)}/${jobKey}`, {
+    method: "DELETE",
+    signal: AbortSignal.timeout(FORGET_TIMEOUT_MS),
+  }).catch(() => undefined);
+}
+
 export function runOnWorker(worker: Worker, run: JobRun, alreadySent = false): Promise<JobResult> {
   const { transport } = worker;
   if (transport.kind === "in-process") return runInProcess(transport.stage, run);
