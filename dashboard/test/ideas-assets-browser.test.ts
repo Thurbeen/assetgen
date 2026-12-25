@@ -141,7 +141,7 @@ describe("the Ideas board shows which assets come from an idea", {
 
   test("a tile claims no type or state while the pipeline's answer is missing", async () => {
     const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `const real = fetch; window.fetch = (url, ...more) => String(url).endsWith("/api/board") ? Promise.reject(new TypeError("no answer")) : real(url, ...more);`,
+      source: `const real = fetch; window.fetch = (url, ...more) => String(url).endsWith("/api/board") ? new Promise(() => {}) : real(url, ...more);`,
     });
     try {
       await browser.open(ideas, "document.querySelector('.asset-tile')");
@@ -150,31 +150,6 @@ describe("the Ideas board shows which assets come from an idea", {
         await browser.evaluate<string>(`${tile("bollard")}.querySelector('a').href`),
         /assets\?asset=bollard$/,
       );
-    } finally {
-      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-    }
-  });
-
-  test("the board is drawn once, when every answer of the page has arrived", async () => {
-    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `const real = fetch;
-        const held = new Promise((done) => { window.answer = done; });
-        window.fetch = async (url, ...more) => {
-          if (String(url).endsWith("/api/capabilities")) await held;
-          const answer = await real(url, ...more);
-          if (String(url).endsWith("/api/board")) await new Promise((late) => setTimeout(late, 1000)), (window.boardCame = true);
-          return answer;
-        };`,
-    });
-    try {
-      await browser.open(ideas, "window.answer");
-      const cards = "document.querySelectorAll('.idea-card').length";
-      await browser.until("window.boardCame", "the board's answer");
-      await new Promise((drawn) => setTimeout(drawn, 500));
-      assert.equal(await browser.evaluate(cards), 0, "nothing to click is drawn before the page has loaded");
-      await browser.evaluate("window.answer()");
-      await browser.until(`${cards} > 0`, "the board");
-      assert.notEqual(await browser.evaluate(`${tile("lantern")}.querySelector('.state-chip')`), null);
     } finally {
       await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     }

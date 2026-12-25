@@ -277,6 +277,22 @@ describe("the Ideas board: edit and organise", {
     await browser.until(`${CARDS}.includes("Buoy")`, "the idea the load found");
   });
 
+  test("a press whose release is lost does not keep the old tab on screen", async () => {
+    await browser.send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      ...(await browser.evaluate<{ x: number; y: number }>(
+        `(() => { const r = document.querySelector("main h1").getBoundingClientRect(); return { x: r.left + 5, y: r.top + 5 }; })()`,
+      )),
+      button: "left",
+      clickCount: 1,
+    });
+    await browser.evaluate(`document.querySelector('.idea-tabs a[href*="tab=direction"]').click()`);
+    await browser.until(
+      `document.querySelector('.idea-tabs a[href*="tab=direction"]').getAttribute("aria-current")`,
+      "the tab of the address",
+    );
+  });
+
   test("a selection acts only on the ideas the filters show", async () => {
     await browser.evaluate(press("Select"));
     for (const title of ["Crate", "Small boats"])
