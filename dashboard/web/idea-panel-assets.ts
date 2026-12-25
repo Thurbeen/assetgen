@@ -1,0 +1,123 @@
+import { TYPE_LABEL } from "./asset-types.ts";
+import { copyText } from "./clipboard.ts";
+import { assetsOf, isWanted, PERSON, type Tile } from "./idea-assets.ts";
+import { blockedBy, type Idea, ideaOf, ideas, redraw, write } from "./idea-library.ts";
+import { ICONS } from "./icons.ts";
+import { esc } from "./labels.ts";
+
+export type Notify = (message: string, tone?: string, action?: { label: string; run: () => void }) => void;
+
+const ASSETS_SHOWN = 4;
+
+let base = "";
+let notify: Notify = () => {};
+let projectName: string | undefined;
+const openLists = new Set<string>();
+
+export function initPanelAssets(options: { base: string; toast: Notify }) {
+  ({ base, toast: notify } = options);
+}
+
+const projectId = () => decodeURIComponent(base.slice("/p/".length));
+
+export async function loadProjectName(): Promise<boolean> {
+  if (projectName !== undefined) return false;
+  const res = await fetch(`${base}/api/projects`);
+  if (!res.ok) return false;
+  const { projects } = (await res.json()) as { projects: { id: string; name: string }[] };
+  projectName = projects.find(({ id }) => id === projectId())?.name;
+  return false;
+}
+
+const sentenceOf = ({ short, title }: Idea) => `Idea ${short} "${title}" in project ${projectName ?? projectId()}: `;
+const sentenceOfAsset = (asset: string, { short }: Idea) => `Asset ${asset} (from idea ${short}): `;
+
+async function copy(sentence: string) {
+  if (await copyText(sentence)) notify("Copied: paste it in the chat and finish the sentence");
+  else notify("The browser refused the copy", "error");
+}
+
+const linksTo = (asset: string) =>
+  ideas()
+    .filter(({ used_by: used }) => used?.links?.some((link) => link.asset === asset))
+    .map(({ id }) => id);
+
+function setUses(id: string, uses: Idea["used_by"]) {
+  const idea = ideaOf(id);
+  if (idea) idea.used_by = uses;
+  redraw();
+}
+
+async function linkAgain(asset: string, had: string[]) {
+  const entries = [...new Set([...had, ...linksTo(asset)])];
+  const { body, why } = await write("/api/asset/link", { links: [{ asset, entries }] });
+  if (!body) return notify(why, "error");
+  for (const idea of ideas().filter(({ id }) => entries.includes(id))) {
+    const { directions = [], assets = [], links = [] } = idea.used_by ?? {};
+    if (!assets.includes(asset))
+      idea.used_by = { directions, assets: [...assets, asset], links: [...links, { asset, by: PERSON }] };
+  }
+  redraw();
+}
+
+async function unlink({ id, title, used_by: before }: Idea, asset: string) {
+  if (!before) return;
+  if (blockedBy()) return notify(blockedBy(), "error");
+  setUses(id, {
+    ...before,
+    assets: before.assets.filter((name) => name !== asset),
+    links: before.links?.filter((link) => link.asset !== asset),
+  });
+  document.querySelector<HTMLElement>(".idea-comes")?.focus({ preventScroll: true });
+  const { body, why } = await write<{ entries: string[] }>("/api/asset/unlink", { asset, entries: [id] });
+  if (!body) {
+    setUses(id, before);
+    return notify(why, "error");
+  }
+  notify(`${asset} is no longer linked to ${title}.`, "", {
+    label: "Undo",
+    run: () => void linkAgain(asset, [...body.entries, id]),
+  });
+}
+
+export function handlePanelAssetsAction(action: string | undefined, idea: Idea, asset: string): boolean {
+  if (action === "idea-copy") void copy(asset ? sentenceOfAsset(asset, idea) : sentenceOf(idea));
+  else if (action === "idea-unlink") void unlink(idea, asset);
+  else if (action === "idea-assets-more") {
+    if (!openLists.delete(idea.id)) openLists.add(idea.id);
+    redraw();
+  } else return false;
+  return true;
+}
+
+const icon = (key: "copy") => `<svg class="ic sm" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
+
+export const copyForTheChat = () =>
+  `<button type="button" class="btn idea-chat" data-action="idea-copy">${icon("copy")} Copy for the chat</button>`;
+
+function assetRow(tile: Tile, linked: boolean): string {
+  const { name, href, picture, state, type, by } = tile;
+  const wanted = isWanted(tile);
+  const origin = by && by !== PERSON ? `by ${esc(by)}` : linked || wanted ? "" : "drawn from this idea";
+  const control = linked
+    ? `<button type="button" class="btn ghost idea-unlink" data-action="idea-unlink" data-value="${esc(name)}" aria-label="Not from this idea: ${esc(name)}">Not from this idea</button>`
+    : "";
+  return `<li class="${wanted ? "is-wanted" : ""}" data-asset="${esc(name)}"><a class="pic" data-nav href="${esc(href)}" aria-label="Open ${esc(name)}${wanted ? " on the asset list" : ""}">${picture}</a>
+    <div><span class="asset-name">${esc(name)}</span><span class="idea-asset-facts">${state}${type ? `<span>${TYPE_LABEL[type]}</span>` : ""}</span>${origin ? `<span class="${by ? "idea-by" : "muted"}">${origin}</span>` : ""}${control}</div>
+    <button type="button" class="btn ghost" data-action="idea-copy" data-value="${esc(name)}" aria-label="Copy ${esc(name)} for the chat" title="Copy for the chat">${icon("copy")}</button></li>`;
+}
+
+export function assetsFromIdea(idea: Idea): string {
+  const tiles = assetsOf(idea);
+  const linked = new Set(idea.used_by?.links?.map(({ asset }) => asset));
+  const open = openLists.has(idea.id);
+  const hidden = tiles.length - ASSETS_SHOWN;
+  const more =
+    hidden > 0
+      ? `<button type="button" class="btn ghost" data-action="idea-assets-more" aria-expanded="${open}">${open ? "Show fewer" : `+${hidden} more`}</button>`
+      : "";
+  const list = tiles.length
+    ? `<ul>${(open ? tiles : tiles.slice(0, ASSETS_SHOWN)).map((tile) => assetRow(tile, linked.has(tile.name))).join("")}</ul>${more}`
+    : `<p class="muted">no asset yet</p>`;
+  return `<section class="idea-comes" aria-labelledby="idea-comes" tabindex="-1"><h3 id="idea-comes">Assets from this idea</h3>${list}</section>`;
+}
