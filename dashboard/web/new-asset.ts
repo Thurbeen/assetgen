@@ -1,5 +1,5 @@
 import { nameFrom, shortNameFrom } from "./names.ts";
-import { choose } from "./fleet-control.ts";
+import { choose } from "./ask.ts";
 import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
 import { esc } from "./labels.ts";

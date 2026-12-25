@@ -147,11 +147,3 @@ test("a worker and an event of a run started on the page do not see who started 
   assertDoesNotNameTheStarter(seenByTheWorker);
   assertDoesNotNameTheStarter(seenByFleet);
 });
-
-test("a dashboard started with the variable set does not hand it to the Fleet commands and sessions it opens", async (t) => {
-  const world = makeWorld();
-  const seenByFleet = fleetThatKeepsItsEnvironment(world);
-  const base = await dashboardOf(t, world, { [VARIABLE]: "secret" });
-  await fetch(`${base}/api/fleet`);
-  assertDoesNotNameTheStarter(seenByFleet);
-});

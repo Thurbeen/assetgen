@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dirname, "..", "..");
 const source = (path: string) => readFileSync(join(ROOT, path), "utf8");
 const lines = (path: string) => source(path).split("\n");
 const methodOf = (line: string) => (/req\.method === "POST"/.test(line) ? "POST" : "GET");
-const SUB_ROUTERS = ["/api/fleet/", "/api/settings/", "/api/onboarding/"];
+const SUB_ROUTERS = ["/api/settings/", "/api/onboarding/"];
 
 const routeKey = (route: string) => route.split("?")[0]?.replace(/\/[A-Z][A-Z_]*$/, "/*") ?? route;
 
@@ -26,11 +26,7 @@ function servedRoutes(): Set<string> {
       routes.add(`${methodOf(line)} ${path}`);
     for (const [, prefix] of line.matchAll(/\b(?:path|pathname)\.startsWith\("(\/[^"]+\/)"\)/g))
       if (!SUB_ROUTERS.includes(prefix as string)) routes.add(`GET ${prefix}*`);
-    for (const [, action] of line.matchAll(/\baction === "([^"]+)"/g))
-      routes.add(`${methodOf(line)} /api/fleet/${action}`);
   }
-  for (const [, action] of source("dashboard/src/orchestrate.ts").matchAll(/\baction === "([^"]+)"/g))
-    routes.add(`POST /api/fleet/${action}`);
   for (const [, action] of source("dashboard/src/settings.ts").matchAll(/\baction === "([^"]+)"/g))
     routes.add(`POST /api/settings/${action}`);
   for (const route of RENTAL_ROUTES) routes.add(route);

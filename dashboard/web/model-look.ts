@@ -100,6 +100,7 @@ export function shownSurface({ surface }: Pick<Look, "surface">, { isTextured, h
 }
 
 export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Three.Mesh[], facts: ModelFacts) {
+  for (const mesh of meshes) if (isSkinned(mesh)) mesh.frustumCulled = false;
   const originals = new Map(meshes.map((mesh) => [mesh, mesh.material]));
   const sides = new Map(meshes.flatMap(({ material }) => listOf(material).map((each) => [each, each.side] as const)));
   const plainOf = (side: Three.Side) =>
@@ -115,6 +116,8 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
   const flat = new Map<Three.Material, Painted>();
   const overlays = new Map<Three.Mesh, Three.Mesh>();
   const skeleton = facts.bones ? new three.SkeletonHelper(root) : undefined;
+
+  if (skeleton) skeleton.frustumCulled = false;
 
   const flatOf = (material: Three.Material) => {
     const known = flat.get(material);
@@ -142,6 +145,7 @@ export function dressModel(three: ThreeModule, root: Three.Object3D, meshes: Thr
   const skinnedLines = (mesh: Three.SkinnedMesh) => {
     const overlay = new three.SkinnedMesh(mesh.geometry, lines);
     overlay.bind(mesh.skeleton, mesh.bindMatrix);
+    overlay.frustumCulled = false;
     return overlay;
   };
 

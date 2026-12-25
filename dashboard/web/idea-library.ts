@@ -1,4 +1,4 @@
-import { controlled } from "./fleet-control.ts";
+import { controlled } from "./ask.ts";
 
 export type Idea = {
   id: string;
@@ -16,7 +16,7 @@ export type Idea = {
   picture?: { type: string; width: number; height: number; frames: number; bytes: number; sha256: string };
   url?: string;
   still_urls?: string[];
-  used_by?: { directions: number[]; assets: string[] };
+  used_by?: { directions: number[]; assets: string[]; links?: { asset: string; by: string }[] };
 };
 export type IdeaEdit = Partial<Pick<Idea, "title" | "state" | "group" | "takes" | "note" | "source" | "pinned">>;
 type Library = {
@@ -78,6 +78,11 @@ export const blockedBy = () =>
 export function redraw() {
   drawLater = composing || pressing;
   if (!drawLater) render();
+}
+
+export function holdsDrawing(): boolean {
+  if (pressing) drawLater = true;
+  return pressing;
 }
 
 function release() {

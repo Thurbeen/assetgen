@@ -10,7 +10,37 @@ export const BODY = "body";
 export const LAMP = "lamp";
 export const CLIP = "nod";
 
-export async function writeRiggedModel(folder: string): Promise<string> {
+type Clip = {
+  name: string;
+  target: "rotation" | "translation";
+  times: number[];
+  values: number[];
+  extras?: Record<string, unknown>;
+};
+const HALF = Math.SQRT1_2;
+const NOD: Clip = { name: CLIP, target: "rotation", times: [0, 1], values: [0, 0, 0, 1, HALF, 0, 0, HALF] };
+
+const [SIN, COS] = [Math.sin(Math.PI / 8), Math.cos(Math.PI / 8)];
+
+export const CLIPS_AT_24_FRAMES: Clip[] = [
+  {
+    name: "sway",
+    target: "rotation",
+    times: [0, 0.5, 1],
+    values: [0, 0, 0, 1, 0, 0, SIN, COS, 0, 0, 0, 1],
+    extras: { loop: true },
+  },
+  { name: "hop", target: "translation", times: [0, 0.625, 1.25], values: [0, 0, 0, 0, 2, 0, 0, 0, 0] },
+  {
+    name: "topple",
+    target: "rotation",
+    times: [0, 0.75],
+    values: [0, 0, 0, 1, SIN, 0, 0, COS],
+    extras: { loop: false },
+  },
+];
+
+export async function writeRiggedModel(folder: string, clips: Clip[] = [NOD], name = "rigged"): Promise<string> {
   const document = new Document();
   const buffer = document.createBuffer();
   const scene = document.createScene();
@@ -72,22 +102,19 @@ export async function writeRiggedModel(folder: string): Promise<string> {
         ),
     );
 
-  const half = Math.SQRT1_2;
-  const sampler = document
-    .createAnimationSampler()
-    .setInput(
-      document
-        .createAccessor()
-        .setType("SCALAR")
-        .setArray(new Float32Array([0, 1]))
-        .setBuffer(buffer),
-    )
-    .setOutput(vectors("VEC4", [0, 0, 0, 1, half, 0, 0, half]));
-  document
-    .createAnimation(CLIP)
-    .addSampler(sampler)
-    .addChannel(document.createAnimationChannel().setTargetNode(bone).setTargetPath("rotation").setSampler(sampler));
-  const path = join(folder, "rigged.glb");
+  for (const { name, target, times, values, extras = {} } of clips) {
+    const input = document.createAccessor().setType("SCALAR").setArray(new Float32Array(times)).setBuffer(buffer);
+    const sampler = document
+      .createAnimationSampler()
+      .setInput(input)
+      .setOutput(vectors(target === "rotation" ? "VEC4" : "VEC3", values));
+    document
+      .createAnimation(name)
+      .setExtras(extras)
+      .addSampler(sampler)
+      .addChannel(document.createAnimationChannel().setTargetNode(bone).setTargetPath(target).setSampler(sampler));
+  }
+  const path = join(folder, `${name}.glb`);
   await new NodeIO().write(path, document);
   return path;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -22,13 +22,11 @@ const READY: Record<string, string> = {
   "/gallery": "document.querySelector('.gallery-tile img')",
   "/runs": "document.querySelector('.empty')",
   "/workflow": "document.querySelector('.pipeline-lower')",
-  "/fleet": "document.querySelector('.agent-card')",
-  "/capabilities": "document.querySelector('.cap-row')",
   "/settings": "document.querySelector('.settings-nav [aria-current=\"page\"]') && document.querySelector('.pl-row')",
   "/settings/pipeline": "document.querySelector('.pl-row')",
   "/settings/pipeline?tab=fields": "document.querySelector('.pf-row')",
   "/settings/projects": "document.querySelector('.project-row')",
-  "/settings/agents": "document.querySelector('.pf-page')",
+  "/settings/access": "document.querySelector('.pf-page')",
   "/settings/style": "document.querySelector('.swatch')",
 };
 const ROUTES = Object.keys(READY);
@@ -52,7 +50,6 @@ const SIDEBAR_ROUTES: Record<string, string> = {
   Pipeline: "/pipeline",
   Review: "/review",
   Assets: "/assets",
-  Agents: "/agents",
   Activity: "/activity",
   Settings: "/settings",
 };
@@ -68,8 +65,6 @@ const MOVED: Record<string, string> = {
   "/monitor": "/activity",
   "/monitor/qa": "/activity",
   "/overview": "/activity",
-  "/fleet": "/agents",
-  "/capabilities": "/agents",
 };
 const placeOf = (route: string) => {
   const path = route.split("?")[0] as string;
@@ -235,38 +230,8 @@ function buildFixture(root: string): string {
       notify: [],
     },
     device: { sample_seconds: 1, nvidia_smi: ["nvidia-smi-is-not-installed-here"] },
-    fleet: { command: [buildFleet(root)], labels: { step: "example/step" } },
   });
   return config;
-}
-
-const LONG_QUESTION =
-  "1. Pick the redraw scope for every asset that failed the palette check in the last round: A redraw all of them now, B redraw only the ones with a major finding, C wait for the next style adapter round. Recommend B: it keeps the rented batch small, see https://example.test/a/very/long/link/to/the/batch/plan/that/has/no/place/to/break.";
-
-function buildFleet(root: string): string {
-  const tasks = join(root, "tasks.json");
-  writeJson(tasks, [
-    {
-      metadata: {
-        name: "a-task-with-two-long-questions",
-        labels: {
-          "thurcast.dev/project": "default",
-          "example/step": "an-unusually-long-step-name-that-cannot-break-anywhere-on-a-narrow-phone-screen",
-        },
-      },
-      status: {
-        phase: "Running",
-        declared: [
-          { kind: "Question", id: "gate-scope-g1", text: LONG_QUESTION },
-          { kind: "Question", id: "gate-palette-g1", text: LONG_QUESTION },
-        ],
-      },
-    },
-  ]);
-  const fleet = join(root, "fleet");
-  writeFileSync(fleet, `#!/bin/sh\ncase "$1 $2" in 'list task') cat '${tasks}';; *) echo '[]';; esac\n`);
-  chmodSync(fleet, 0o755);
-  return fleet;
 }
 
 const chromium = findChromium();
@@ -386,7 +351,7 @@ describe("thurcast dashboard in a browser", {
             small: shown.map((e) => [e.dataset.entry, e.getBoundingClientRect()]).filter(([, r]) => r.width < ${MIN_TOUCH_TARGET} || r.height < ${MIN_TOUCH_TARGET}).map(([n]) => n) };
         })()`);
         assert.equal(bar.menus, 0, `${viewport.name} ${route}: no menu button`);
-        for (const place of ["Ideas", "Pipeline", "Review", "Assets", "Agents", "Activity", "Settings"])
+        for (const place of ["Ideas", "Pipeline", "Review", "Assets", "Activity", "Settings"])
           assert.ok(bar.entries.includes(place), `${viewport.name} ${route}: ${place} shows`);
         assert.ok(bar.inView, `${viewport.name} ${route}: every entry sits in the viewport`);
         assert.deepEqual(bar.small, [], `${viewport.name} ${route}: every entry is a full touch target`);
@@ -425,7 +390,7 @@ describe("thurcast dashboard in a browser", {
       const outside = await browser.evaluate<string[]>(`(() => {
         const visible = ${VISIBLE};
         return [...document.querySelectorAll("nav, #tabs, .primary-nav")].filter(visible).filter((e) => !e.closest("#side, #main")).map((e) => e.id || e.className)
-          .concat([...document.querySelectorAll("a[data-nav]")].filter(visible).filter((a) => !a.closest("#side, #main, dialog, .waiting-pill") && !a.matches(".waiting-pill")).map((a) => a.getAttribute("href")));
+          .concat([...document.querySelectorAll("a[data-nav]")].filter(visible).filter((a) => !a.closest("#side, #main, dialog, .waiting-pill, .machine-pulse")).map((a) => a.getAttribute("href")));
       })()`);
       assert.deepEqual(outside, [], `${viewport.name}: navigation outside the menu`);
       assert.equal(
@@ -440,7 +405,7 @@ describe("thurcast dashboard in a browser", {
     for (const viewport of [desktop, phones[0]]) {
       await at(viewport, "/overview");
       const onTop = await browser.evaluate<boolean>(`(() => {
-        const pill = [...document.querySelectorAll("#side .machine-pulse")].find(${VISIBLE});
+        const pill = [...document.querySelectorAll(".machine-pulse")].find(${VISIBLE});
         if (!pill) return false;
         const r = pill.getBoundingClientRect();
         return r.top >= 0 && r.bottom <= innerHeight && pill.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
@@ -1081,31 +1046,5 @@ describe("thurcast dashboard in a browser", {
       left: true,
       right: true,
     });
-  });
-  test("an agent's long Questions show in full and fit a phone", async () => {
-    for (const viewport of [desktop, ...phones, ...landscapes]) {
-      await at(viewport, "/fleet");
-      const shown = await browser.evaluate<{
-        width: number;
-        overflow: string[];
-        clipped: string[];
-        full: boolean[];
-      }>(`(() => {
-        const visible = ${VISIBLE};
-        const detail = document.querySelector(".agent-detail");
-        const right = Math.min(innerWidth, detail.getBoundingClientRect().right) + 1;
-        const inside = [...detail.querySelectorAll(".agent-question, .agent-question *")].filter(visible);
-        return {
-          width: innerWidth,
-          overflow: inside.filter((e) => e.getBoundingClientRect().right > right).map((e) => e.tagName + "." + e.className),
-          clipped: inside.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName + "." + e.className),
-          full: [...detail.querySelectorAll(".agent-question-text")].map((e) => e.scrollHeight <= e.clientHeight + 1),
-        };
-      })()`);
-      assert.equal(shown.width, viewport.width, `${viewport.name} the page keeps the device width`);
-      assert.deepEqual(shown.overflow, [], `${viewport.name} nothing runs past the panel`);
-      assert.deepEqual(shown.clipped, [], `${viewport.name} no text is cut off sideways`);
-      assert.deepEqual(shown.full, [true, true], `${viewport.name} each Question shows in full`);
-    }
   });
 });

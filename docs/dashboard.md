@@ -30,7 +30,7 @@ The config is private: keep it outside the repository. The server reads `--confi
     "decisions": "_pipeline/approvals.json",
     "notify": [{ "name": "generator", "command": ["my-notifier", "send", "generator"], "intro": "Queue a redraw." }]
   },
-  "fleet": { "command": ["fleet"], "labels": { "project": "example.dev/project" } },
+  "fleet": { "access": { "secret_file": "~/.config/thurcast/fleet-secret" } },
   "palette": { "proposals": "_pipeline/palette-proposals.json", "notify": [{ "name": "generator", "command": ["my-notifier", "send", "generator"] }] }
 }
 ```
@@ -48,7 +48,6 @@ The files other tools write or read:
 | `review.notify`, `palette.notify` | Commands run on every comment or proposal, with `intro` and the message as the last argument. |
 | `palette.assign` | `crc32`: an asset with no drawn accent is planned to get `accents[crc32(id) % count]`. A manifest asset's `accent` records the accent it was drawn with, and wins. |
 | `palette.proposals` | `{"version": 1, "proposals": [{"id", "at", "status", "note", "changes", "notified"}]}`. The dashboard never edits the palette: it appends a proposal, and the generator records its status (`proposed`, `sampled`, `accepted`, `rejected`). |
-| `fleet.labels`, `fleet.request_label` | `project`, by default `thurcast.dev/project`: the dashboard lists and acts on a Task when this label holds the project's id. A Task with no such label is listed under a collapsed Other agents group: its terminal opens and takes typing like any agent's, while message, answer, pause and wake stay with this project's Tasks; a Task labelled for another project is refused with 404; a Task started from a template gets the label. `role` (by default `thurcast.dev/role`) and the top-level `fleet.request_label` name the labels shown as a Task's role and the request it works on. `step`, `asset` and `run`, keys with no default that the config names, are set by whoever starts the Task, or later with `fleet label task <task> KEY=VALUE`: the pipeline step whose stage the Task's page names and links to, and comma-separated asset ids and batch names it links to. |
 
 ## Several projects
 
@@ -70,7 +69,7 @@ The page sets its titles in Bricolage Grotesque, its text in Inter and its numbe
 
 ## Look
 
-The ground is graphite in four tones (`--g0` to `--g3`). Surfaces differ by tone, not by outline. Coral (`--coral`) marks the one main action of a page and nothing else: every page holds exactly one coral control at rest. When the action cannot run, it stays coral, disabled, with the reason beside it. The current place is a quiet tone with a marker in the project's colour. Three motions, all stopped under `prefers-reduced-motion`: what waits for you breathes, an asset turns under the pointer and a decision stamps. Review at zero, a project with no asset and Agents with no agent each draw one sentence and one button (`dashboard/web/empty-state.ts`).
+The ground is graphite in four tones (`--g0` to `--g3`). Surfaces differ by tone, not by outline. Coral (`--coral`) marks the one main action of a page and nothing else: every page holds exactly one coral control at rest. When the action cannot run, it stays coral, disabled, with the reason beside it. The current place is a quiet tone with a marker in the project's colour. Three motions, all stopped under `prefers-reduced-motion`: what waits for you breathes, an asset turns under the pointer and a decision stamps. Review at zero and a project with no asset each draw one sentence and one button (`dashboard/web/empty-state.ts`).
 
 ## Words
 
@@ -80,13 +79,14 @@ Every page and the `thurcast` command use the same words, so that what a person 
 - **A batch** has the standing `thurcast status` prints: on hold, ready to start, waiting for you, waiting for an agent, waiting for a machine, running, refused, stopped, failed, done.
 - **Waiting for you** is the one head for what needs the person, and its count is the Review queue's on every page.
 - **A name** on a card is the text the command accepts: the asset id, the batch name, the idea's short name. It is in the mono face and can be selected.
+- **Wanted** is the word for an asset that waits on the asset list and is not created yet. It is not a state and has no chip.
 - **A failed step says what happens next**, and the command for the chat: a failed job is tried again by the next run (`thurcast batch run BATCH`), unless its batch is stopped, on hold or refused; a check that did not pass is not repeated by a new run and needs a rerun with other settings (`thurcast batch rerun ASSET STAGE --set KEY=VALUE`).
 - **An agent's work** is marked "by" and the agent's name.
 - A control that an agent's chat replaced is removed, not kept beside its command.
 
 ## Places and routes
 
-The menu is an icon rail with the project's mark, the seven places (Ideas, Pipeline, Review, Assets, Agents, Activity, Settings) and the machine pulse, one button that opens Activity › Machine and spend; the project switcher sits at the top of the page. It lists each project with its mark, its waiting count and up to three pictures, and keeps the page you are on when you switch. The waiting count is the Review queue's, the same number the Review badge, the Pipeline's next decision and the tab title show. Ideas (`/ideas`) is where a project starts: a board of images, GIFs and written [ideas](direction.md), grouped, newest first, twelve per group. Drop files anywhere on it, paste one, choose files or write a sentence; each becomes a draft, and a refused file says why on its own row while the others are added. Reading needs no secret; the first addition asks for it, and with no `fleet.access` in the config Add ideas is off and says so. An idea opens in a panel, a full sheet on a phone: its title, what to take, group and source save as you leave each field, and Draft or Ready and Lead the direction as you press them. Groups fold (remembered in the browser), are renamed and marked ready from their head; Select groups, marks ready or removes several ideas at once; the search, the state and the kind narrow the board. Only a person marks an idea ready or makes it lead. The Direction tab drafts a direction from the ideas that lead, marks what a proposal changes, and lets a person edit it, confirm it or dismiss it; a dot on Ideas in the menu says one waits. History proposes an earlier version again. Settings › Style shows the direction in force and links there. The board reads the library again every 5 seconds, so an idea an agent adds shows up by itself. On a phone in portrait the places are a bottom bar, Settings as an icon, and the top bar holds the mark, the project's name and the machine, and stays on screen as the page scrolls; the switcher opens as a sheet from the bottom. Settings has one page per concern. Activity has three tabs: Runs, one row per asset with 25 assets at a time; Findings (`?tab=qa`: one row per finding that opens its card, Open, Closed and Accepted as a segment, the other filters behind Filters); and Machine and spend (`?tab=machine`: the spend, the local GPU and the runner, then folds for the rented GPUs and the spend per account, the GPU and the queue, the coverage by kind and the device details). Projects and storage gives each project one row with its store and its size; its profile and folders sit behind Edit. The old Runs address and `#runs` open Runs; the old Monitor and Overview addresses, `#gpu` and `#rentals` open Machine and spend with that fold open. `thurcast capabilities --json` and `GET /api/capabilities` list every page, file, command and route, and the What agents can do tab of Agents (`/agents?tab=capabilities`; the old Capabilities address lands there) searches them, so this page does not. Agents has two tabs, Agents and What agents can do. Every For agents panel (file, CLI, API) on every page is one fold, closed at rest. A tile on the 2D side of Assets shows a picture of the asset, such as its concept or its final image, and its first letter while it has none. The small pictures are kept in `~/.cache/thurcast/thumbnails` (under `$XDG_CACHE_HOME` when it is set), about 256 MiB at most, the oldest removed first; the folder can be deleted at any time. Assets filters by state with one 6-segment control (All, Waiting, Running, Blocked, Failed, Done); Queued, the review status and QA sit behind Filters, and the kind is a menu beside the search when the project has more than one. [2D and 3D](#2d-and-3d) are two tabs. [An opened asset](#an-opened-asset) fills the window.
+The menu is an icon rail with the project's mark, the six places (Ideas, Pipeline, Review, Assets, Activity, Settings) and the machine pulse, one button that opens Activity › Machine and spend; the project switcher sits at the top of the page. It lists each project with its mark, its waiting count and up to three pictures, and keeps the page you are on when you switch. The waiting count is the Review queue's, the same number the Review badge, the Pipeline's next decision and the tab title show. Ideas (`/ideas`) is where a project starts: a board of images, GIFs and written [ideas](direction.md), grouped, newest first, twelve per group. Drop files anywhere on it, paste one, choose files or write a sentence; each becomes a draft, and a refused file says why on its own row while the others are added. Reading needs no secret; the first addition asks for it, and with no `fleet.access` in the config Add ideas is off and says so. An idea opens in a panel, a full sheet on a phone: its title, what to take, group and source save as you leave each field, and Draft or Ready and Lead the direction as you press them. Groups fold (remembered in the browser), are renamed and marked ready from their head; Select groups, marks ready or removes several ideas at once; the search, the state and the kind narrow the board, and the search also finds a group by the name of its assets. Beside its ideas, each group shows the [assets that come from them](direction.md#what-the-board-shows), and below the groups the board lists the wanted assets that have no idea. Only a person marks an idea ready or makes it lead. The Direction tab drafts a direction from the ideas that lead, marks what a proposal changes, and lets a person edit it, confirm it or dismiss it; a dot on Ideas in the menu says one waits. History proposes an earlier version again. Settings › Style shows the direction in force and links there. The board reads the library again every 5 seconds, so an idea an agent adds shows up by itself. On a phone in portrait the places are a bottom bar, each with its name, and the top bar holds the mark, the project's name and the machine, and stays on screen as the page scrolls; the switcher opens as a sheet from the bottom. Settings has one page per concern. Activity has three tabs: Runs, one row per asset with 25 assets at a time; Findings (`?tab=qa`: one row per finding that opens its card, Open, Closed and Accepted as a segment, the other filters behind Filters); and Machine and spend (`?tab=machine`: the spend, the local GPU and the runner, then folds for the rented GPUs and the spend per account, the GPU and the queue, the coverage by kind and the device details). Projects and storage gives each project one row with its store and its size; its profile and folders sit behind Edit. The old Runs address and `#runs` open Runs; the old Monitor and Overview addresses, `#gpu` and `#rentals` open Machine and spend with that fold open. `thurcast capabilities --json` and `GET /api/capabilities` list every page, file, command and route, so this page does not. There is no page of agents: a person talks to their agent in its own program, and the page is for looking and deciding. The old addresses of the Agents page open Pipeline, which says so once. Every For agents panel (file, CLI, API) on every page is one fold, closed at rest. A tile on the 2D side of Assets shows a picture of the asset, such as its concept or its final image, and its first letter while it has none. The small pictures are kept in `~/.cache/thurcast/thumbnails` (under `$XDG_CACHE_HOME` when it is set), about 256 MiB at most, the oldest removed first; the folder can be deleted at any time. Assets filters by state with one 6-segment control (All, Waiting, Running, Blocked, Failed, Done); Queued, the review status and QA sit behind Filters, and the kind is a menu beside the search when the project has more than one. [2D and 3D](#2d-and-3d) are two tabs. [An opened asset](#an-opened-asset) fills the window.
 
 ### 2D and 3D
 
@@ -97,7 +97,7 @@ Whether a result is 2D or 3D is read from its files (`core/src/result-type.ts`),
 | Assets | Picks the tab. Without it, 2D is shown, or 3D when the opened asset has only a model. A 3D card shows the render its stage made, never the drawing. |
 | Review | Keeps only those results. Without it everything that waits is shown, so no decision is hidden. The switch appears when both types wait. |
 
-`kind=` narrows both tabs. `thurcast asset list --type 3d --kind KIND` gives the same list with absolute paths, and `thurcast status` counts both sides.
+`kind=` narrows both tabs. `thurcast asset list --type 3d --kind KIND` gives the same list with absolute paths and the names of each model's animations, and `thurcast status` counts both sides.
 
 `thurcast asset add-model ASSET MODEL.glb --still RENDER.png` adds a model made elsewhere. It copies the files into the asset's `references/` folder and queues a batch of one `game` stage that runs in-process, which gives the result a round, a place on the board and a review. The `.glb` must hold its textures and buffers. A model packed with Draco, Meshopt or KTX2 is refused, because the viewer has no decoder for it.
 
@@ -121,11 +121,14 @@ One viewer (`dashboard/web/turntable.ts`) shows every model: an opened 3D asset,
 | Front, Side, Back, Three-quarter | One press gives the view. |
 | Texture, Colours, No texture, Mesh only (`1` to `4`) | The surface as made, its flat material colours, plain grey under the same light, or the lines of the mesh alone with no surface behind them. Texture and Colours are offered only when the file has them. |
 | Triangle lines (`5`) | The edges of the triangles over the surface. |
-| Parts and more | Each part with its triangle count, to hide or show. The skeleton, back faces and clips appear only when the file has them. |
+| Parts and more | Each part with its triangle count, to hide or show. The skeleton and back faces appear only when the file has them. |
+| Animations | Each clip of the file by its name: one press plays it from its beginning, and the chosen one is marked. A model without clips shows no such row. |
+| Play or pause (`Space`), previous and next frame (`,` and `.`), the time bar | Stops at any moment and goes frame by frame, at the rate the file's keys fit: 24, 25, 30 or 60 a second, else 30. With the bar focused, the arrows step by a frame. |
+| Loop, speed | Loop starts as the file says, in `extras.loop` of the animation, else on. With it off the clip stays at its end. Half and quarter speed stay for the next clip. |
 
 The view, triangle lines, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions of its model lists them by round above the stage. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
 
-A list beside or under the model gives its triangles, vertices, meshes, materials, textures with their size, bones, animations, dimensions and file size. It counts what is drawn, so a mesh used twice counts twice, and says so when the file has no texture, bones or animations. Dimensions are in metres, the unit of a `.glb`. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves.
+A list beside or under the model gives its triangles, vertices, meshes, materials, textures with their size, bones, animations, dimensions and file size. It counts what is drawn, so a mesh used twice counts twice, and says so when the file has no texture, bones or animations. Dimensions are in metres, the unit of a `.glb`. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves. A clip never plays by itself, and playing one holds the camera still.
 
 `CAPABILITIES` in `core/src/capabilities.ts` lists each capability once. `test/capabilities.test.ts` reads the routes from `src/server.ts` and its sub-routers, and the verbs from both command lines. It fails when a route or a verb has no entry, or when an entry names something that does not exist. A route that only the page uses goes in `PAGE_PLUMBING`, and every POST route needs its body in `POST_BODIES`. `test/docs.test.ts` fails when a doc names a route that is not in the registry, or links to a missing file or heading.
 
@@ -148,64 +151,23 @@ A pick, an approval, a redo or a stage run counts as an agent's when it carries 
 
 Only a person starts a run on the Pipeline page, and that run is not held to the agent cap. The Start a run dialog plans as `batch run --dry-run` does: a batch that is refused is named and stops no other, a redo that waits in a done batch counts, and a job that needs a busy local GPU waits for it. The run then starts `batch run` detached, with the person's name in `THURCAST_RUN_STARTED_BY` for that one process, and answers started once that run holds the runner lock or has exited with code 0. A run that exits with another code fails at once; one that has done neither after 10 s is stopped, and the dialog says it did not start. `THURCAST_RUN_LOCK_WAIT_MS` sets another wait, in milliseconds, from 1 to 60000.
 
-## Fleet actions and terminals
-
-The Agents page only reads (`fleet list task --json`, `fleet list changerequest --json`) unless the config switches more on. The dashboard never writes Fleet's store: every action is a `fleet` command, with its arguments passed separately, never through a shell.
+## Who may act
 
 ```json
 "fleet": {
-  "command": ["fleet"],
-  "orchestration": true,
-  "terminal_view": true,
-  "terminal_input": false,
-  "templates": { "review step": "~/.config/thurcast/fleet-templates/review-step.json" },
-  "spawn": { "harness": "claude", "workspace": ["git+https://example.test/tools.git#main"] },
   "access": { "secret_file": "~/.config/thurcast/fleet-secret", "tailnet_logins": ["someone@example.test"] },
-  "audit": "~/.local/state/thurcast/fleet-actions.jsonl"
+  "audit": "~/.local/state/thurcast/fleet-actions.jsonl",
+  "actions_per_minute": 20
 }
 ```
 
-Who may act:
-
 - A login in `access.tailnet_logins`, read from `Tailscale-User-Login` only on a connection from loopback, which is where `tailscale serve` connects from.
-- A caller sending the content of `access.secret_file` as `X-Thurcast-Secret`. The file is read on every request, so it changes without a restart.
-- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`. Only the app may type into a terminal unless `terminal_input` is `true`; then any caller above may ([Agent terminal](#agent-terminal)).
+- A caller sending the content of `access.secret_file` as `X-Thurcast-Secret`. The file is read on every request, so it changes without a restart. The page asks for the secret at the first action and keeps it in the browser's local storage, for every tab and later visits, until **Forget the secret** on Settings › Access and limits; untick **Keep it in this browser** to keep it for one tab. A secret the dashboard refuses is dropped at once. Anyone who can use that browser profile can read it.
+- The [desktop app](desktop-app.md), with the launch token it passes in `THURCAST_APP_TOKEN`.
 
-Every Fleet and settings request also needs `X-Thurcast-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 actions run a minute (`actions_per_minute`), and each is appended to `audit` without its message text.
+These requests also need `X-Thurcast-Fleet: 1`, which another site cannot send without a CORS preflight the dashboard never answers, plus JSON and the page's origin. At most 20 settings changes and run starts go through a minute (`actions_per_minute`), and every action is appended to `audit` without its text. The other `fleet` keys of earlier releases (`command`, `labels`, `orchestration`, `terminal_view`, `terminal_input`, `templates`, `spawn`) are ignored: the dashboard opens no terminal and starts, steers or lists no agent.
 
-A message, an answer and a wake ask for a confirm first, since each can spend tokens, and a start is created undispatched before a second step dispatches it; Fleet has no spend ceiling on a Task, so a template's `budget` is a note, not a limit. A start runs `fleet apply --create-only` with `dispatch: false`, so it never changes a Task it did not create, and deletes what it created when one name is refused. Dispatch or Cancel follows within 15 minutes and before the dashboard restarts; after that the page says the Task is left in Fleet undispatched, to dispatch or delete with `fleet`. A config template that cannot be read is left out of the list and logged.
-
-Spawn an agent creates a Task from a template. Three are built in: Asset generator, Stage fixer and QA reviewer. Each writes one Task whose brief names the skill, the project, the stage, the assets and the store's agent cap, which it never changes. A built-in template needs `fleet.spawn.workspace`, the workspace URLs its Task gets: give URLs with no credentials in them. `fleet.spawn.harness` names the harness. The config's `templates` follow the built-in ones.
-
-A template is a JSON file: `budget` (text shown before a start), `variables` (names the page asks for) and `tasks` (Fleet Task manifests, where `{{name}}` stands for a variable). A placeholder with no variable of that name is left as it is.
-
-What an agent may do is read from `rentals.agentCap`, `rentals.enabled` and the pipeline's gates, so the page shows what the dashboard enforces, not what the agent was told. With `terminal_view` on, the selected agent's screen is the stream of `fleet attach --json`. The page writes nothing to a session but the input, paste and resize frames, and only a caller allowed to type sends them.
-
-The trust boundary is the machine's user account: any process of that user can already run `fleet` and read the secret file. Another user on the same machine could connect over loopback and forge `Tailscale-User-Login`, so on a shared machine leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback. `GET /api/settings` shows store and config paths to whoever reaches the port.
-
-### Agent terminal
-
-To type into an agent from a browser:
-
-1. Open the Agents page and pick the agent.
-2. Click the terminal. The first time, it asks for the dashboard secret: the content of the file `access.secret_file` names, on the machine that runs the dashboard.
-3. Type. Every key goes to the session; Shift+Esc leaves the terminal.
-
-The browser keeps the secret in its local storage, for every tab and later visits, until **Forget the secret**. Untick **Keep it in this browser** to keep it for one tab. A secret the dashboard refuses is dropped at once. Anyone who can use that browser profile can then type into every agent, so untick it on a shared machine.
-
-The header always shows one state, and the line under the terminal says why:
-
-| State | Meaning |
-| --- | --- |
-| `connecting…` | The stream is opening. |
-| `live` | Keys go to the session once the terminal has the focus. |
-| `read-only` | `terminal_input` is off, so only the desktop app may type. |
-| `locked` | The browser gave no secret, or one the dashboard refused. Click to enter it. |
-| `disconnected` | The stream dropped or the agent has no session yet, and the page tries again by itself; or the session ended, and Reconnect opens it. A key pressed now is not sent later. A half-typed line stays in its field while the page tries again. |
-
-Ctrl+V and Ctrl+Shift+V paste, several lines as one paste. Ctrl+Shift+C copies the selection; hold Shift (Option on a Mac) to select in an agent that uses the mouse. A touch screen gets a bar with Esc, Tab, Shift+Tab, Ctrl+C, the arrows and Enter, and a drag scrolls.
-
-A session has one size, shared by every client that shows it, and the client used last sets it. Opening an agent as a caller who may type gives the session the pane's size, and it follows the pane after a window resize, full width, full screen and a turned phone. A reconnect fits it again too, unless another client took the size meanwhile and nobody is typing here. When another client takes the size, the page draws the session at that size, with text of at least 9 px and scrolling when it does not fit, and says so; a click or a key takes the size back. A read-only viewer never sizes a session.
+The trust boundary is the machine's user account: any process of that user can already read the secret file. Another user on the same machine could connect over loopback and forge `Tailscale-User-Login`, so on a shared machine leave `tailnet_logins` empty and use the secret alone. Only `tailscale serve` may forward to the dashboard over loopback. `GET /api/settings` shows store and config paths to whoever reaches the port.
 
 ## Setup wizard
 
@@ -221,23 +183,23 @@ A project with no asset shows three steps on its Ideas page, each read from the 
 | Confirm the direction | a direction is in force | `/ideas?tab=direction` | `thurcast direction draft` and `direction propose`; a person confirms |
 | Create the first assets | the project has an asset | `/ideas?tab=assets` | `thurcast asset propose`; a person creates from the list. `thurcast asset create` queues one asset |
 
-Adding, marking, creating and starting a run need one of the callers in [Fleet actions and terminals](#fleet-actions-and-terminals). In a config with no `fleet` block, that is the desktop app alone.
+Adding, marking, creating and starting a run need one of the callers in [Who may act](#who-may-act). In a config with no `fleet` block, that is the desktop app alone.
 
 No step is required: assets can be created without an idea or a direction, and the page says what is missing. Skip for now opens Pipeline, and this browser does not show the steps for that project again. Creating queues the previews; Start a run on Pipeline draws them. `GET /api/references` answers `has_assets`, and [Ideas and artistic direction](direction.md) lists each file, command and route.
 
 ## Settings
 
-Settings has five pages: Pipeline (tabs Stages and All fields) and Style for the project, then GPU rental, Projects and storage, and Agents and access for every project. The project's store and bulk folders are on Projects and storage. The five old one-concern pages (step kinds, compute, gates, storage, limits) keep their addresses as redirects to `/settings/pipeline?tab=fields`, with the concern's column in view.
+Settings has five pages: Pipeline (tabs Stages and All fields) and Style for the project, then GPU rental, Projects and storage, and Access and limits for every project. The project's store and bulk folders are on Projects and storage. The five old one-concern pages (step kinds, compute, gates, storage, limits) keep their addresses as redirects to `/settings/pipeline?tab=fields`, with the concern's column in view.
 
-Pipeline's Stages tab lists one row per stage with its place or who decides, an Edit button that opens the stage's panel, and a row menu to move, duplicate or remove it. Add a stage and Start over from a template open on request, and Save sits in the page head. Agents and access lists one switch per Fleet permission and the spawn templates; who may act, the agent cap, the audit, the rate limit and each switch's config key open behind Who may act.
+Pipeline's Stages tab lists one row per stage with its place or who decides, an Edit button that opens the stage's panel, and a row menu to move, duplicate or remove it. Add a stage and Start over from a template open on request, and Save sits in the page head. Access and limits (`/settings/access`) shows who may act, whether renting is on and up to what ceiling, the agent cap, and the audit file with the rate limit. It changes nothing itself: renting is changed on GPU rental, the agent cap with `thurcast rental agent-cap USD`, and the rest in the config.
 
 Style, GPU rental and Projects and storage show what is set first and open an editor only on request. Style shows the palette, the glowing accents, the profile and up to four pictures of each kind; the colour pickers and the proposal open behind Edit palette or Propose a change. GPU rental shows the renting switch, the spend against `rentals.ceiling` and each account's enabled switch. An account is added in a dialog, and its key, test, order, ceiling and removal are in its row menu. The store ceiling opens in a dialog behind Change the ceiling; an empty amount removes it, and nothing is rented without one. Projects and storage shows each project with its mark, its folders, its asset count and up to three pictures; the folder changes open behind the project's Edit, and the default bulk root behind its own fold.
 
-A folder change writes `store`, `bulk` or `bulk_root` in the config and never moves, copies or deletes a file: a synced store loses its server copy of any file moved out of it, so moving is left to the person. The previous config is first copied to `$XDG_STATE_HOME/<config folder name>/config-backups/`, never beside it. A change is refused while a run of the project holds the runner lock or one of its batches runs or waits. A switch on Settings › Agents and access is a person's only, and copies the config to the same folder before it writes `fleet.orchestration`, `fleet.terminal_view` or `fleet.terminal_input`.
+A folder change writes `store`, `bulk` or `bulk_root` in the config and never moves, copies or deletes a file: a synced store loses its server copy of any file moved out of it, so moving is left to the person. The previous config is first copied to `$XDG_STATE_HOME/<config folder name>/config-backups/`, never beside it. A change is refused while a run of the project holds the runner lock or one of its batches runs or waits.
 
 Renting is switched on, and the store ceiling set, only by a person, on the page or with the [commands only a person types](rental.md#commands-only-a-person-types): `POST /api/settings/rentals` with `enabled: true` or a `ceiling` is refused with 403 when it names a Fleet Task or does not come from the dashboard page, and a body with both is refused with 400. Test on an account asks the provider to check the key and rents nothing. An account cannot be switched on without a key, and one with an instance not deleted on record cannot be removed.
 
-Each account's key is its own keychain entry; the older single key lives under `service thurcast kind rental provider runpod` and still serves the first RunPod account. `thurcast run` reads the same entry when `RUNPOD_API_KEY` is unset ([rental](rental.md#settings)). The key goes to `secret-tool` on stdin, never in an argument, file or log; `THURCAST_SECRET_TOOL` names another program. The settings actions need `fleet.access` like the Fleet actions, but not `fleet.orchestration`.
+Each account's key is its own keychain entry; the older single key lives under `service thurcast kind rental provider runpod` and still serves the first RunPod account. `thurcast run` reads the same entry when `RUNPOD_API_KEY` is unset ([rental](rental.md#settings)). The key goes to `secret-tool` on stdin, never in an argument, file or log; `THURCAST_SECRET_TOOL` names another program. The settings actions need one of the callers in [Who may act](#who-may-act) and a `fleet` block in the config: without one they are refused, for the desktop app too.
 
 ## Review page
 
@@ -351,4 +313,4 @@ A restart leaves a short gap. To redeploy with none, use `--reuse-port`, which b
 3. Restart the main unit and wait for two listeners again.
 4. Stop the bridge.
 
-On SIGTERM the dashboard closes its listener at once, so the kernel sends new connections to the other instance, answers the requests in flight, ends its event streams (the page reopens them) and exits within 10 seconds. An open terminal opens again by itself. Keep the overlap short: each instance serialises writes to the decisions file only within its own process.
+On SIGTERM the dashboard closes its listener at once, so the kernel sends new connections to the other instance, answers the requests in flight, ends its event streams (the page reopens them) and exits within 10 seconds. Keep the overlap short: each instance serialises writes to the decisions file only within its own process.

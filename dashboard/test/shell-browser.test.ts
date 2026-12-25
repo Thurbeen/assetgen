@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -36,12 +36,12 @@ const MOVED: Record<string, string> = {
   "/review/approved": "/assets?filter=approved",
   "/review/all": "/assets?filter=all",
   "/gallery": "/assets",
-  "/fleet": "/agents",
-  "/capabilities": "/agents?tab=capabilities",
+  "/fleet": "/pipeline?gone=agents",
+  "/capabilities": "/pipeline?gone=agents",
   "/runs": "/activity#runs",
   "/workflow": "/pipeline",
 };
-const PLACES = ["/ideas", "/pipeline", "/review", "/assets", "/agents", "/activity", "/settings"];
+const PLACES = ["/ideas", "/pipeline", "/review", "/assets", "/activity", "/settings"];
 
 type StateCounts = Record<string, number>;
 type StartReport = { projects: { id: string; states: StateCounts }[] };
@@ -49,7 +49,7 @@ type StartReport = { projects: { id: string; states: StateCounts }[] };
 const shows = (selector: string, text: string) =>
   `document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`;
 const pulseSays = (text: string) =>
-  `document.querySelector("#side .machine-pulse")?.getAttribute("aria-label").includes(${JSON.stringify(text)})`;
+  `document.querySelector(".machine-pulse")?.getAttribute("aria-label").includes(${JSON.stringify(text)})`;
 
 function busyProject() {
   const world = makeWorld();
@@ -61,14 +61,7 @@ function busyProject() {
   return world;
 }
 
-function emptyFleet() {
-  const command = join(tempDir("dashboard-shell-fleet"), "fleet");
-  writeFileSync(command, "#!/bin/sh\necho '[]'\n");
-  chmodSync(command, 0o755);
-  return { command: [command] };
-}
-
-function configWith(projects: { id: string; name: string; store: string; fleet?: unknown }[]) {
+function configWith(projects: { id: string; name: string; store: string }[]) {
   const file = join(tempDir("dashboard-shell"), "dashboard.json");
   writeFileSync(file, JSON.stringify({ projects }));
   return file;
@@ -97,10 +90,7 @@ describe("the shell, its navigation and its states", {
       join(world.store, "_pipeline", "settings.json"),
       JSON.stringify({ version: 2, rentals: { enabled: true } }),
     );
-    busy = await startDashboard([
-      "--config",
-      configWith([{ id: "demo", name: "Demo", store: world.store, fleet: emptyFleet() }]),
-    ]);
+    busy = await startDashboard(["--config", configWith([{ id: "demo", name: "Demo", store: world.store }])]);
 
     const empty = makeWorld();
     const fresh = makeWorld();
@@ -167,7 +157,7 @@ describe("the shell, its navigation and its states", {
       await snapshot(viewport, "pipeline");
     });
 
-    test(`the menu reaches the seven places and shows the machine at ${viewport.name} size`, async () => {
+    test(`the menu reaches the six places and shows the machine at ${viewport.name} size`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${busy.base}/p/demo/pipeline`, "document.querySelector('#side .side-nav a')");
       const linked = await browser.evaluate<string[]>(

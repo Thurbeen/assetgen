@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { readProposals } from "../../core/src/references/proposals-file.ts";
 import { ROUTES, type Scope } from "../src/api.ts";
 import { loadDashboard } from "../src/config.ts";
 import { answer, emptyProject, fileOf, lines, refusal, type Side, snapshot, thurcast } from "./command-support.ts";
+import { drawnByHand } from "./ideas-store.ts";
 
 const SESSION = ["--session", "evening chat"];
 const AGENT = "evening chat";
@@ -14,11 +15,6 @@ type Idea = { id: string; used_by: { assets: string[]; links: { asset: string; b
 type Row = { id: string; name: string; state: string; entries: string[]; ends_as?: string; family?: string };
 
 const addIdea = (at: Side, title: string) => answer<Idea>(at, "idea", "add", "--title", title, "--note", title).id;
-
-function drawnByHand(at: Side, asset: string) {
-  mkdirSync(join(at.world.store, asset), { recursive: true });
-  writeFileSync(join(at.world.store, asset, "manifest.json"), JSON.stringify({ id: asset, kind: "prop", rounds: {} }));
-}
 
 function harbour() {
   const at = emptyProject();

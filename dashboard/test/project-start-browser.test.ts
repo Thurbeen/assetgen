@@ -52,7 +52,7 @@ describe("starting a project", {
           { id: "used", name: "Used", store: used },
           { id: "gone", name: "Gone", store: gone },
         ],
-        fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
+        fleet: { access: { secret_file: join(root, "secret") } },
       }),
     );
     ({ server, base } = await startDashboard(["--config", config]));

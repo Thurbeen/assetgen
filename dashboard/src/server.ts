@@ -12,6 +12,7 @@ import { parseArgs } from "node:util";
 import { projectsConfigFile, rootHolding } from "../../core/src/bulk.ts";
 import { envVar } from "../../core/src/compat.ts";
 import {
+  type AccessControl,
   appOnly,
   type Config,
   configPath,
@@ -19,15 +20,12 @@ import {
   letsSomeoneIn,
   type Dashboard,
   DEFAULT_TITLE,
-  type FleetControl,
   loadDashboard,
 } from "./config.ts";
-import { agentAccess, agentTaskKind, fleetTasks } from "./fleet.ts";
 import { home } from "./home.ts";
-import { audit, caller, fleetAction, headerOf, isTaskName, mayType, templates } from "./orchestrate.ts";
+import { audit, caller, headerOf } from "./access.ts";
 import { MAX_REFERENCE_BYTES, tooLarge } from "../../core/src/references/images.ts";
 import { referenceFile } from "../../core/src/references/library.ts";
-import { stopTerminals, terminal, terminalInput } from "./terminal.ts";
 import { monitor } from "./monitor.ts";
 import { detect, saveProgress } from "./onboarding.ts";
 import { watchDevice } from "./device.ts";
@@ -43,6 +41,7 @@ import { smallPicture, versionOf } from "./small-pictures.ts";
 import { gzippedSteps, steps, storeFile, workflow, workflowGraph } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const AGENTS_GONE = "/pipeline?gone=agents";
 export const MOVED_PAGES: Record<string, string> = {
   "/": "/pipeline",
   "/start": "/pipeline",
@@ -56,8 +55,10 @@ export const MOVED_PAGES: Record<string, string> = {
   "/monitor": "/activity?tab=machine#gpu",
   "/monitor/qa": "/activity?tab=qa",
   "/overview": "/activity?tab=machine#gpu",
-  "/fleet": "/agents",
-  "/capabilities": "/agents?tab=capabilities",
+  "/agents": AGENTS_GONE,
+  "/fleet": AGENTS_GONE,
+  "/capabilities": AGENTS_GONE,
+  "/settings/agents": "/settings/access",
   "/settings/step-kinds": "/settings/pipeline?tab=fields#fields-step-kinds",
   "/settings/compute": "/settings/pipeline?tab=fields#fields-compute",
   "/settings/gates": "/settings/pipeline?tab=fields#fields-gates",
@@ -69,13 +70,12 @@ export const PAGES = [
   "/pipeline",
   "/review",
   "/assets",
-  "/agents",
   "/activity",
   "/settings",
   "/settings/pipeline",
   "/settings/rental",
   "/settings/projects",
-  "/settings/agents",
+  "/settings/access",
   "/settings/style",
 ];
 
@@ -90,7 +90,6 @@ function movedTo(projectId: string, page: string, search: URLSearchParams): stri
 
 const STATIC: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",
@@ -99,7 +98,6 @@ const STATIC: Record<string, string> = {
 };
 const PUSH_INTERVAL_MS = 5000;
 const MAX_BODY_BYTES = 65536;
-const MAX_TERMINAL_INPUT_BYTES = 1 << 20;
 
 function send(
   res: ServerResponse,
@@ -134,7 +132,7 @@ export function webManifest(dashboard: Dashboard) {
   };
 }
 
-async function homePage(dashboard: Dashboard, config: Config) {
+function homePage(dashboard: Dashboard, config: Config) {
   const report = steps(config);
   const flow = workflow(config);
   return home({
@@ -144,7 +142,6 @@ async function homePage(dashboard: Dashboard, config: Config) {
     rentalsEnabled: report.rentals.enabled,
     gates: flow.gates,
     positions: flow.assets,
-    fleet: await fleetTasks(config),
   });
 }
 
@@ -259,7 +256,7 @@ async function readBytes(
   return Buffer.concat(chunks);
 }
 
-const readBody = async (req: IncomingMessage, limit = MAX_BODY_BYTES) => (await readBytes(req, limit)).toString("utf8");
+const readBody = async (req: IncomingMessage) => (await readBytes(req, MAX_BODY_BYTES)).toString("utf8");
 
 function sameOrigin(origin: string | undefined, host: string | undefined): boolean {
   if (origin === undefined) return true;
@@ -300,15 +297,10 @@ async function answerPost(req: IncomingMessage, res: ServerResponse, record: () 
   }
 }
 
-const postJson = (
-  req: IncomingMessage,
-  res: ServerResponse,
-  record: (body: unknown) => Promise<unknown>,
-  limit = MAX_BODY_BYTES,
-) =>
+const postJson = (req: IncomingMessage, res: ServerResponse, record: (body: unknown) => Promise<unknown>) =>
   answerPost(req, res, async () => {
     if (!req.headers["content-type"]?.startsWith("application/json")) throw new Refused(415, "send JSON");
-    return record(JSON.parse(await readBody(req, limit)));
+    return record(JSON.parse(await readBody(req)));
   });
 
 const MOST_BYTES_DISCARDED = 10 * MAX_REFERENCE_BYTES;
@@ -342,40 +334,14 @@ function describedIn(query: URLSearchParams) {
   };
 }
 
-async function fleetRoute(config: Config, action: string, url: URL, req: IncomingMessage, res: ServerResponse) {
-  const control = config.fleet?.control;
-  const switchedOn = action.startsWith("terminal") ? control?.terminal : control?.orchestration;
-  if (!control || !switchedOn) return send(res, 404, "text/plain", "not found");
-  if (headerOf(req, "x-thurcast-fleet") !== "1")
-    return sendJson(res, 403, { error: "a Fleet request must come from the dashboard page" });
-  const who = caller(req, control);
-  if (!who)
-    return sendJson(res, 401, {
-      error: "an allowed tailnet login, the dashboard secret or the desktop app's launch token is needed",
-    });
-  if (req.method === "GET" && action === "templates") return sendJson(res, 200, templates(config));
-  if (req.method === "GET" && action === "terminal") {
-    const task = url.searchParams.get("task");
-    if (!isTaskName(task)) return sendJson(res, 400, { error: "task is not a valid name" });
-    const kind = await agentTaskKind(config, task);
-    if (!kind) return sendJson(res, 404, { error: `${task} is not one of this project's Tasks` });
-    if (!opensStream(res)) return;
-    return await terminal(config, task, who, mayType(who, control), req, res);
-  }
-  if (req.method === "POST" && action === "terminal/input")
-    return await postJson(req, res, (body) => terminalInput(body, who), MAX_TERMINAL_INPUT_BYTES);
-  if (req.method === "POST") return await postJson(req, res, (body) => fleetAction(config, who, action, body));
-  return send(res, 405, "text/plain", "method not allowed");
-}
-
 type PersonAction = (
-  control: FleetControl,
+  control: AccessControl,
   who: string,
   body: unknown,
   agentTask: string | undefined,
 ) => Promise<unknown>;
 
-function personOf(what: string, control: FleetControl | undefined, req: IncomingMessage, res: ServerResponse) {
+function personOf(what: string, control: AccessControl | undefined, req: IncomingMessage, res: ServerResponse) {
   if (headerOf(req, "x-thurcast-fleet") !== "1") {
     sendJson(res, 403, { error: `a ${what} request must come from the dashboard page` });
     return undefined;
@@ -395,7 +361,7 @@ function personOf(what: string, control: FleetControl | undefined, req: Incoming
 
 async function personRoute(
   what: string,
-  control: FleetControl | undefined,
+  control: AccessControl | undefined,
   req: IncomingMessage,
   res: ServerResponse,
   act: PersonAction,
@@ -455,7 +421,7 @@ const settingsRoute = (
   req: IncomingMessage,
   res: ServerResponse,
 ) =>
-  personRoute("Settings", config.fleet?.control, req, res, (control, who, body, agentTask) =>
+  personRoute("Settings", config.control, req, res, (control, who, body, agentTask) =>
     settingsAction(dashboard, config, control, who, action, body, process.env, agentTask),
   );
 
@@ -464,7 +430,6 @@ const SHUTDOWN_GRACE_MS = 10_000;
 function stopGracefully(server: Server) {
   stopping = true;
   server.close(() => process.exit(0));
-  stopTerminals();
   server.closeIdleConnections();
   for (const res of openStreams) res.end();
   setTimeout(() => {
@@ -515,7 +480,7 @@ async function onboardingRoute(
     if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
     return send(res, 200, "text/html; charset=utf-8", readFileSync(join(DIST, "welcome.html")));
   }
-  const control = dashboard?.projects[0]?.fleet?.control ?? appOnly(process.env);
+  const control = dashboard?.projects[0]?.control ?? appOnly(process.env);
   if (!caller(req, control))
     return sendJson(res, 401, {
       error: "the desktop app's launch token, an allowed tailnet login or the dashboard secret is needed",
@@ -592,8 +557,6 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       const moved = MOVED_PAGES[path];
       if (req.method === "GET" && (moved || (!scoped && PAGES.includes(path))))
         return send(res, 302, "text/plain", "moved", { Location: movedTo(config.id, moved ?? path, url.searchParams) });
-      if (path.startsWith("/api/fleet/"))
-        return await fleetRoute(config, path.slice("/api/fleet/".length), url, req, res);
       if (req.method === "GET" && path === "/api/settings/rental")
         return await answer(res, () => ROUTES["GET /api/settings/rental"](scope));
       if (path.startsWith("/api/settings/"))
@@ -604,7 +567,6 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         );
       const route = `${req.method} ${path}`;
       if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);
-      if (!config.fleet && path === "/api/fleet") return send(res, 404, "text/plain", "not found");
       if (req.method === "POST" && path === "/api/decisions")
         return await postJson(req, res, (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
@@ -655,9 +617,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/device")
         return config.device ? sendJson(res, 200, device()) : send(res, 404, "text/plain", "not found");
       if (path === "/api/palette") return sendJson(res, 200, paletteState(config));
-      if (path === "/api/home") return sendJson(res, 200, await homePage(dashboard, config));
-      if (path === "/api/fleet")
-        return sendJson(res, 200, { ...(await fleetTasks(config)), access: agentAccess(config) });
+      if (path === "/api/home") return sendJson(res, 200, homePage(dashboard, config));
       if (path === "/events") return events(snapshot, req, res);
       if (path === "/api/asset")
         return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));
@@ -675,7 +635,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await answer(res, () => ROUTES["GET /api/estimate"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/stages/rerun")
         return await answer(res, () => ROUTES["GET /api/stages/rerun"](scope, Object.fromEntries(url.searchParams)));
-      if (path === "/api/workflow/graph") return sendJson(res, 200, await workflowGraph(config));
+      if (path === "/api/workflow/graph") return sendJson(res, 200, workflowGraph(config));
       if (path === "/api/workflow") return await answer(res, () => ROUTES["GET /api/workflow"](scope));
       if (path === "/api/pipeline") return await answer(res, () => ROUTES["GET /api/pipeline"](scope));
       if (path === "/api/board") return await answer(res, () => ROUTES["GET /api/board"](scope));

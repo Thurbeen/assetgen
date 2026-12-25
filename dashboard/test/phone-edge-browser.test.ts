@@ -15,14 +15,12 @@ const PAGES = [
   "/pipeline",
   "/review",
   "/assets",
-  "/agents",
-  "/agents?tab=capabilities",
   "/activity",
   "/settings",
   "/settings/style",
   "/settings/rental",
   "/settings/projects",
-  "/settings/agents",
+  "/settings/access",
 ];
 
 const pastTheRightEdge = (width: number) => `(() => {

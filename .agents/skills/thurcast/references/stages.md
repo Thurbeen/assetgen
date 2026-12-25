@@ -10,7 +10,7 @@
 - A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
 - `thurcast board show --text` shows the steps of each path with their counts and batches; `thurcast run list --text` says where each asset is.
 - Each step records its model, place, time and cost by itself, and `thurcast run show ASSET --text` shows them; never write these facts yourself, and report `not recorded` as it is.
-- `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
+- `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model and the names of its animations; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
 
 ## Add a model made elsewhere
 

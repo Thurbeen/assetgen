@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -27,9 +27,9 @@ const PAGES = [
     cli: /thurcast project create/,
   },
   {
-    path: "/settings/agents",
-    label: "Agents and access",
-    api: /POST \/p\/orchard\/api\/settings\/fleet/,
+    path: "/settings/access",
+    label: "Access and limits",
+    api: /GET {2}\/p\/orchard\/api\/settings/,
     cli: /thurcast settings get/,
   },
   {
@@ -40,7 +40,7 @@ const PAGES = [
   },
 ];
 
-describe("the Projects, Agents and access, and Style settings pages, in a browser", {
+describe("the Projects, Access and limits, and Style settings pages, in a browser", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let root: string;
@@ -79,7 +79,7 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
         },
         { id: "meadow", name: "Meadow", store: makeWorld().store },
       ],
-      fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
+      fleet: { access: { secret_file: join(root, "secret") }, actions_per_minute: 1000 },
     });
     ({ server, base } = await startDashboard(["--config", config], {
       env: { PATH: process.env.PATH ?? "", XDG_STATE_HOME: join(root, "state") },
@@ -97,8 +97,7 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
   for (const page of PAGES)
     test(`${page.path} opens its own page with its file, command and route`, async () => {
       await browser.open(`${base}/p/orchard${page.path}`, PAGE);
-      const shown = await browser.evaluate<{ title: string; current: string; heading: string; writes: string }>(`({
-        writes: document.querySelector('.pf-writes')?.textContent ?? '',
+      const shown = await browser.evaluate<{ title: string; current: string; heading: string }>(`({
         title: document.title,
         current: document.querySelector('.settings-nav [aria-current="page"]')?.getAttribute('href') ?? '',
         heading: document.querySelector('.pf-page h2')?.textContent ?? '',
@@ -106,7 +105,6 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
       assert.match(shown.title, new RegExp(`^${page.label} · `));
       assert.equal(shown.current, `/p/orchard${page.path}`);
       assert.equal(shown.heading, page.label);
-      if (page.path === "/settings/agents") assert.match(shown.writes, /^writes /);
       assert.match(await door("CLI"), page.cli);
       assert.match(await door("API"), page.api);
     });
@@ -118,7 +116,7 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
     );
     assert.ok(groups.project?.includes("/p/orchard/settings/style"), JSON.stringify(groups));
     assert.ok(groups.app?.includes("/p/orchard/settings/projects"), JSON.stringify(groups));
-    assert.ok(groups.app?.includes("/p/orchard/settings/agents"), JSON.stringify(groups));
+    assert.ok(groups.app?.includes("/p/orchard/settings/access"), JSON.stringify(groups));
   });
 
   test("Projects lists every project and creates one through the setup wizard", async () => {
@@ -129,73 +127,6 @@ describe("the Projects, Agents and access, and Style settings pages, in a browse
     })`);
     assert.deepEqual(shown.rows, ["Orchard", "Meadow"]);
     assert.equal(shown.create, "/welcome");
-  });
-
-  test("a switch changed on Agents and access writes the config after backing it up", async () => {
-    await browser.open(`${base}/p/orchard/settings/agents`, PAGE);
-    await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
-    await browser.evaluate(`document.querySelector('[role="switch"][data-switch="terminal_view"]').click()`);
-    await browser.until(`document.querySelector("dialog.fleet-dialog[open]")`, "the confirmation");
-    await browser.evaluate(`document.querySelector('dialog.fleet-dialog[open] [value="ok"]').click()`);
-    await browser.until(
-      `document.querySelector('[role="switch"][data-switch="terminal_view"][aria-checked="true"]')`,
-      "the switch to show on",
-    );
-    const written = JSON.parse(readFileSync(config, "utf8")) as { fleet: { terminal_view?: boolean } };
-    assert.equal(written.fleet.terminal_view, true);
-    const backups = readdirSync(join(root, "state", "config", "config-backups"));
-    assert.equal(backups.length, 1);
-    const backedUp = JSON.parse(
-      readFileSync(join(root, "state", "config", "config-backups", backups[0] as string), "utf8"),
-    );
-    assert.equal(backedUp.fleet.terminal_view, undefined);
-  });
-
-  test("a switch is refused, and nothing is written, when a project keeps its own fleet block", async () => {
-    const own = join(root, "own", "dashboard.json");
-    writeJson(own, {
-      projects: [
-        {
-          id: "grove",
-          store: makeWorld().store,
-          fleet: { command: ["true"], access: { secret_file: join(root, "secret") } },
-        },
-      ],
-    });
-    const before = readFileSync(own, "utf8");
-    const started = await startDashboard(["--config", own], {
-      env: { PATH: process.env.PATH ?? "", XDG_STATE_HOME: join(root, "own-state") },
-    });
-    try {
-      const res = await fetch(`${started.base}/p/grove/api/settings/fleet`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-thurcast-fleet": "1",
-          "x-thurcast-secret": SECRET,
-          origin: started.base,
-        },
-        body: JSON.stringify({ name: "terminal_view", on: true }),
-      });
-      assert.equal(res.status, 409, await res.text());
-      assert.equal(readFileSync(own, "utf8"), before);
-    } finally {
-      started.server.kill();
-    }
-  });
-
-  test("an agent may not change a switch, even with the dashboard secret", async () => {
-    const before = readFileSync(config, "utf8");
-    const agents: Record<string, string>[] = [{ "x-thurcast-task": "fixture-task", origin: base }, {}];
-    for (const agent of agents) {
-      const res = await fetch(`${base}/p/orchard/api/settings/fleet`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-thurcast-fleet": "1", "x-thurcast-secret": SECRET, ...agent },
-        body: JSON.stringify({ name: "terminal_input", on: true }),
-      });
-      assert.equal(res.status, 403, await res.text());
-    }
-    assert.equal(readFileSync(config, "utf8"), before);
   });
 
   test("Style holds the palette and its proposals, and the Overview no longer does", async () => {

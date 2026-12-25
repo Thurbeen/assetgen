@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import {
@@ -47,31 +47,10 @@ type GraphNode = {
   planned: boolean;
   counts: Record<string, number>;
   blocked: string[];
-  agents: { name: string; role: string }[];
   links: { review: string; runs: string; gate?: string };
   assets: { asset: string; state: string; detail: string; url: string }[];
 };
 type Graph = { nodes: GraphNode[]; edges: { from: string; to: string }[] };
-
-const fakeFleet = (dir: string) => {
-  const tasks = join(dir, "tasks.json");
-  const task = (name: string, project: string, step: string) => ({
-    metadata: {
-      name,
-      labels: { "thurcast.dev/project": project, "thurcast.dev/role": "generation", "example/step": step },
-    },
-    status: { phase: "Running", agentState: "working", sessionState: "Running" },
-  });
-  writeJson(tasks, [
-    task("drawer", "demo", "concept"),
-    task("other-project", "elsewhere", "concept"),
-    task("no-step", "demo", ""),
-  ]);
-  const fleet = join(dir, "fleet");
-  writeFileSync(fleet, `#!/bin/sh\ncase "$1 $2" in 'list task') cat '${tasks}';; *) echo '[]';; esac\n`);
-  chmodSync(fleet, 0o755);
-  return fleet;
-};
 
 const rental = (world: World, name: string, more: object) =>
   writeJson(join(world.store, "_pipeline", "rentals", "instances", `${name}.json`), {
@@ -103,6 +82,9 @@ describe("the workflow view", () => {
     assert.equal(response.status, 200);
     return (await response.json()) as Workflow;
   };
+
+  const switchRentals = (enabled: boolean) =>
+    writeJson(join(world.store, "_pipeline", "settings.json"), { rentals: { enabled, ceiling: 50 } });
 
   before(async () => {
     world = makeWorld();
@@ -170,7 +152,7 @@ describe("the workflow view", () => {
       comment: "",
       by: "owner",
     });
-    writeJson(join(world.store, "_pipeline", "settings.json"), { rentals: { enabled: true, ceiling: 50 } });
+    switchRentals(true);
     rental(world, "a", { stages: ["concept"], deleted_at: new Date(Date.now() - 3_000_000).toISOString() });
     rental(world, "b", { stages: ["shape"], deleted_at: null });
 
@@ -183,7 +165,6 @@ describe("the workflow view", () => {
         {
           id: "demo",
           store: world.store,
-          fleet: { command: [fakeFleet(folder)], labels: { step: "example/step" } },
         },
       ],
     });
@@ -241,7 +222,7 @@ describe("the workflow view", () => {
     assert.equal(chip("concept", "stage"), "blocked");
   });
 
-  test("the graph API has the nodes and edges of the project, with counts, agents and links", async () => {
+  test("the graph API has the nodes and edges of the project, with counts and links", async () => {
     const { nodes, edges } = await graph();
     assert.deepEqual(
       nodes.filter((node) => !node.planned).map((node) => [node.id, node.kind, node.runs]),
@@ -270,11 +251,6 @@ describe("the workflow view", () => {
     assert.equal(at("gate-1").counts["waiting-for-you"], 1);
     assert.equal(at("gate-2").counts["waiting-for-you"], 1);
     assert.equal(at("polish").counts.failed, 1);
-    assert.deepEqual(
-      at("concept").agents.map((agent) => [agent.name, agent.role]),
-      [["drawer", "generation"]],
-    );
-    assert.deepEqual(at("preview").agents, []);
     assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle&batch=b1");
     assert.equal(at("gate-1").links.review, "/p/demo/assets?filter=all&assets=kettle");
     assert.equal(at("preview").links.runs, "/p/demo/activity");

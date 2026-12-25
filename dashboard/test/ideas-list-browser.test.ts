@@ -67,7 +67,7 @@ describe("the Asset list tab", {
       config,
       JSON.stringify({
         projects: [{ id: "orchard", name: "Orchard", store }],
-        fleet: { command: ["true"], access: { secret_file: join(root, "secret") }, orchestration: true },
+        fleet: { access: { secret_file: join(root, "secret") } },
       }),
     );
     ({ server, base } = await startDashboard(["--config", config]));
@@ -106,6 +106,7 @@ describe("the Asset list tab", {
       browser.evaluate(`[...document.querySelectorAll('.list-row [name="tick"]:checked')].map(({ id }) => id).sort()`);
     assert.deepEqual(await tickedRows(), []);
     assert.equal(await browser.evaluate(`${CREATE}.disabled`), true);
+    assert.equal(await browser.evaluate(`${CREATE}.textContent`), "Create assets");
     assert.equal(
       await browser.evaluate("document.querySelector('.action-reason').textContent"),
       "Tick an asset to create it.",

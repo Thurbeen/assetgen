@@ -17,23 +17,16 @@ import { writeJsonAtomic } from "../../core/src/runner/files.ts";
 import { initStore, MARKER } from "../../core/src/runner/queue.ts";
 import { Refused } from "./review.ts";
 
-export const STEPS = ["fleet", "harness", "project", "done"] as const;
+export const STEPS = ["harness", "project", "done"] as const;
 type Step = (typeof STEPS)[number];
 export type Progress = { step: Step; skipped: Step[] };
-
-const FLEET_INSTALL = {
-  command:
-    "curl -fsSL https://raw.githubusercontent.com/Thurbeen/thurbox/main/scripts/install.sh | sh -s -- --fleet-only",
-  docs: "https://thurbox.thurbeen.eu/docs/fleet-install.html",
-  afterwards: "fleet init",
-};
 
 const HARNESSES = [
   { id: "claude", name: "Claude Code", status: ["auth", "status", "--json"], login: "claude auth login" },
   { id: "codex", name: "Codex", status: ["login", "status"], login: "codex login" },
 ];
 
-const INSTALL_PLACES = [".local/bin", ".local/lib/thurbox/current/bin", ".cargo/bin", ".npm-global/bin"];
+const INSTALL_PLACES = [".local/bin", ".cargo/bin", ".npm-global/bin"];
 const COMMAND_TIMEOUT_MS = 15_000;
 const BUNDLED_PROFILES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", NAME, "profiles");
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -69,23 +62,6 @@ function run(program: string, args: string[], env: NodeJS.ProcessEnv): Promise<{
 
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
-async function detectFleet(env: NodeJS.ProcessEnv) {
-  const path = findProgram("fleet", env);
-  if (!path) return { found: false, install: FLEET_INSTALL };
-  const [version, doctor] = await Promise.all([run(path, ["--version"], env), run(path, ["doctor"], env)]);
-  const notOk = doctor.stdout
-    .split("\n")
-    .filter((line) => /^(warn|fail)\b/.test(line))
-    .map((line) => line.replace(/\s+/g, " ").trim());
-  return {
-    found: true,
-    path,
-    version: firstLine(version.stdout),
-    doctor: { ok: doctor.code === 0, problems: notOk },
-    install: FLEET_INSTALL,
-  };
-}
-
 async function detectHarness(harness: (typeof HARNESSES)[number], env: NodeJS.ProcessEnv) {
   const base = { id: harness.id, name: harness.name, login: harness.login };
   const path = findProgram(harness.id, env);
@@ -115,10 +91,10 @@ const progressFile = (configFile: string) => join(dirname(configFile), "onboardi
 
 function readProgress(configFile: string): Progress {
   const file = progressFile(configFile);
-  if (!existsSync(file)) return { step: "fleet", skipped: [] };
+  if (!existsSync(file)) return { step: "harness", skipped: [] };
   const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<Progress>;
   return {
-    step: STEPS.includes(raw.step as Step) ? (raw.step as Step) : "fleet",
+    step: STEPS.includes(raw.step as Step) ? (raw.step as Step) : "harness",
     skipped: Array.isArray(raw.skipped) ? raw.skipped.filter((step) => STEPS.includes(step)) : [],
   };
 }
@@ -137,15 +113,11 @@ export function saveProgress(configFile: string, body: unknown): Progress {
 export async function detect(title: string, configFile: string, env: NodeJS.ProcessEnv) {
   const config = readConfig(configFile);
   const bulkRoot = typeof config?.bulk_root === "string" ? expandHome(config.bulk_root, env) : null;
-  const [fleet, ...harnesses] = await Promise.all([
-    detectFleet(env),
-    ...HARNESSES.map((harness) => detectHarness(harness, env)),
-  ]);
+  const harnesses = await Promise.all(HARNESSES.map((harness) => detectHarness(harness, env)));
   return {
     title,
     configFile,
     progress: readProgress(configFile),
-    fleet,
     harnesses,
     project: { profiles: profileNames(env), bulkRoot },
   };

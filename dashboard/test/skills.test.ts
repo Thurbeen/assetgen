@@ -9,7 +9,6 @@ const SKILLS = join(import.meta.dirname, "..", "..", ".agents", "skills");
 
 const MOVES_IN = `only in the second command line until it moves into ${NAME}`;
 const LIVE_VIEW = "a live view of the page; status says once what runs and whether the GPU is busy";
-const FLEET = "agents are started and steered with fleet, not with this tool";
 
 const WITHOUT_A_COMMAND: Record<string, string> = {
   "pipeline.gpu": LIVE_VIEW,
@@ -24,10 +23,6 @@ const WITHOUT_A_COMMAND: Record<string, string> = {
   "assets.files": "sheet, run list and gate list give the pictures and their absolute paths",
   "assets.provenance": "run list gives the inputs and outputs of each step",
   "assets.check": MOVES_IN,
-  "agents.list": FLEET,
-  "agents.spawn": FLEET,
-  "agents.control": FLEET,
-  "agents.terminal": FLEET,
   "rental.key": "rental account key reads a key that only a person types",
   "rental.secret": MOVES_IN,
   "storage.init": "project create marks the store",

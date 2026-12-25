@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -19,9 +19,7 @@ const writeJson = (path: string, data: unknown) => {
 
 const SECRET = "fixture-secret-for-settings-density";
 const STAGES = "/p/orchard/settings/pipeline";
-const ACCESS = "/p/orchard/settings/agents";
 const ROWS = "document.querySelector('.pl-row')";
-const SWITCHES = "document.querySelector('.access-row')";
 
 const FIRST_SCREEN = `(() => {
   const content = document.querySelector('.settings-content');
@@ -42,7 +40,7 @@ const FIRST_SCREEN = `(() => {
   };
 })()`;
 
-describe("Settings Pipeline and Agents and access, as dense as the mock-up, in a browser", {
+describe("Settings Pipeline, as dense as the mock-up, in a browser", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let root: string;
@@ -60,9 +58,6 @@ describe("Settings Pipeline and Agents and access, as dense as the mock-up, in a
       title: "Fixture",
       projects: [{ id: "orchard", name: "Orchard", store: makeWorld().store }],
       fleet: {
-        command: ["true"],
-        orchestration: true,
-        templates: { sketcher: "sketch the first view", tidier: "tidy the folders" },
         access: { secret_file: join(root, "secret") },
         actions_per_minute: 1000,
       },
@@ -170,83 +165,5 @@ describe("Settings Pipeline and Agents and access, as dense as the mock-up, in a
       "Save pipeline",
     );
     await browser.evaluate(`document.querySelector('[data-action="pipeline-revert"]').click()`);
-  });
-
-  for (const size of SIZES)
-    test(`at ${size} Agents and access is a list of switches with its details behind folds`, async () => {
-      await browser.viewport(viewport(size));
-      await browser.open(`${base}${ACCESS}`, SWITCHES);
-      const shown = await browser.evaluate<{
-        rows: { name: string; checked: string | null }[];
-        table: boolean;
-        facts: boolean;
-        writes: boolean;
-        templates: string;
-        folds: string[];
-      }>(`(() => {
-        const visible = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
-        return {
-          rows: [...document.querySelectorAll('.access-row')].map((row) => ({
-            name: row.querySelector('b')?.textContent.trim() ?? '',
-            checked: row.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? null,
-          })),
-          table: visible(document.querySelector('.pf-table')),
-          facts: visible(document.querySelector('.pf-facts')),
-          writes: [...document.querySelectorAll('.pf-writes')].some(visible),
-          templates: document.querySelector('.access-templates')?.textContent ?? '',
-          folds: [...document.querySelectorAll('[data-settings-page="agents"] details > summary')].map((s) => s.textContent.trim()),
-        };
-      })()`);
-      assert.deepEqual(shown.rows, [
-        { name: "Fleet actions", checked: "true" },
-        { name: "Terminal view", checked: "false" },
-        { name: "Terminal typing", checked: "false" },
-      ]);
-      assert.equal(shown.table, false, "no table");
-      assert.equal(shown.facts, false, "no fact cards at rest");
-      assert.equal(shown.writes, false, "the file it writes sits behind a fold");
-      assert.match(shown.templates, /2 templates/);
-      assert.ok(
-        shown.folds.some((f) => /^Who may act/.test(f)),
-        shown.folds.join(" | "),
-      );
-      assert.ok(shown.folds.includes("For agents: file, command, route"), shown.folds.join(" | "));
-      const counts = await browser.evaluate<{ controls: number; words: number; overflow: number }>(FIRST_SCREEN);
-      assert.ok(counts.overflow <= 0, `the page is ${counts.overflow}px wider than its column`);
-      assert.ok(counts.controls <= 7, `${counts.controls} controls on the first screen, at most 7`);
-      assert.ok(counts.words <= 80, `${counts.words} words on the first screen, at most 80`);
-    });
-
-  test("Who may act holds the cap, the identities, the audit, the rate limit and the file", async () => {
-    await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}${ACCESS}`, SWITCHES);
-    await browser.evaluate(`document.querySelector('.access-who > summary').click()`);
-    const text = await browser.evaluate<string>(`document.querySelector('.access-who').textContent`);
-    for (const part of [
-      /Agent cap/,
-      /a machine over it is not rented for an agent/,
-      /the dashboard secret/,
-      /1000 actions a minute/,
-      /dashboard\.json/,
-      /backed up/,
-    ])
-      assert.match(text, part);
-  });
-
-  test("a switch turned on writes the config after the confirmation", async () => {
-    await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}${ACCESS}`, SWITCHES);
-    await browser.evaluate(`sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
-    await browser.evaluate(
-      `document.querySelector('.access-row [role="switch"][data-switch="terminal_view"]').click()`,
-    );
-    await browser.until(`document.querySelector("dialog.fleet-dialog[open]")`, "the confirmation");
-    await browser.evaluate(`document.querySelector('dialog.fleet-dialog[open] [value="ok"]').click()`);
-    await browser.until(
-      `document.querySelector('.access-row [role="switch"][data-switch="terminal_view"][aria-checked="true"]')`,
-      "the switch to show on",
-    );
-    const written = JSON.parse(readFileSync(config, "utf8")) as { fleet: { terminal_view?: boolean } };
-    assert.equal(written.fleet.terminal_view, true);
   });
 });

@@ -13,6 +13,7 @@ import {
 import { basename, dirname, extname, join } from "node:path";
 import { fileIn } from "../../core/src/bulk.ts";
 import { promisify } from "node:util";
+import { clipsOfModel } from "../../core/src/model-clips.ts";
 import { type DrawnAs, drawnAs } from "../../core/src/references/create.ts";
 import { type ProjectConfig, type ViewChecklist, viewChecklist, viewsOf } from "../../core/src/project/index.ts";
 import { ContractError } from "../../core/src/contract.ts";
@@ -207,7 +208,10 @@ function modelsIn(config: Config, asset: string, rounds: AssetManifest["rounds"]
     Object.entries(entry?.stages ?? {}).flatMap(([stage, record]) =>
       Object.keys(recordedFiles(record))
         .filter((file) => extname(file) === ".glb" && existsSync(fileIn(config.store, join(asset, file))))
-        .map((file) => ({ round, stage, name: basename(file), path: join(asset, file) })),
+        .map((file) => {
+          const path = join(asset, file);
+          return { round, stage, name: basename(file), path, animations: clipsOfModel(fileIn(config.store, path)) };
+        }),
     ),
   );
 }
