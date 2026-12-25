@@ -107,6 +107,7 @@ class Rooms(unittest.TestCase):
             stay.seconds = LONGEST_ALONE_TO_SHARE_SECONDS + 1
             stay.is_complete = True
         self.assertFalse(self.fits_beside(room, SMALL, "large"))
+        self.assertTrue(self.fits_beside(room, SMALL, SMALL))
         with room.held("one", SMALL), room.held("two", SMALL) as slowed:
             slowed.seconds = LONGEST_ALONE_TO_SHARE_SECONDS + 1
             slowed.is_complete = True
