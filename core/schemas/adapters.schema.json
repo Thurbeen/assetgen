@@ -32,6 +32,12 @@
                 "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
                 "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
               },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "what a person reads instead of the name; no part of any job key; absent: made from the steps and assets"
+              },
               "project": {
                 "type": "string"
               },

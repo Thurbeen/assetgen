@@ -178,6 +178,14 @@ export const Batch = Type.Object(
   {
     version: Version(2),
     name: Name,
+    title: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 120,
+        description:
+          "what a person reads instead of the name; no part of any job key; absent: made from the steps and assets",
+      }),
+    ),
     project: Type.String(),
     round: Name,
     workers: MapOf(Worker),

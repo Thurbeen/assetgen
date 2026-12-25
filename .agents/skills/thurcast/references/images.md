@@ -4,7 +4,7 @@
 
 `thurcast asset create NAME --kind KIND --prompt "what it is" [--use ID]... [--subject ID] [--pose two-legs|four-legs|as-drawn] [--designs N] [--seed N]`
 
-- It queues a batch that draws the designs with the direction in force, and prints the batch name and what is missing for the style.
+- It queues a batch that draws the designs with the direction in force, and prints the batch title and what is missing for the style.
 - `--use` names ready ideas that lend their style; without it the pinned ones are used. `--subject` names the one ready picture whose form and colours the asset keeps: name the subject in the prompt and leave the style to the direction. With a subject, a character is drawn in a rest pose on two legs; `--pose four-legs` is for a four-legged creature and `--pose as-drawn` keeps the pose of the subject.
 - An idea that is still a draft is refused: see [direct.md](direct.md).
 - Then run the batch: `thurcast batch run BATCH`. Previews are drawn on this machine and cost nothing, unless the project moved that stage to a rented machine: `thurcast pipeline show --text` says where each stage runs.
@@ -19,11 +19,11 @@
 
 ## Redo a design with a change
 
-"Redo the lantern with less detail" is a new round of previews with a changed prompt, beside the old one:
+"Redo the lantern with less detail" is a new version of the previews with a changed prompt, beside the old one:
 
-1. `thurcast batch rerun-params ASSET preview` shows the params of the last round.
-2. `thurcast batch rerun ASSET preview --set KEY=VALUE` queues the new round with the edit laid over them; the same params are refused. Put the change in the prompt param it shows, in the words of the person.
-3. `thurcast batch run BATCH`, then show the new round beside the old one: `thurcast sheet compare ASSET ROUND ROUND`.
+1. `thurcast batch rerun-params ASSET preview` shows the params of the last previews.
+2. `thurcast batch rerun ASSET preview --set KEY=VALUE` queues the new previews with the edit laid over them; the same params are refused. Put the change in the prompt param it shows, in the words of the person.
+3. `thurcast batch run BATCH`, then show the new previews beside the old ones: `thurcast sheet compare ASSET ROUND ROUND`.
 
 ## Final images on a rented GPU
 

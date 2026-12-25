@@ -64,6 +64,8 @@ APP_COMMANDS = {
 APP_RUN_VERBS = ("list", "show")
 APP_ASSET_VERBS = (
     "list",
+    "steps",
+    "compare",
     "add-model",
     "create",
     "proposals",

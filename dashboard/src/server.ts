@@ -621,6 +621,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/events") return events(snapshot, req, res);
       if (path === "/api/asset")
         return await answer(res, () => ROUTES["GET /api/asset"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/asset-steps")
+        return await answer(res, () => ROUTES["GET /api/asset-steps"](scope, Object.fromEntries(url.searchParams)));
+      if (path === "/api/asset-compare")
+        return await answer(res, () => ROUTES["GET /api/asset-compare"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/proposals") return await answer(res, () => ROUTES["GET /api/proposals"](scope));
       if (path === "/api/asset/origin")
         return await answer(res, () => ROUTES["GET /api/asset/origin"](scope, Object.fromEntries(url.searchParams)));

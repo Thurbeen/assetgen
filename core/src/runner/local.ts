@@ -13,6 +13,7 @@ import { applyReviews, isProduced, loadManifest, loadManifests, planBatch, readR
 import { addToQueue, Refusal, readQueue } from "./queue.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
 import { resumeBatch } from "./stop.ts";
+import { RERUN, type TitleOf } from "./titles.ts";
 import { type RunReport, runQueue } from "./runner.ts";
 
 const EXIT_FAILED = 1;
@@ -62,16 +63,16 @@ export function runLocally(
   });
 }
 
-export function runLines(report: RunReport): string[] {
+export function runLines(report: RunReport, titleOf: TitleOf = (name) => name): string[] {
   return [
-    ...report.refused.map((r) => `refused  batch ${r.batch}: ${r.reason}`),
-    ...report.failed.map((f) => `failed   ${f.asset}  ${f.stage}  (batch ${f.batch}): ${f.error}`),
-    ...report.waiting.map((w) => `waiting  ${w.asset}  ${w.stage}  (batch ${w.batch}): ${w.reason}`),
+    ...report.refused.map((r) => `refused  batch ${titleOf(r.batch)}: ${r.reason}`),
+    ...report.failed.map((f) => `failed   ${f.asset}  ${f.stage}  (batch ${titleOf(f.batch)}): ${f.error}`),
+    ...report.waiting.map((w) => `waiting  ${w.asset}  ${w.stage}  (batch ${titleOf(w.batch)}): ${w.reason}`),
     ...report.rentals.map(
       (r) =>
-        `rented   batch ${r.batch}, worker ${r.worker}: ${r.outcome}, ${r.jobs} jobs ran, ${r.remaining} remain${r.cost === undefined ? "" : `, $${r.cost.toFixed(4)} for ${(r.billed_seconds ?? 0).toFixed(1)} s`}${r.reason ? ` (${r.reason})` : ""}`,
+        `rented   batch ${titleOf(r.batch)}, worker ${r.worker}: ${r.outcome}, ${r.jobs} jobs ran, ${r.remaining} remain${r.cost === undefined ? "" : `, $${r.cost.toFixed(4)} for ${(r.billed_seconds ?? 0).toFixed(1)} s`}${r.reason ? ` (${r.reason})` : ""}`,
     ),
-    ...report.batches.map((b) => `batch ${b.name}: ${b.state}`),
+    ...report.batches.map((b) => `batch ${titleOf(b.name)}: ${b.state}`),
     `${report.ok ? "ok" : "FAILED"}: ${report.ran} jobs ran, ${report.skipped} skipped, ${report.failed.length} failed, ${report.waiting.length} waiting, ${report.refused.length} batches refused`,
   ];
 }
@@ -91,8 +92,6 @@ export async function resumeWithForecast(store: string, name: string, agentTask:
 export type StageOnly = { asset: string; stage: string };
 export type RerunSource = StageOnly & { round?: string };
 export type Rerun = RerunSource & { params: Record<string, unknown> };
-
-const RERUN = ".rerun-";
 
 function stagesUpTo(batch: Batch, stage: string): Batch["stages"] {
   const needed = new Set([stage]);
@@ -115,7 +114,7 @@ function sourceBatch(queue: QueueEntry[], { asset, stage }: StageOnly): Batch {
 }
 
 function aloneBatch(source: Batch, { asset, stage }: StageOnly, name: string, params?: Record<string, unknown>): Batch {
-  const { stop_after: _held, ...rest } = source;
+  const { stop_after: _held, title: _title, ...rest } = source;
   return {
     ...rest,
     name,

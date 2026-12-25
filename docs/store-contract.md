@@ -72,6 +72,17 @@ A stage of a version 2 manifest can hold `run`, which the runner writes by itsel
 
 `run` and every field in it are optional. A fact the runner does not know is absent, never guessed: a manifest from an earlier version has no `run`, a model that `core/src/models.ts` does not hold has no licence, a job that could never start has no time or place, and a result found after its runner died has no end. A job that ran once and could not start again keeps the `run` of the attempt that ran.
 
+## Versions and titles
+
+Two optional fields hold the names a person reads; a document without them stays valid, and reading one writes nothing.
+
+| Field | Holds |
+| --- | --- |
+| `rounds.<round>.version` in a manifest | the [version of the asset](pipeline.md#versions-of-an-asset) the round belongs to, a whole number from 1. The runner writes it when it creates the round |
+| `title` in a batch | what a person reads instead of the batch's name, set with `thurcast batch add FILE --title TEXT`. It is no part of a job key and names no file |
+
+An earlier version of thurcast refuses a manifest or a queue entry that holds one of them, since both schemas are closed.
+
 ## Layout
 
 A project is one store. The contract has no document that spans projects; the list of projects lives in the dashboard's private config (see [several projects](dashboard.md#several-projects)).

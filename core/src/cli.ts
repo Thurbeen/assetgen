@@ -14,9 +14,10 @@ import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
 import { checkPipeline, PipelineRefused, pipelineOf, savePipeline } from "./pipeline.ts";
 import { pipelineLines } from "./pipeline-cli.ts";
-import { assertRunnerStore, initStore, Refusal } from "./runner/queue.ts";
+import { assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { queueBatch, resumeWithForecast, runLines, runLocally } from "./runner/local.ts";
 import { stopBatch } from "./runner/stop.ts";
+import { batchNamed, batchTitles, type TitleOf } from "./runner/titles.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
 import { BULK_ROOT_VARIABLE, bulkRootInConfig, projectsConfigFile, useBulkRoot } from "./bulk.ts";
@@ -32,7 +33,8 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   verify             recompute the sha256 of every file a manifest names; exit 1 when a
                      file is missing, differs, or a manifest breaks the contract
   init               mark an empty folder as a store the runner may write
-  queue              list the batches in the queue
+  queue              list the batches in the queue by title; --batch takes that title or
+                     the batch's name
   queue add FILE     check a batch file and put it in the queue
   run [--batch NAME] run every job of the queued batches that can start; a job whose
                      key already has a produced record is skipped
@@ -216,6 +218,17 @@ function readBatchFile(path: string): unknown {
   }
 }
 
+function titleOfBatch(): TitleOf {
+  try {
+    const titles = batchTitles(readQueue(store as string));
+    return (name) => titles.get(name) ?? name;
+  } catch {
+    return (name) => name;
+  }
+}
+
+const batchAsked = (nameOrTitle: string) => batchNamed(readQueue(store as string), nameOrTitle);
+
 async function main(): Promise<number> {
   if (command === "verify" && rest.length === 0) {
     const report = await verifyStore(store as string).catch((error: unknown) => {
@@ -252,17 +265,20 @@ async function main(): Promise<number> {
   if (command === "stop" && rest.length === 0) {
     if (!values.batch) refuse("stop needs --batch NAME");
     if (!values.reason?.trim()) refuse("stop needs --reason TEXT");
-    const stopped = await stopBatch(store as string, values.batch, values.reason, fleetPublisher() ?? silent);
-    print({ stopped: values.batch, jobs: stopped }, () => [
+    assertRunnerStore(store as string);
+    const batch = batchAsked(values.batch);
+    const stopped = await stopBatch(store as string, batch, values.reason, fleetPublisher() ?? silent);
+    print({ stopped: batch, jobs: stopped }, () => [
       ...stopped.map((job) => `stopped  ${job.asset}  ${job.stage}  ${job.round}`),
-      `batch ${values.batch}: stopped (${values.reason}); its job folders are kept, resume it with: resume --batch ${values.batch}`,
+      `batch ${values.batch}: stopped (${values.reason}); its job folders are kept, resume it with: resume --batch ${batch}`,
     ]);
     return 0;
   }
   if (command === "resume" && rest.length === 0) {
     if (!values.batch) refuse("resume needs --batch NAME");
-    const { jobs, ...forecast } = await resumeWithForecast(store as string, values.batch, agentTask);
-    print({ resumed: values.batch, jobs, ...forecast }, () => [
+    const batch = batchAsked(values.batch);
+    const { jobs, ...forecast } = await resumeWithForecast(store as string, batch, agentTask);
+    print({ resumed: batch, jobs, ...forecast }, () => [
       ...jobs.map((job) => `resumed  ${job.asset}  ${job.stage}  ${job.round}`),
       `batch ${values.batch}: the next run starts its stopped jobs again`,
       ...forecastLines(forecast),
@@ -271,7 +287,7 @@ async function main(): Promise<number> {
   }
   if (command === "run" && rest.length === 0 && values["dry-run"]) {
     assertRunnerStore(store as string);
-    const { report, lines } = dryRun(store as string, values.batch);
+    const { report, lines } = dryRun(store as string, values.batch && batchAsked(values.batch));
     print(report, () => lines);
     return 0;
   }
@@ -293,11 +309,17 @@ async function main(): Promise<number> {
     return watched.ok ? 0 : EXIT_FAILED;
   }
   if (command === "run" && rest.length === 0) {
-    const report = await runLocally(store as string, values.batch, (message) => console.error(`thurcast: ${message}`), {
-      waitForGpu: values["wait-for-gpu"],
-      startedBy: agentNamed(agentTask),
-    });
-    print(report, () => runLines(report));
+    assertRunnerStore(store as string);
+    const report = await runLocally(
+      store as string,
+      values.batch && batchAsked(values.batch),
+      (message) => console.error(`thurcast: ${message}`),
+      {
+        waitForGpu: values["wait-for-gpu"],
+        startedBy: agentNamed(agentTask),
+      },
+    );
+    print(report, () => runLines(report, titleOfBatch()));
     return report.ok ? 0 : EXIT_FAILED;
   }
   if (command === "final" && rest.length === 1 && rest[0] === "queue") {
@@ -321,7 +343,7 @@ async function main(): Promise<number> {
   if (command === "final" && rest.length === 1 && rest[0] === "report") {
     if (!values.batch) refuse("final report needs --batch NAME");
     const { finalReport, finalReportLines } = await import("./final.ts");
-    const report = finalReport(store as string, values.batch);
+    const report = finalReport(store as string, batchAsked(values.batch));
     print(report, () => finalReportLines(report));
     return 0;
   }

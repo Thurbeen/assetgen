@@ -143,7 +143,11 @@ describe("the command line does what the app does", () => {
   test("a preview batch runs on the stub worker and gate 1 lists it as the route does", async () => {
     for (const at of [cli, app]) {
       useProjectConfig(at);
-      assert.deepEqual(json(at, "batch", "add", previewBatchFile(at)), { added: "previews-kettle", state: "queued" });
+      assert.deepEqual(json(at, "batch", "add", previewBatchFile(at)), {
+        added: "previews-kettle",
+        title: "Preview for kettle",
+        state: "queued",
+      });
       assert.equal((json(at, "batch", "run") as { ok: boolean }).ok, true);
     }
     server?.kill();
@@ -258,7 +262,7 @@ describe("a command and its route share one function", () => {
       const route = command.route as string;
       const real = routes[route];
       assert.ok(real, `${name} names ${route}, which is not a route`);
-      const answer = { assets: [], route };
+      const answer = { assets: [], steps: [], route };
       const calls: unknown[][] = [];
       routes[route] = (...args: unknown[]) => {
         calls.push(args);
@@ -494,7 +498,7 @@ describe("the command line warns of the agent cap as the route does", () => {
     const lines = await runAs({ FLEET_TASK: "kettle-builder" }, "batch", "resume", "rented", "--text");
     assert.match(
       lines.stdout,
-      /^batch rented: resumed\nestimate: rented, no history yet\nwarning: this would be refused/,
+      /^batch Shape for stool: resumed\nestimate: rented, no history yet\nwarning: this would be refused/,
     );
   });
 

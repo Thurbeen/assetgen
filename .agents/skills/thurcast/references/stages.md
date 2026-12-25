@@ -2,14 +2,14 @@
 
 ## In a project
 
-- `thurcast batch add FILE` checks a batch file and queues it, with `--hold` on hold; `thurcast batch list --text` shows the queue.
+- `thurcast batch add FILE --title "Props, second pictures"` checks a batch file and queues it, with `--hold` on hold. Without `--title` a title is made from the steps and assets. Say the title to the person, never the batch name; commands take either; `thurcast batch list --text` shows the queue.
 - `thurcast batch run [BATCH]` runs every job that can start. A job whose result exists is skipped. It exits 1 when a job failed or a batch was refused, and its report says which.
 - `thurcast batch stop BATCH --reason "why"` stops a batch and keeps its job folders; `thurcast batch resume BATCH` lets the next run start it again.
 - `thurcast batch stop-after BATCH [STAGE]` ends the run once that stage (default `shape`) is done; later stages stay on hold until `thurcast batch resume BATCH`.
 - One stage of one asset alone: `thurcast estimate only ASSET STAGE`, then `thurcast batch only ASSET STAGE`. It is refused, naming the missing input, when an earlier stage is not produced.
-- A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it as a new round. Nothing earlier is overwritten.
+- A stage again with other params: `thurcast batch rerun-params ASSET STAGE [ROUND]` shows what a rerun starts from; `thurcast batch rerun ASSET STAGE [ROUND] --set seed=8` queues it. It makes the next version of the asset, and nothing earlier is overwritten.
 - `thurcast board show --text` shows the steps of each path with their counts and batches; `thurcast run list --text` says where each asset is.
-- Each step records its model, place, time and cost by itself, and `thurcast run show ASSET --text` shows them; never write these facts yourself, and report `not recorded` as it is.
+- Each step records its model, place, time and cost by itself, and `thurcast asset steps ASSET [--version N] --text` shows what made an asset, step by step; never write these facts yourself, and report `not recorded` as it is.
 - `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model and the names of its animations; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
 
 ## Add a model made elsewhere

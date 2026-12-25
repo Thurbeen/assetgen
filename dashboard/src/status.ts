@@ -6,6 +6,7 @@ import { type GrantState, grantState } from "../../core/src/rental/allowance.ts"
 import { agentCapOf } from "../../core/src/rental/settings.ts";
 import type { ResultType } from "../../core/src/result-type.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
+import type { TitleOf } from "../../core/src/runner/titles.ts";
 import { assetList, countsByType } from "./asset-list.ts";
 import type { Config } from "./config.ts";
 import { IMAGE_REVIEW, inbox } from "./inbox.ts";
@@ -138,8 +139,9 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
   const decisions = decisionsInEveryRun(report);
   const waiting = [...decisions, ...imagesToReview(config), ...directionToConfirm(config.store)];
   const batches = batchStandings(report, runnerWorks, heldIn(report, config.store)).map(
-    ({ name, standing, stages, approval, reason, next }): BatchStanding => ({
+    ({ name, title, standing, stages, approval, reason, next }): BatchStanding => ({
       name,
+      ...(title === undefined ? {} : { title }),
       standing,
       stages,
       ...(approval === undefined ? {} : { approval }),
@@ -198,21 +200,24 @@ const NO_APPROVAL = "no approval asked";
 const countsOf = ({ done, failed, total }: StageCounts) =>
   `${done} of ${total} stages done${failed ? `, ${failed} failed` : ""}`;
 
-function batchRows(found: Status, { name, standing, stages, approval, reason, next }: BatchStanding): string[] {
+function batchRows(
+  found: Status,
+  { name, title = name, standing, stages, approval, reason, next }: BatchStanding,
+): string[] {
   const failures = found.failed.filter((each) => each.batch === name);
   const nexts = [...new Set([...failures.map((each) => each.next), ...(next ? [next] : [])])];
   return [
-    row(standing, [name, countsOf(stages), approval && NO_APPROVAL, reason].filter(Boolean).join("  ")),
+    row(standing, [title, countsOf(stages), approval && NO_APPROVAL, reason].filter(Boolean).join("  ")),
     ...failures.map((each) => row("", `${each.asset} ${each.stage}: ${firstLine(each.error)}`)),
     ...nexts.map((each) => row("", `next: ${each}`)),
   ];
 }
 
-function runningRow(each: RunningStage, now: Date): string {
+function runningRow(each: RunningStage, now: Date, titleOf: TitleOf): string {
   const since = each.since ? ` since ${clock(each.since, now)}` : "";
   const progress = each.progress ? `, ${each.progress}` : "";
   const cost = each.cost === undefined ? "" : `, ${usd(each.cost)} so far`;
-  return row("running", `${each.batch}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${cost}`);
+  return row("running", `${titleOf(each.batch)}  ${each.asset} ${each.stage}, on ${each.on}${since}${progress}${cost}`);
 }
 
 const budgetLine = ({ standing, left, amount, expires_at }: GrantState) =>
@@ -220,12 +225,12 @@ const budgetLine = ({ standing, left, amount, expires_at }: GrantState) =>
     ? `${usd(left)} left of ${usd(amount)} granted until ${expires_at}; revoke it with: ${NAME} rental revoke`
     : `${standing}: ${usd(left)} was left of ${usd(amount)}; agents rent nothing over the agent cap`;
 
-export function statusLines(found: Status, now = new Date()): string[] {
+export function statusLines(found: Status, now = new Date(), titleOf: TitleOf = (name) => name): string[] {
   const { spend } = found;
   const lines = [
     `project ${found.project}`,
     ...found.problems.map((problem) => row("problem", problem)),
-    ...found.running.map((each) => runningRow(each, now)),
+    ...found.running.map((each) => runningRow(each, now, titleOf)),
     ...found.waiting.map((each) =>
       row(`waiting for ${each.for}`, `${each.asset ?? ""}  ${each.what}: ${each.next}`.trim()),
     ),
@@ -234,7 +239,7 @@ export function statusLines(found: Status, now = new Date()): string[] {
     ...spend.machines_up.map((machine) =>
       row(
         machine.forgotten ? "machine forgotten" : "machine up",
-        `${machine.name}  ${machine.gpu_type} for ${machine.batch}, ${usd(machine.cost)} so far`,
+        `${machine.name}  ${machine.gpu_type} for ${titleOf(machine.batch)}, ${usd(machine.cost)} so far`,
       ),
     ),
     ...(spend.unreadable_records
@@ -273,6 +278,7 @@ function stepLine({ name, counts, where }: PathStep): string {
 
 function batchLine({
   name,
+  title = name,
   standing,
   done,
   total,
@@ -284,7 +290,7 @@ function batchLine({
   redone,
 }: PathBatch): string {
   const starter = started_by && (started_by.kind === "person" ? started_by.who : started_by.name);
-  return `    ${name}  ${listed(
+  return `    ${title}  ${listed(
     standing,
     total > 0 && `${done} of ${total} jobs done`,
     running > 0 && `${running} running`,

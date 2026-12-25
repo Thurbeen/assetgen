@@ -130,7 +130,7 @@ describe("batch run --dry-run says what a run would do and does none of it", () 
     const said = lines(at, "batch", "run", "shapes", "--dry-run");
     assert.match(
       said,
-      /would rent\s+NVIDIA GeForce RTX 4090 for shapes: 2 jobs of shape, about \$0\.16, batch limit \$2\.00/,
+      /would rent\s+NVIDIA GeForce RTX 4090 for Shape for lantern and crate: 2 jobs of shape, about \$0\.16, batch limit \$2\.00/,
     );
     assert.match(said, /spend\s+\$0\.60 spent, ceiling \$5\.00/);
     assert.match(
@@ -293,7 +293,7 @@ describe("a dry run agrees with the run that follows it", () => {
     assert.deepEqual([either.rentals[0]?.price_per_hour, either.jobs], [0.8, 1]);
     assert.match(
       lines(at, "batch", "run", "--dry-run"),
-      /would rent\s+NVIDIA GeForce RTX 4090 or NVIDIA L40 for either/,
+      /would rent\s+NVIDIA GeForce RTX 4090 or NVIDIA L40 for Shape for crate/,
     );
     queueRented(at, rentedBatch("none", ["robot"], {}, { workers: { gpu: machine(0.1) } }));
     const none = answer<DryRunReport>(at, "batch", "run", "none", "--dry-run");
@@ -426,12 +426,14 @@ describe("batch add --hold queues a batch that only a release starts", () => {
     const file = fileOf("props.json", batch(at.world, "props", ["lantern"], [stage("concept")]));
     assert.deepEqual(answer(at, "batch", "add", file, "--hold"), {
       added: "props",
+      title: "Concept for lantern",
       state: "stopped",
       release: "thurcast batch resume props",
     });
     assert.deepEqual(answer<Status>(at, "status").batches, [
       {
         name: "props",
+        title: "Concept for lantern",
         stages: { done: 0, failed: 0, total: 1 },
         approval: "none asked",
         standing: "on hold",
@@ -450,7 +452,10 @@ describe("batch add --hold queues a batch that only a release starts", () => {
     const at = emptyProject();
     writeSettings(at.world, enabled(await startProvider(t), { prices: PRICES, agentCap: 0 }));
     const file = fileOf("shapes.json", rentedBatch("shapes", ["crate"]));
-    assert.match(lines(at, "batch", "add", file, "--hold"), /batch shapes: on hold.*thurcast batch resume shapes/);
+    assert.match(
+      lines(at, "batch", "add", file, "--hold"),
+      /batch Shape for crate: on hold.*thurcast batch resume shapes/,
+    );
     assert.match(lines(at, "batch", "resume", "shapes"), /warning: this would be refused at the start.*agent cap/);
     const plan = answer<DryRunReport>(at, "batch", "run", "shapes", "--dry-run");
     assert.match(
@@ -458,7 +463,10 @@ describe("batch add --hold queues a batch that only a release starts", () => {
       /a run an agent starts rents no machine for shape.*agent cap of \$0\.00 per machine/,
     );
     const other = fileOf("other.json", rentedBatch("other", ["barrel"]));
-    assert.match(lines(at, "batch", "add", other), /batch other: queued\n(.*\n)*warning: this would be refused/);
+    assert.match(
+      lines(at, "batch", "add", other),
+      /batch Shape for barrel: queued\n(.*\n)*warning: this would be refused/,
+    );
   });
 });
 

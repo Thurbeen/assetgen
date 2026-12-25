@@ -170,6 +170,27 @@ function recordedPictures(config: Config, runner: boolean, asset: AssetSteps): R
 
 const viewIn = (path: string) => viewOfFile(basename(path)) ?? basename(path).replace(/\.\w+$/, "");
 
+export type VersionPictures = { label: string; stage: string; round: string; files: string[] };
+export type PicturePair = [VersionPictures, VersionPictures];
+
+export function versionSheet(config: Config, id: string, pairs: PicturePair[]): Promise<Sheet> {
+  const cells = pairs.flatMap((pair) => {
+    const [left, right] = pair.map(({ label, stage, round, files }) =>
+      files
+        .filter((path) => mediaOf(path) === "image" && !NOT_A_VIEW.test(basename(path)))
+        .map((path) => {
+          const view = viewIn(path);
+          return { asset: id, round, stage, view, file: absolute(config, path), label: `${label}  ${view}` };
+        }),
+    ) as [(Cell & ViewCell)[], (Cell & ViewCell)[]];
+    if (!left.length || !right.length) return [];
+    const views = [...new Set([...left, ...right].map(({ view }) => view))];
+    return views.flatMap((view) => [left, right].map((side) => side.find((cell) => cell.view === view)));
+  });
+  if (!cells.length) throw new Refusal("no step that ran again has a picture in both versions");
+  return made("versions", 2, [{ title: id, cells }], READ_PATHS);
+}
+
 export function assetSheet(config: Config, id: string): Promise<Sheet> {
   const report = reportOf(config);
   const asset = assetNamed(report.assets, id);

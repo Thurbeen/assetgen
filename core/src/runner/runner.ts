@@ -409,6 +409,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     manifests.set(job.asset, manifest);
     const round = own(manifest.rounds, job.round) ?? {
       created_at: new Date().toISOString(),
+      version: job.version,
       ...(job.redo ? { redo_of: job.redo.of, comment: job.redo.comment } : {}),
       stages: {},
     };
