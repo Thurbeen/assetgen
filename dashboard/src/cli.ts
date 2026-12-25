@@ -693,6 +693,7 @@ async function createListed({ args, values, scope }: Call) {
   for (const id of args) {
     const named = proposals.find((proposal) => proposal.id === id);
     if (!named) throw new Refusal(`no proposed asset ${id}: list them with ${NAME} asset proposals`);
+    if (named.state === "created") throw new Refusal(`${named.name} already exists as an asset: nothing was created`);
     if (named.state !== "proposed") throw new Refusal(`${id} is ${named.state}, not proposed: nothing was created`);
   }
   const chosen = proposals.filter(({ id, state }) => (args.length ? args.includes(id) : state === "proposed"));
