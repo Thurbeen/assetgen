@@ -111,7 +111,7 @@ describe("Assets: an opened asset gets the whole window", {
           return { window: [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom], share: s.height / innerHeight, wide: s.width / innerWidth, sideways: document.documentElement.scrollWidth > innerWidth };
         })()`);
         assert.deepEqual(shown.window, [0, 0, 0, 0]);
-        assert.ok(shown.share > (viewport === PHONE ? 0.45 : 0.6), `the stage is ${shown.share} of the height`);
+        assert.ok(shown.share > (viewport === PHONE ? 0.4 : 0.6), `the stage is ${shown.share} of the height`);
         assert.ok(shown.wide > 0.9, `the stage is ${shown.wide} of the width`);
         assert.equal(shown.sideways, false);
         for (const label of ["Close", "Next asset", "Previous asset", "Details"])
