@@ -102,7 +102,7 @@ There is no rest pose for more than four legs or for none, because no wording tr
 
 ## The asset list
 
-The Asset list tab (`/ideas?tab=assets`) turns ready ideas into assets in one go. Propose a list adds one row per group that holds a ready idea and one per ready written idea outside a group. A person edits the rows, ticks the ones to make and creates them. Nothing is drawn before that.
+The Asset list tab (`/ideas?tab=assets`) turns ready ideas into assets in one go. Propose a list adds one row per group that holds a ready idea and one per ready written idea outside a group. A person edits the rows, ticks the ones to make and creates them; no row starts ticked. Nothing is drawn before that.
 
 ```sh
 thurcast asset propose

@@ -125,6 +125,13 @@ describe("starting a project", {
     await press("list-propose");
     await browser.until("document.querySelectorAll('.list-row').length === 2", "two rows");
     assert.equal(readQueue(store).length, 0);
+    for (const [ticked, row] of [":first-child", ":last-child"].entries()) {
+      await browser.clickAt(`.list-row${row} [name="tick"]`);
+      await browser.until(
+        `document.querySelectorAll('.list-row [name="tick"]:checked').length === ${ticked + 1}`,
+        "the tick",
+      );
+    }
     await press("list-create");
     await browser.confirm("creating");
     await browser.until(`${STRIP}?.textContent.includes("The first previews are queued")`, "the last word");

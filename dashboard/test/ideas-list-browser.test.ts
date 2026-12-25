@@ -41,6 +41,12 @@ describe("the Asset list tab", {
     return row;
   };
   const field = (name: string, part: string) => `.list-row[data-row="${rowOf(name).id}"] [name="${part}"]`;
+  const tick = (name: string) => browser.clickAt(field(name, "tick"));
+  const tickBoth = async () => {
+    await tick("dock-props");
+    await tick("storm-lamp");
+    await browser.until(`${CREATE}.textContent === "Create 2 assets"`, "both ticked");
+  };
   const retype = async (selector: string, text: string) => {
     await browser.clickAt(selector);
     await browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).select()`);
@@ -90,6 +96,36 @@ describe("the Asset list tab", {
     assert.equal(await browser.evaluate(`document.querySelector('[data-action="list-propose"]').disabled`), true);
   });
 
+  test("no row starts ticked, Create says how many are ticked, and a refresh keeps the ticks", async () => {
+    await dock();
+    await written("Lantern", "A brass lantern");
+    await written("Rope coil", "A coil of thick rope");
+    await proposeFromIdeas(store, GENERIC_PROJECT, by);
+    await openList(`${ROWS} === 4`);
+    const tickedRows = () =>
+      browser.evaluate(`[...document.querySelectorAll('.list-row [name="tick"]:checked')].map(({ id }) => id).sort()`);
+    assert.deepEqual(await tickedRows(), []);
+    assert.equal(await browser.evaluate(`${CREATE}.disabled`), true);
+    assert.equal(
+      await browser.evaluate("document.querySelector('.action-reason').textContent"),
+      "Tick an asset to create it.",
+    );
+
+    await tick("lantern");
+    await tick("rope-coil");
+    await browser.until(`${CREATE}.textContent === "Create 2 assets"`, "two ticked");
+    assert.equal(await browser.evaluate(`${CREATE}.disabled`), false);
+    const chosen = ["lantern", "rope-coil"].map((name) => `tick-${rowOf(name).id}`).sort();
+
+    await editProposal(store, GENERIC_PROJECT, rowOf("dock-props").id, { name: "crates" });
+    await browser.until(
+      `[...document.querySelectorAll('.list-row [name="name"]')].some((x) => x.value === "crates")`,
+      "the refresh",
+    );
+    assert.deepEqual(await tickedRows(), chosen);
+    assert.equal(await browser.evaluate(`${CREATE}.textContent`), "Create 2 assets");
+  });
+
   test("propose, edit, untick, create: exactly the ticked rows become assets and link to them", async () => {
     const { crate, rope } = await dock();
     await openList("document.querySelector('.empty-state')");
@@ -97,10 +133,10 @@ describe("the Asset list tab", {
     await browser.until(`${ROWS} === 2`, "two rows");
     assert.equal(readQueue(store).length, 0);
     assert.match(await browser.evaluate<string>(MAIN), /No direction is confirmed/);
-    assert.equal(await browser.evaluate(`${CREATE}.textContent`), "Create 2 assets");
+    await tickBoth();
 
     await retype(field("dock-props", "name"), "cargo");
-    await browser.clickAt(field("storm-lamp", "tick"));
+    await tick("storm-lamp");
     await browser.until(`${CREATE}.textContent === "Create 1 asset"`, "one ticked");
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
@@ -143,7 +179,7 @@ describe("the Asset list tab", {
     assert.equal(rowOf("dock-props").subject, undefined);
     await chooseSubject(rope.id);
     await browser.until(`/Subject: Rope/.test(document.querySelector('${row}').textContent)`, "the subject again");
-    await browser.clickAt(field("storm-lamp", "tick"));
+    await tick("dock-props");
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
     await browser.clickAt('dialog[open] button[value="ok"]');
@@ -166,7 +202,7 @@ describe("the Asset list tab", {
     await browser.evaluate(`document.querySelector('dialog[open] [name="pose"]').value = "four-legs"`);
     await browser.clickAt('dialog[open] button[value="ok"]');
     await says("Subject: Rope. Rest pose on four legs");
-    await browser.clickAt(field("storm-lamp", "tick"));
+    await tick("dock-props");
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
     await browser.clickAt('dialog[open] button[value="ok"]');
@@ -209,6 +245,7 @@ describe("the Asset list tab", {
     await browser.key("Tab");
     await browser.until("document.querySelector('.list-row .list-why')", "the reason");
     assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(name)}).value`), "!!!");
+    await tick("storm-lamp");
     await press("list-create");
     await browser.until("/Correct the marked/.test(document.body.textContent)", "why nothing is created");
     assert.equal(readQueue(store).length, 0);
@@ -223,6 +260,7 @@ describe("the Asset list tab", {
     await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
     await openList(`${ROWS} === 2`);
+    await tickBoth();
   };
 
   test("a refused name still stops Create after another field of the row was saved", async () => {
@@ -346,6 +384,7 @@ describe("the Asset list tab", {
     await openList("document.querySelector('.empty-state')");
     await press("list-propose");
     await browser.until("document.activeElement?.matches('.list-row [name=\"name\"]')", "focus on the first row");
+    await tickBoth();
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
     await browser.clickAt('dialog[open] button[value="ok"]');
@@ -360,6 +399,7 @@ describe("the Asset list tab", {
     const { lamp } = await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
     await openList(`${ROWS} === 2`);
+    await tickBoth();
     const { id } = rowOf("storm-lamp");
     await editReference(store, lamp.id, { state: "draft" });
     await press("list-create");
@@ -407,6 +447,7 @@ describe("the Asset list tab", {
     const { lamp } = await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
     await openList(`${ROWS} === 2`);
+    await tickBoth();
     await removeReference(store, lamp.id);
     await browser.until(
       "/no longer on the board/.test(document.querySelector('main').textContent)",
