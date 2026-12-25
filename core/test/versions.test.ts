@@ -289,3 +289,41 @@ test("a round holds its version in the manifest, and reading an older one writes
   versions(world);
   assert.equal(readFileSync(path, "utf8"), older);
 });
+
+test("a step made from hundreds of files is placed at once", () => {
+  const hashOf = (index: number) => index.toString(16).padStart(64, "0");
+  const files = (folder: string, first: number) =>
+    Object.fromEntries(Array.from({ length: 600 }, (_, index) => [`${folder}/r1/${index}.png`, hashOf(first + index)]));
+  const record = (inputs: Record<string, string>, outputs: Record<string, string>) => ({
+    state: "checked",
+    job_key: hashOf(0),
+    inputs,
+    params: {},
+    tool: { name: "fake", version: "1.0.0" },
+    image: null,
+    outputs,
+    metrics: {},
+    provenance: { model_revision: null, tool_versions: {}, seed: null, assetgen_commit: "unknown" },
+  });
+  const sheets = files("sheets", 1);
+  const manifest = {
+    version: 2,
+    project: "props",
+    id: "lantern",
+    kind: "prop",
+    rounds: {
+      r1: {
+        created_at: "2026-01-01T00:00:00.000Z",
+        stages: { sheets: record({}, sheets), series: record(sheets, files("series", 1000)) },
+      },
+    },
+  } as unknown as Manifest;
+  const started = performance.now();
+  const [only, ...others] = versionsOf(manifest);
+  assert.deepEqual(others, []);
+  assert.deepEqual(
+    only?.steps.map(({ stage }) => stage),
+    ["sheets", "series"],
+  );
+  assert.ok(performance.now() - started < 1000, `placing took ${Math.round(performance.now() - started)} ms`);
+});
