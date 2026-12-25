@@ -17,13 +17,14 @@ const drawn = { params: { files: ["a.png"] } };
 describe("a decision in a batch whose step a later batch does again", () => {
   test("status, gate list and board show name it, as the Review queue counts it", () => {
     const at = emptyProject();
-    const queue = (name: string, round: string) => {
-      const spec = batch(at.world, name, ["lamp"], [stage("weave", { gate: "owner", ...drawn })], { round });
+    const queue = (name: string, round: string, file: string) => {
+      const weave = stage("weave", { gate: "owner", params: { files: [file] } });
+      const spec = batch(at.world, name, ["lamp"], [weave], { round });
       answer(at, "batch", "add", fileOf(`${name}.json`, spec));
     };
-    queue("old", "r1");
+    queue("old", "r1", "a.png");
     answer(at, "batch", "run");
-    queue("new", "r2");
+    queue("new", "r2", "b.png");
     const waits = [["lamp", "old", "r1"]];
     assert.deepEqual(
       answer<Status>(at, "status").waiting.map(({ asset, batch: name, round }) => [asset, name, round]),
@@ -37,6 +38,19 @@ describe("a decision in a batch whose step a later batch does again", () => {
     const { paths, answers } = answer<PathsReport>(at, "board", "show");
     assert.equal(answers.waitingForYou, 1);
     assert.equal(paths[0]?.batches.find(({ name }) => name === "old")?.standing, "waiting for you");
+  });
+
+  test("two batches that share one finished job ask for one decision", () => {
+    const at = emptyProject();
+    for (const name of ["first", "same-again"]) {
+      const spec = batch(at.world, name, ["lamp"], [stage("weave", { gate: "owner", ...drawn })]);
+      answer(at, "batch", "add", fileOf(`${name}.json`, spec));
+    }
+    answer(at, "batch", "run");
+    assert.deepEqual(
+      answer<Status>(at, "status").waiting.map(({ asset, batch: name }) => [asset, name]),
+      [["lamp", "same-again"]],
+    );
   });
 });
 

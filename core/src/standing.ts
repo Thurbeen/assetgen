@@ -290,10 +290,12 @@ export const rowsOf = <Report extends StandingReport>(report: Report): PlacedIn<
 export const decisionsIn = (rows: Placed[]): Waiting[] =>
   rows.filter((row) => waitsForADecision(rows, row)).map(decisionOf);
 
-export const decisionsInEveryRun = (report: StandingReport): Waiting[] =>
-  report.assets.flatMap(({ id, runs }) =>
+export function decisionsInEveryRun(report: StandingReport): Waiting[] {
+  const waiting = report.assets.flatMap(({ id, runs }) =>
     runs.flatMap((run) => decisionsIn(run.steps.map((step) => ({ asset: id, run, step })))),
   );
+  return [...new Map(waiting.map((each) => [`${each.asset}|${each.round}|${each.stage}`, each])).values()];
+}
 
 export const stagesAnAgentDecides = (pipeline: Pipeline | undefined): Set<string> =>
   new Set(
