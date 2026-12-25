@@ -7111,10 +7111,8 @@ html:has(.asset-view) {
     position: absolute;
     top: 10px;
     left: 14px;
-    flex-wrap: nowrap;
     max-width: calc(100% - 28px);
-    overflow-x: auto;
-    white-space: nowrap;
+    pointer-events: none;
   }
   .asset-view .mv-views .chip {
     flex: none;
