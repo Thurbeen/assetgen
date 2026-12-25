@@ -76,6 +76,7 @@ export const MODELS: ModelPin[] = [
 ];
 
 const SHORTEST_REVISION = 8;
+const COMMIT = /^[0-9a-f]{8,40}$/;
 
 const isAt = (pin: ModelPin, place: string, revision: string) =>
   (place === pin.repository || place.startsWith(`${pin.repository}/`) || place === pin.alias) &&
@@ -87,7 +88,7 @@ export type ReportedModel = { name?: string; repository?: string; revision?: str
 export function modelOf(reported: string | null): ReportedModel | undefined {
   if (!reported) return undefined;
   const at = reported.indexOf("@");
-  if (at < 0) return { revision: reported };
+  if (at < 0) return COMMIT.test(reported) ? { revision: reported } : { name: reported };
   const [place, revision] = [reported.slice(0, at), reported.slice(at + 1)];
   const pin = MODELS.find((model) => isAt(model, place, revision));
   if (!pin) return { repository: place, revision };

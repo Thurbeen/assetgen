@@ -37,7 +37,7 @@ test("a rented step names its machine and costs its own time at the machine's pr
     price_per_hour: PRICE_PER_HOUR,
     basis: "its time on the rented machine",
   });
-  assert.deepEqual(run.model, { revision: "fake-rev" });
+  assert.deepEqual(run.model, { name: "fake-rev" });
 });
 
 test("a rented step that failed is recorded too, with the memory its worker reported", async (t) => {

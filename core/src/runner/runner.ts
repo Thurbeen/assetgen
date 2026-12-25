@@ -480,13 +480,24 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   });
 
   const fail = async (job: PlannedJob, error: string): Promise<Outcome> => {
-    const { run, result } = attempts.get(job.key) ?? { run: notStarted(askedBy(job)) };
-    record(job, {
-      state: "failed",
-      error,
-      run: ended(run, result),
-      ...(result ? reported(job, result, commit) : {}),
-    });
+    const attempt = attempts.get(job.key);
+    const before = sameJobBefore(job);
+    if (attempt)
+      record(job, {
+        state: "failed",
+        error,
+        run: ended(attempt.run, attempt.result),
+        ...(attempt.result ? reported(job, attempt.result, commit) : {}),
+      });
+    else if (before?.run)
+      record(job, {
+        state: "failed",
+        error,
+        run: before.run,
+        metrics: before.metrics,
+        provenance: before.provenance,
+      });
+    else record(job, { state: "failed", error, run: notStarted(askedBy(job)) });
     await publish(stageEvent(job, "failed", { error }));
     return { state: "failed", error };
   };

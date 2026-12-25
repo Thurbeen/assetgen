@@ -13,8 +13,8 @@ const madeOutside = ({ with: tool, licence }: NonNullable<Run["origin"]>) =>
   `made outside ${PRODUCT}, ${tool ? `with ${tool}` : `what made it ${NOT_RECORDED}`} (${orNotRecorded("licence", licence)})`;
 
 function modelText({ run, model_revision, licence }: StepFacts): string {
-  const { repository, revision, licence: known = licence } = run?.model ?? {};
-  const reported = [repository, revision].filter(Boolean).join("@") || model_revision;
+  const { name, repository, revision, licence: known = licence } = run?.model ?? {};
+  const reported = [repository, revision].filter(Boolean).join("@") || name || model_revision;
   return reported ? `${reported} (${orNotRecorded("licence", known)})` : `model ${NOT_RECORDED}`;
 }
 

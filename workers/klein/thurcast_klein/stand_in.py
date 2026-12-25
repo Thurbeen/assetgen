@@ -47,6 +47,9 @@ class StandIn:
     def revision(self) -> str:
         return "stand-in@1"
 
+    def holds(self, model: str) -> bool:
+        return True
+
     def revision_of(self, model: str) -> str:
         return f"{self.revision}/{model}"
 

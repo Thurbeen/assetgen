@@ -70,7 +70,7 @@ A stage of a version 2 manifest can hold `run`, which the runner writes by itsel
 | `cost` | `usd` and its `basis`: 0 on this computer, and on a rented machine `price_per_hour` for the seconds of the step. The machine's start-up and idle time stay with the batch in `_pipeline/rentals/batches` |
 | `origin` | only for a model added with `asset add-model`: `made: "outside"`, with the `--made-with` and `--licence` the person gave |
 
-`run` and every field in it are optional. A fact the runner does not know is absent, never guessed: a manifest from an earlier version has no `run`, a model that `core/src/models.ts` does not hold has no licence, a job that could not start has no time or place, and a result found after its runner died has no end.
+`run` and every field in it are optional. A fact the runner does not know is absent, never guessed: a manifest from an earlier version has no `run`, a model that `core/src/models.ts` does not hold has no licence, a job that could never start has no time or place, and a result found after its runner died has no end. A job that ran once and could not start again keeps the `run` of the attempt that ran.
 
 ## Layout
 

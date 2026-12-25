@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { MODELS } from "../../src/models.ts";
+import { MODELS, modelOf } from "../../src/models.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
 import { stepsReport } from "../../src/steps.ts";
 import {
@@ -16,6 +17,7 @@ import {
   makeWorld,
   readManifestJson,
   stage,
+  tempDir,
   type World,
 } from "./support.ts";
 
@@ -101,6 +103,62 @@ test("a step that could not start has no time, place or cost", () => {
   const record = recordOf(ran({}, { vram: 999_999 }));
   assert.equal(record.state, "failed");
   assert.deepEqual(Object.keys(present(record.run)).sort(), ["batch", "started_by"]);
+});
+
+test("a retry that cannot start keeps the record of the attempt that ran", () => {
+  const world = ran({ fail: "out of memory", model_revision: `${KLEIN.repository}@${KLEIN.revision}` });
+  const first = recordOf(world);
+  const smi = join(present(world.env.PATH), "nvidia-smi");
+  writeFileSync(smi, "#!/bin/sh\nexit 1\n");
+  cli(world, "run");
+  const second = recordOf(world);
+  assert.match(second.error ?? "", /no local card was found/);
+  assert.deepEqual([second.run, second.provenance], [first.run, first.provenance]);
+});
+
+test("each form a worker names a pinned model in gives its full revision and its licence", () => {
+  const forms = {
+    [`flux2-klein-4b@${KLEIN.revision}`]: ["FLUX.2 klein 4B", "Apache-2.0"],
+    "VAST-AI/TripoSG@2c1c516d": ["TripoSG", "MIT"],
+    "onnx-community/BiRefNet-ONNX/onnx/model_fp16.onnx@534d3c82d3bb8b2f0867db6dfbc3a525b8e42f67": ["BiRefNet", "MIT"],
+  };
+  for (const [reported, [name, licence]] of Object.entries(forms)) {
+    const model = modelOf(reported);
+    assert.deepEqual([model?.name, model?.licence, model?.revision?.length], [name, licence, 40], reported);
+  }
+  assert.deepEqual(modelOf("some-model"), { name: "some-model" });
+  assert.deepEqual(modelOf(KLEIN.revision), { revision: KLEIN.revision });
+});
+
+test("a Python stage reports its model with the revision it recorded, and none when it drew nothing", () => {
+  const reportedFor = (metrics: object) => {
+    const dir = tempDir("python-stage");
+    const python = join(dir, "python");
+    const state = JSON.stringify({ stages: { concept: { status: "done", metrics } } });
+    writeFileSync(python, `#!/bin/sh\n[ "$1" = --version ] || printf '%s' '${state}' > "$3/asset.json"\n`, {
+      mode: 0o755,
+    });
+    const job = {
+      version: 2,
+      job_key: "0".repeat(64),
+      asset: "lantern",
+      round: "r1",
+      stage: "concept",
+      inputs: {},
+      params: {},
+      tool: { name: "thurcast-python", version: "0.1.0" },
+      image: null,
+      assetgen_commit: "testcommit",
+      output_dir: "out",
+    };
+    writeFileSync(join(dir, "job.json"), JSON.stringify(job));
+    const wrapper = join(import.meta.dirname, "..", "..", "src", "runner", "workers", "python-stage.ts");
+    const done = spawnSync(process.execPath, [wrapper, python, join(dir, "job.json")], { encoding: "utf8" });
+    assert.equal(done.status, 0, done.stderr);
+    return JSON.parse(readFileSync(join(dir, "result.json"), "utf8")).model_revision;
+  };
+  assert.equal(reportedFor({ model: "flux2-klein-4b", revision: KLEIN.revision }), `flux2-klein-4b@${KLEIN.revision}`);
+  assert.equal(reportedFor({ model: "none", redrawn: false }), null);
 });
 
 test("a step that is run again counts its attempts", () => {
