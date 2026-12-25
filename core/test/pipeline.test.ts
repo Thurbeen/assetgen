@@ -390,13 +390,13 @@ describe("the board", () => {
   });
 
   describe("the strip of an asset", () => {
-    const rowOf = (add: (world: World) => void, asset = "rug") => {
+    const rowOf = (add: (world: World) => void) => {
       const own = makeWorld();
       add(own);
       cli(own, "run");
-      const found = boardOf(stepsReport(own.store), DEFAULT_PIPELINE).assets.find((a) => a.asset === asset);
+      const found = boardOf(stepsReport(own.store), DEFAULT_PIPELINE).assets.find((a) => a.asset === "rug");
       assert.ok(found);
-      return { strip: chipsOf(found), next: found.next, first: found.strip[0] };
+      return { strip: chipsOf(found), next: found.next };
     };
     const queue = (own: World, name: string, stages: ReturnType<typeof stage>[], more = {}) =>
       assert.equal(addBatch(own, batch(own, name, ["rug"], stages, more)).code, 0);
@@ -433,9 +433,11 @@ describe("the board", () => {
       assert.deepEqual([row?.state, row?.strip, row?.next], ["failed", [], undefined]);
     });
 
-    test("says why a step is blocked", () => {
-      const kettle = boardOf(stepsReport(world.store), DEFAULT_PIPELINE).assets.find((a) => a.asset === "kettle");
-      assert.match(kettle?.strip[1]?.reason ?? "", /preview/);
+    test("says why a step is blocked or failed", () => {
+      const { assets } = boardOf(stepsReport(world.store), DEFAULT_PIPELINE);
+      const reasonOf = (asset: string) => assets.find((a) => a.asset === asset)?.strip[1]?.reason ?? "";
+      assert.match(reasonOf("kettle"), /preview/);
+      assert.match(reasonOf("crate"), /out of memory/);
     });
   });
 });

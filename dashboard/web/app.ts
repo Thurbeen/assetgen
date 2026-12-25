@@ -327,6 +327,7 @@ type AssetBoard = {
     round: string;
     stage: string | null;
     state: ChipState;
+    detail: string;
     strip: { step: string; state: ChipState; reason?: string }[];
     next?: string;
     types: ResultType[];
@@ -2117,7 +2118,9 @@ function assetTiles(): Tile[] {
 }
 
 function stageStrip(asset: string): string {
-  const { strip = [], next } = boardRow(asset) ?? {};
+  const row = boardRow(asset);
+  if (!row) return "";
+  const { strip, next } = row;
   const cells = [
     ...strip.map(({ step, state }) => ({ step, says: `${step} ${CHIP_LABEL[state]}`, look: `s-${state}`, state })),
     ...(next ? [{ step: next, says: `${next} ${NEXT_IN_RECIPE}`, look: "is-next", state: undefined }] : []),
@@ -2231,32 +2234,35 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
 }
 
 function chosenStep(asset: string): string | undefined {
-  const { strip = [], next } = boardRow(asset) ?? {};
+  const { strip = [] } = boardRow(asset) ?? {};
   const asked = filters().get("stage");
-  const known = [...strip.map(({ step }) => step), ...(next ? [next] : [])];
-  if (asked && known.includes(asked)) return asked;
-  return (strip.find(({ state }) => state !== "done") ?? strip.at(-1))?.step;
+  return (strip.find(({ step }) => step === asked) ?? strip.find(({ state }) => state !== "done") ?? strip.at(-1))
+    ?.step;
 }
 
 function assetStages(asset: string): string {
-  const { strip = [], next } = boardRow(asset) ?? {};
+  const row = boardRow(asset);
+  if (!row) return "";
+  const { strip, next } = row;
+  const why = (state: ChipState, reason: string) => `<p class="muted asset-why">${stateChip(state)} ${esc(reason)}</p>`;
+  const refused =
+    row.state === "failed" && !strip.some(({ state }) => state === "failed") ? why(row.state, row.detail) : "";
   const chosen = chosenStep(asset);
-  if (chosen === undefined) return "";
-  const tab = (step: string, look: string, says: string) => {
+  if (chosen === undefined) return refused;
+  const tab = ({ step, state, reason }: (typeof strip)[number]) => {
     const params = filters();
     params.set("stage", step);
-    return `<a class="stage-pick${look}" data-nav data-stage="${esc(step)}" href="${esc(`${location.pathname}?${params}`)}"${step === chosen ? ` aria-current="step"` : ""}><span class="mono">${esc(step)}</span> ${says}</a>`;
+    return `<a class="stage-pick" data-nav data-stage="${esc(step)}" href="${esc(`${location.pathname}?${params}`)}"${step === chosen ? ` aria-current="step"` : ""}><span class="mono">${esc(step)}</span> ${stateChip(state, reason ? { reason } : {})}</a>`;
   };
-  const tabs = [
-    ...strip.map(({ step, state, reason }) => tab(step, "", stateChip(state, reason ? { reason } : {}))),
-    ...(next ? [tab(next, " is-next", `<small>${NEXT_IN_RECIPE}</small>`)] : []),
-  ];
+  const nextCell = next
+    ? `<span class="stage-pick is-next" data-stage="${esc(next)}"><span class="mono">${esc(next)}</span> <small>${NEXT_IN_RECIPE}</small></span>`
+    : "";
   const now = strip.find(({ step }) => step === chosen);
-  return `<nav class="asset-stages" aria-label="Steps">${tabs.join("")}</nav>
+  return `${refused}<nav class="asset-stages" aria-label="Steps">${strip.map(tab).join("")}${nextCell}</nav>
   <section class="asset-stage" data-stage="${esc(chosen)}" aria-label="${esc(chosen)}">
-    ${now?.reason ? `<p class="muted">${stateChip(now.state)} ${esc(now.reason)}</p>` : ""}
+    ${now?.reason ? why(now.state, now.reason) : ""}
     ${stepBlock(asset, chosen)}
-    ${now?.state === "waiting-for-you" ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(assetHref(asset))}">${icon("review")} Open in Review</a></div>` : ""}
+    ${now?.state === "waiting-for-you" && state.steps?.runner ? `<div class="stage-actions"><a class="btn" data-nav href="${esc(routeHref("inbox", { asset }))}">${icon("review")} Open in Review</a></div>` : ""}
   </section>`;
 }
 
@@ -2278,7 +2284,7 @@ function stepBlock(asset: string, name: string): string {
   const step = stageStepOf(asset, name);
   const files = step?.outputs.length
     ? `<ul class="stage-files">${step.outputs.map((file) => `<li><a class="stage-file mono" href="${esc(file.url)}" target="_blank" rel="noopener">${esc(file.name)}</a>${isShownModel(file) ? modelLink(asset, file) : ""}</li>`).join("")}</ul>`
-    : `<p class="muted">No file yet: this step has not run for this asset.</p>`;
+    : `<p class="muted">No file yet.</p>`;
   const made = step?.outputs.find((file) => file.media === "image")?.path ?? step?.outputs[0]?.path;
   return `<div class="asset-step" data-step="${esc(name)}"><h3 class="mono">${esc(name)}</h3>${files}${made ? provenancePanel(made) : ""}
     <div class="stage-actions">${step?.round ? rerunButton(asset, name, step.round) : ""}<button class="btn ghost" data-action="stage-only" data-asset="${esc(asset)}" data-stage="${esc(name)}">${icon("runs", "sm")} Run only this stage</button></div></div>`;

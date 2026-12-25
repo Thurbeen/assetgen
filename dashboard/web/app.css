@@ -6894,6 +6894,10 @@ body:has(.rv-bar) .toasts {
   background: var(--g2);
   font-size: 12.5px;
 }
+.asset-why {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .asset-panel .stage-pick.is-next {
   border: 1px dashed var(--line-2);
   color: var(--muted);

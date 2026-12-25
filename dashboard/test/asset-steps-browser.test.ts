@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
-import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
+
+const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 
 type Cell = { step: string; state: string | null; next: boolean; says: string };
 
@@ -49,7 +51,11 @@ describe("Assets: an asset shows the steps of its own runs", {
     add("knit-1", "scarf", [stage("knit"), stage("felt", { needs: ["knit"], gate: "owner" })]);
     add("sculpt-1", "vase", [stage("sculpt", { params: { files: ["vase.glb"] } })]);
     add("props-1", "lantern", [stage("concept"), stage("shape", { needs: ["concept"] })]);
-    assert.equal(cli(world, "run").code, 0);
+    add("throw-1", "bowl", [stage("throw")]);
+    const thrown = join(world.store, "_pipeline", "queue", "throw-1.json");
+    writeFileSync(thrown, readFileSync(thrown, "utf8").replaceAll(/"placement":\s*"local"/g, '"placement": "rented"'));
+    add("glaze-1", "mug", [stage("glaze", { params: { fail: "the kiln is cold" } })]);
+    cli(world, "run");
     const config = join(tempDir("dashboard-asset-steps"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
     let base: string;
@@ -73,7 +79,9 @@ describe("Assets: an asset shows the steps of its own runs", {
         assert.ok(await browser.evaluate<boolean>(FITS), `every tab of ${asset} is on the screen`);
       }
     });
+  }
 
+  for (const viewport of [VIEWPORTS[0], PHONE]) {
     test(`the tab of a step the pipeline does not name opens its files and its rerun at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${page}?asset=scarf`, "document.querySelector('.asset-stages [data-stage=\"knit\"]')");
@@ -106,14 +114,41 @@ describe("Assets: an asset shows the steps of its own runs", {
     });
   }
 
-  test("a step that waits for you links to Review", async () => {
+  test("a step that waits for you links to its decision in Review", async () => {
     await browser.viewport(VIEWPORTS[0]);
-    await browser.open(`${page}?asset=scarf&stage=felt`, "document.querySelector('.asset-step[data-step=\"felt\"]')");
-    assert.match(
-      await browser.evaluate<string>(
-        `[...document.querySelectorAll('.asset-stage .stage-actions a')].find((a) => a.textContent.includes("Open in Review"))?.getAttribute("href") ?? ""`,
+    await browser.open(`${page}?asset=scarf&stage=felt`, "document.querySelector('.asset-stage .stage-actions a')");
+    await browser.evaluate("document.querySelector('.asset-stage .stage-actions a').click()");
+    await browser.until(
+      "location.pathname.endsWith('/review') && document.querySelector('.rv-decide')?.textContent.includes('Approve')",
+      "the decision on the scarf",
+    );
+  });
+
+  test("a failed step says why", async () => {
+    await browser.viewport(VIEWPORTS[0]);
+    await browser.open(`${page}?asset=mug`, "document.querySelector('.asset-step[data-step=\"glaze\"] .muted')");
+    const says = await browser.evaluate<string>("document.querySelector('.asset-stage').textContent");
+    assert.match(says, /failed\s+the kiln is cold/);
+    assert.doesNotMatch(says, /has not run/);
+  });
+
+  test("the next step in the recipe offers nothing to run, since no batch of the asset holds it", async () => {
+    await browser.viewport(VIEWPORTS[0]);
+    await browser.open(`${page}?asset=lantern&stage=winner`, "document.querySelector('.asset-step')");
+    assert.deepEqual(
+      await browser.evaluate(
+        `[document.querySelector('.asset-stages .is-next').matches('a, button'), document.querySelector('.asset-step').dataset.step]`,
       ),
-      /asset=scarf/,
+      [false, "shape"],
+    );
+  });
+
+  test("an asset whose batch is refused says why", async () => {
+    await browser.viewport(VIEWPORTS[0]);
+    await browser.open(`${page}?asset=bowl`, "document.querySelector('.asset-panel .asset-why')");
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('.asset-panel .asset-why').textContent"),
+      /failed\s+\S.*rent/i,
     );
   });
 

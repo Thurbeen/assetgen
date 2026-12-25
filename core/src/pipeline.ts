@@ -315,15 +315,17 @@ function stepNamesInNeedsOrder({ runs }: AssetSteps): string[] {
   return ordered;
 }
 
+const NEEDS_A_REASON = new Set<ColumnState>(["blocked", "failed"]);
+
 function stripStep(asset: AssetSteps, name: string): StripStep[] {
   const run = latestRun(asset, name);
   if (!run) return [];
   const steps = run.steps
     .filter(({ stage }) => stage === name)
-    .map((step) => ({ state: stepChip(run, step), reason: stepReason(run, step) }));
+    .map((step) => ({ state: stepChip(run, step), reason: step.error ?? stepReason(run, step) }));
   const first = STATE_ORDER.flatMap((state) => steps.find((step) => step.state === state) ?? [])[0];
   if (!first) return [];
-  return [{ step: name, state: first.state, ...(first.state === "blocked" ? { reason: first.reason } : {}) }];
+  return [{ step: name, state: first.state, ...(NEEDS_A_REASON.has(first.state) ? { reason: first.reason } : {}) }];
 }
 
 function nextInRecipe(names: string[], { stages }: Pipeline): string | undefined {
