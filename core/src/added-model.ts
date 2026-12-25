@@ -5,12 +5,14 @@ import { parseBatch } from "./documents.ts";
 import { inspectImage } from "./references/images.ts";
 import { sha256Of } from "./references/library.ts";
 import { writeFileAtomic } from "./runner/files.ts";
+import { ADDED_MODEL_STAGE } from "./result-type.ts";
 import { loadManifest } from "./runner/plan.ts";
-import { nextBatchName, Refusal } from "./runner/queue.ts";
+import { assertRunnerStore, nextBatchName, readQueue, Refusal } from "./runner/queue.ts";
 import type { Batch } from "./runner/schema.ts";
+import { NAME_PATTERN } from "./schema/common.ts";
 import type { PinnedFile } from "./workers/klein/style.ts";
 
-export const ADDED_MODEL_STAGE = "game";
+const ASSET_NAME = new RegExp(NAME_PATTERN);
 const WORKER = "added-model";
 const PICTURES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
@@ -88,11 +90,17 @@ async function linkedPicture(picture: string | PinnedFile): Promise<Record<strin
 
 function refuseTheSameFiles(store: string, asset: string, given: Record<string, Pinned>) {
   const added = Object.entries(given).filter(([input]) => !input.startsWith("picture."));
-  const same = Object.entries(loadManifest(store, asset)?.rounds ?? {}).find(([, { stages }]) => {
-    const inputs = stages[ADDED_MODEL_STAGE]?.inputs ?? {};
-    return added.every(([input, { pin }]) => inputs[input] === pin.sha256);
+  const isSame = (sha256Of: (input: string) => string | undefined) =>
+    added.every(([input, { pin }]) => sha256Of(input) === pin.sha256);
+  const made = Object.entries(loadManifest(store, asset)?.rounds ?? {}).find(([, { stages }]) =>
+    isSame((input) => stages[ADDED_MODEL_STAGE]?.inputs?.[input]),
+  );
+  if (made) throw new Refusal(`this model and its render are already round ${made[0]} of ${asset}`);
+  const waiting = readQueue(store).find(({ batch }) => {
+    const pins = batch.assets.find(({ id }) => id === asset)?.inputs?.[ADDED_MODEL_STAGE];
+    return isSame((input) => pins?.[input]?.sha256);
   });
-  if (same) throw new Refusal(`this model and its render are already round ${same[0]} of ${asset}`);
+  if (waiting) throw new Refusal(`this model and its render are already queued for ${asset}: ${waiting.batch.name}`);
 }
 
 export type FinishedModel = {
@@ -108,6 +116,11 @@ export async function addedModelBatch(
   store: string,
   { asset, kind, project, model, still, picture }: FinishedModel,
 ): Promise<{ batch: Batch; keepFiles: () => void }> {
+  assertRunnerStore(store);
+  if (!ASSET_NAME.test(asset))
+    throw new Refusal(
+      `${asset} is not an asset name: use letters, digits, ".", "_", "+" and "-", and start with a letter or a digit`,
+    );
   const given: Record<string, Pinned> = {
     "model.glb": modelAt(model),
     [`still${extname(still).toLowerCase()}`]: await pictureAt(still),

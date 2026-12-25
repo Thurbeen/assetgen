@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
@@ -16,6 +16,7 @@ type Listed = {
     model?: string;
     picture?: string;
     still?: string;
+    made_from?: string;
   }[];
 };
 type Added = {
@@ -97,6 +98,8 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
     const source = inputs.find(({ name }) => name.startsWith("picture"));
     const own = listed(at).find(({ asset }) => asset === MODELLED)?.picture;
     assert.deepEqual(readFileSync(source?.file ?? ""), readFileSync(own ?? ""));
+    const madeFrom = listed(at).find(({ asset }) => asset === MODELLED)?.made_from;
+    assert.deepEqual(readFileSync(madeFrom ?? ""), readFileSync(own ?? ""), "the picture, not the render");
   });
 
   test("an asset that is not in the store needs its kind, and is then 3D only", () => {
@@ -104,6 +107,7 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
     assert.match(refusal(at, ...add("tin-robot", "--kind", "no-such-kind", "--picture", picture)).error, /kind/);
     const added = answer<Added>(at, ...add("tin-robot", "--kind", KIND));
     assert.equal(added.has_picture, false, "the answer says that no picture is linked");
+    assert.equal(listed(at, "--type", "3d").find(({ asset }) => asset === "tin-robot")?.picture, undefined);
     assert.deepEqual(listed(at).find(({ asset }) => asset === "tin-robot")?.types, ["3d"]);
   });
 
@@ -133,6 +137,18 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
     assert.match(again.stdout, /made outside.*asset add-model/i);
   });
 
+  test("a bad asset name is refused in words", () => {
+    assert.match(refusal(at, ...add("../escape", "--kind", KIND)).error, /escape is not an asset name/);
+  });
+
+  test("a store the runner does not own is left as it was", () => {
+    const other = projectWithRules();
+    rmSync(join(other.world.store, "_pipeline", "store.json"));
+    const before = snapshot(other.world.store);
+    refusal(other, ...add("tin-robot", "--kind", KIND));
+    assert.deepEqual(snapshot(other.world.store), before);
+  });
+
   test("an asset with drawn views and no run is listed and counted too, as the page does", () => {
     const { "2d": before } = answer<Inbox>(at, "status").assets;
     const views = join(at.world.store, "wax-candle", "views", "r1");
@@ -155,6 +171,16 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
       const child = answer<Added>(at, ...add("paper-owl", "--kind", KIND, "--picture", picture));
       assert.equal(child.state, "queued");
       assert.match(child.next, /batch run/);
+    } finally {
+      await held.release();
+    }
+  });
+
+  test("asking again while the first is still queued adds nothing", async () => {
+    const held = await lock(runnerLockName(at.world.store), "a test");
+    try {
+      const again = refusal(at, ...add("paper-owl", "--kind", KIND, "--picture", picture));
+      assert.match(again.error, /already/);
     } finally {
       await held.release();
     }

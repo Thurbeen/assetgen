@@ -242,16 +242,21 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
   };
   const report = steps(config);
   const waiting = new Set<string>();
+  const decisions = new Set<string>();
   const drawnFromOf = report.runner ? drawnFromInRuns(config) : () => ({});
   for (const asset of report.assets)
     for (const run of asset.runs) {
-      const gate = waiting.has(asset.id) ? undefined : run.steps.find((step) => waitsOnAPerson(run.steps, step));
+      const gate = run.steps.find((step) => waitsOnAPerson(run.steps, step));
       if (!gate) continue;
+      const type = typeOfStage(run.steps, gate.stage);
+      const decision = `${asset.id}|${type}`;
+      if (decisions.has(decision)) continue;
+      decisions.add(decision);
       waiting.add(asset.id);
       groupOf(gate.stage, gate.label).items.push({
         asset: asset.id,
         kind: asset.kind,
-        type: typeOfStage(run.steps, gate.stage),
+        type,
         batch: run.batch,
         round: gate.round ?? run.round,
         stage: gate.stage,
@@ -264,6 +269,7 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
   for (const item of [...review.toReview, ...review.rigPose.filter((pose) => !pose.last)]) {
     if (waiting.has(item.asset)) continue;
     waiting.add(item.asset);
+    decisions.add(`${item.asset}|2d`);
     groupOf(IMAGE_REVIEW, IMAGES_TO_REVIEW).items.push({
       asset: item.asset,
       kind: item.kind ?? "",
@@ -307,5 +313,5 @@ export function inbox(config: Config): { total: number; groups: InboxGroup[]; la
     ...stages.flatMap((s) => (s.kind === "gate" ? s.steps.map((step) => [step, s.label] as const) : [])),
     ...sorted.map((g) => [g.stage, g.label] as const),
   ]);
-  return { total: waiting.size, groups: sorted, labels };
+  return { total: decisions.size, groups: sorted, labels };
 }

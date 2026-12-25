@@ -13,6 +13,7 @@ const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 
 const KINDS = { "clay-lantern": "item", "lamp-badge": "icon", "oak-crate": "item" };
 const MODELLED = "oak-crate";
+const BOTH_WAIT = "clay-lantern";
 const MODEL_ONLY = "tin-robot";
 
 const TILES = `[...document.querySelectorAll('.asset-tile')].map((tile) => tile.dataset.asset)`;
@@ -48,6 +49,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     addModels = () => {
       answer(at, "review", "approve", MODELLED, "r1", "concept");
       answer(at, "asset", "add-model", MODELLED, model, "--still", still);
+      answer(at, "asset", "add-model", BOTH_WAIT, model, "--still", still);
       answer(at, "asset", "add-model", MODEL_ONLY, model, "--still", still, "--kind", "robot", "--picture", picture);
     };
     dashboard = await startDashboard(["--config", at.config]);
@@ -83,11 +85,11 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
       await browser.open(assets, "document.querySelectorAll('.asset-tile').length === 3");
       assert.deepEqual(await browser.evaluate(TABS), [
         ["2D 3", true],
-        ["3D 2", false],
+        ["3D 3", false],
       ]);
       assert.deepEqual(await browser.evaluate(TILES), Object.keys(KINDS));
-      await browser.open(`${assets}?type=3d`, "document.querySelectorAll('.asset-tile').length === 2");
-      assert.deepEqual(await browser.evaluate(TILES), [MODELLED, MODEL_ONLY]);
+      await browser.open(`${assets}?type=3d`, "document.querySelectorAll('.asset-tile').length === 3");
+      assert.deepEqual(await browser.evaluate(TILES), [BOTH_WAIT, MODELLED, MODEL_ONLY]);
       const pictures = await browser.evaluate<string[]>(PICTURES);
       assert.ok(
         pictures.every((path) => path.includes("still.png")),
@@ -101,11 +103,11 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     await browser.open(`${assets}?kind=item`, "document.querySelectorAll('.asset-tile').length === 2");
     assert.deepEqual(await browser.evaluate(TABS), [
       ["2D 2", true],
-      ["3D 1", false],
+      ["3D 2", false],
     ]);
     assert.ok(await browser.evaluate("Boolean(document.querySelector('.assets-bar > #asset-kind'))"), "kind in view");
     await browser.evaluate("document.querySelector('.asset-types [data-type=\"3d\"]').click()");
-    await browser.until(`${TILES}.join() === "${MODELLED}"`, "the 3D items");
+    await browser.until(`${TILES}.join() === "${BOTH_WAIT},${MODELLED}"`, "the 3D items");
     assert.equal(await browser.evaluate("location.search"), "?kind=item&type=3d");
   });
 
@@ -134,15 +136,30 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     await browser.viewport(DESKTOP);
     await browser.open(review, "document.querySelector('.rv-types')");
     assert.deepEqual(await browser.evaluate(REVIEW_TYPES), [
-      ["All 4", true],
+      ["All 5", true],
       ["2D 2", false],
-      ["3D 2", false],
+      ["3D 3", false],
     ]);
     await browser.evaluate("document.querySelector('.rv-types [data-value=\"3d\"]').click()");
     await browser.until("location.search.includes('type=3d')", "the address to keep the type");
     await browser.open(`${review}?type=3d&asset=${MODELLED}`, "document.querySelector('.rv-film')");
-    assert.deepEqual(await browser.evaluate(FILM), [MODELLED, MODEL_ONLY]);
+    assert.deepEqual(await browser.evaluate(FILM), [BOTH_WAIT, MODELLED, MODEL_ONLY]);
     await browser.open(`${review}?type=2d&asset=lamp-badge`, "document.querySelector('.rv-film')");
     assert.deepEqual(await browser.evaluate(FILM), ["clay-lantern", "lamp-badge"]);
+  });
+
+  test("an asset whose picture and model both wait shows both, and each is opened on its own", async () => {
+    const GATE = "document.querySelector('.inbox-detail [data-stage]')?.dataset.stage";
+    const model = `document.querySelector('.rv-film .inbox-item[data-asset="${BOTH_WAIT}"][data-key$="|game"]')`;
+    await browser.open(`${review}?asset=${BOTH_WAIT}`, `${GATE} === "concept"`);
+    await browser.open(`${review}?asset=${MODELLED}`, `${GATE} === "game" && ${model}`);
+    await browser.evaluate(`${model}.click()`);
+    await browser.until(`location.search.includes("${BOTH_WAIT}") && ${GATE} === "game"`, "the model of the asset");
+    await browser.open(`${review}?type=3d&asset=${BOTH_WAIT}`, `${GATE} === "game"`);
+    assert.deepEqual(await browser.evaluate(REVIEW_TYPES), [
+      ["All 5", false],
+      ["2D 2", false],
+      ["3D 3", true],
+    ]);
   });
 });

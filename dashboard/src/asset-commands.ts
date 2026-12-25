@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ADDED_MODEL_STAGE, addedModelBatch } from "../../core/src/added-model.ts";
+import { addedModelBatch } from "../../core/src/added-model.ts";
 import { fileIn } from "../../core/src/bulk.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { kindOf } from "../../core/src/project/index.ts";
 import { refusingInWords } from "../../core/src/references/create.ts";
 import { sha256Of } from "../../core/src/references/library.ts";
-import { isResultType, RESULT_TYPES, type ResultType } from "../../core/src/result-type.ts";
+import { ADDED_MODEL_STAGE, isResultType, RESULT_TYPES, type ResultType } from "../../core/src/result-type.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
@@ -30,6 +30,7 @@ type Row = {
   picture?: string;
   model?: string;
   still?: string;
+  made_from?: string;
 };
 type AssetList = { type: ResultType | null; kind: string | null; assets: Row[]; add_model: string };
 
@@ -51,6 +52,7 @@ function listAssets(scope: Scope, type: ResultType | null, kind: string | null):
       ...(picture ? { picture: absolute(config, picture) } : {}),
       ...(model ? { model: absolute(config, model.model) } : {}),
       ...(model?.still ? { still: absolute(config, model.still) } : {}),
+      ...(model?.made_from ? { made_from: absolute(config, model.made_from) } : {}),
     }));
   return { type, kind, assets, add_model: commandIn(scope, "asset add-model ASSET MODEL.glb --still RENDER.png") };
 }

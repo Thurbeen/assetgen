@@ -1573,12 +1573,21 @@ function filters(): URLSearchParams {
   return new URLSearchParams(location.search);
 }
 
-function pickInInbox(asset: string) {
+function pointAt(params: URLSearchParams, { asset, batch }: InboxItem) {
+  const isOneOfTwo = waitingItems().filter(({ item }) => item.asset === asset).length > 1;
+  params.set("asset", asset);
+  if (isOneOfTwo) params.set("batch", batch);
+  else params.delete("batch");
+}
+
+const itemOf = (key: string | undefined) => waitingItems().find(({ item }) => tileKey(item) === key)?.item;
+
+function pickInInbox(item: InboxItem | undefined) {
+  if (!item) return;
   state.compared = undefined;
   state.inboxView = 0;
   const params = filters();
-  params.set("asset", asset);
-  params.delete("batch");
+  pointAt(params, item);
   history.replaceState(null, "", `${location.pathname}?${params}`);
   render();
 }
@@ -2689,7 +2698,7 @@ function stepInboxItem(delta: number) {
   if (!listed || state.inboxStamp) return;
   const queue = gateQueue(listed);
   const next = queue[Math.min(Math.max(queue.indexOf(listed.item) + delta, 0), queue.length - 1)];
-  if (next && next !== listed.item) pickInInbox(next.asset);
+  if (next && next !== listed.item) pickInInbox(next);
 }
 
 async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
@@ -2701,7 +2710,7 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
     await pickDesign(holder, clicked);
   } finally {
     state.asking = false;
-    moveOnFrom(listed.item.asset, after?.asset);
+    moveOnFrom(listed.item, after);
   }
 }
 
@@ -2905,7 +2914,7 @@ async function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   }
   state.inboxStamp = undefined;
   forgetEmptyLists();
-  moveOnFrom(asset, after?.asset);
+  moveOnFrom(listed.item, after);
 }
 
 async function decideStep(holder: HTMLElement, action: string) {
@@ -3062,14 +3071,14 @@ function chooseMode(mode: ReviewMode) {
   showList(listed?.label);
 }
 
-function moveOnFrom(decided: string, next: string | undefined) {
+function moveOnFrom(decided: InboxItem, next: InboxItem | undefined) {
   if (route() !== "inbox") return render();
   const params = filters();
-  const stillWaits = waitingItems().some(({ item }) => item.asset === decided);
+  const stillWaits = waitingItems().some(({ item }) => decisionOf(item) === decisionOf(decided));
   if (!stillWaits) {
-    if (next) params.set("asset", next);
-    else params.delete("asset");
+    params.delete("asset");
     params.delete("batch");
+    if (next) pointAt(params, next);
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   }
   state.inboxView = 0;
@@ -3233,7 +3242,7 @@ document.addEventListener("click", (event) => {
       return;
     case "inbox-pick":
       if (state.inboxStamp) return;
-      return pickInInbox(target.closest<HTMLElement>("[data-asset]")?.dataset.asset ?? "");
+      return pickInInbox(itemOf(target.closest<HTMLElement>("[data-key]")?.dataset.key));
     case "compare": {
       const source = target.closest<HTMLElement>("[data-compare]")?.dataset.compare as Source;
       if (event.detail === 0) compareWith(state.compared?.source === source ? undefined : source);
@@ -3477,7 +3486,7 @@ document.addEventListener("contextmenu", (event) => {
 
 document.addEventListener("dblclick", (event) => {
   const tile = (event.target as HTMLElement).closest<HTMLElement>(".rv-tile");
-  if (tile) pickInInbox(tile.dataset.asset ?? "");
+  if (tile) pickInInbox(itemOf(tile.dataset.key));
 });
 
 document.addEventListener("input", (event) => {
@@ -3580,7 +3589,7 @@ function inboxKey(event: KeyboardEvent, typing: boolean) {
   const tile = target.closest<HTMLElement>(".rv-tile");
   if (event.key === "Enter" && tile) {
     event.preventDefault();
-    return pickInInbox(tile.dataset.asset ?? "");
+    return pickInInbox(itemOf(tile.dataset.key));
   }
   const control = target.closest("button, a, summary");
   if (event.key === " " && control) return;
@@ -5364,8 +5373,8 @@ function inboxPictures(item: InboxItem): Picture[] {
 function reviewType(): ResultType | undefined {
   const type = askedType(filters());
   const asset = filters().get("asset");
-  const items = (state.inbox?.groups ?? []).flatMap((group) => group.items);
-  return items.some((item) => item.asset === asset && item.type !== type) ? undefined : type;
+  const own = (state.inbox?.groups ?? []).flatMap((group) => group.items).filter((item) => item.asset === asset);
+  return own.length && !own.some((item) => item.type === type) ? undefined : type;
 }
 
 function inboxGroups(): InboxGroup[] {
@@ -5387,14 +5396,16 @@ function reviewTypes(): string {
   return shown || (counts["2d"] && counts["3d"]) ? typeSwitch(shown, counts) : "";
 }
 
+const decisionOf = ({ asset, type }: Pick<InboxItem, "asset" | "type">) => `${asset}|${type}`;
+
 function waitingItems(): Listed[] {
   const decided = new Set(
     [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
-      images.map(({ item }) => item.asset),
+      images.map(({ item }) => decisionOf(item)),
     ),
   );
-  const waits = ({ asset, round }: InboxItem) =>
-    (!decided.has(asset) || state.inboxStamp === asset) &&
+  const waits = ({ asset, type, round }: InboxItem) =>
+    (!decided.has(decisionOf({ asset, type })) || state.inboxStamp === asset) &&
     !(state.pending?.asset === asset && state.pending.round === round);
   return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
@@ -5402,7 +5413,10 @@ function waitingItems(): Listed[] {
 function listedInInbox(): Listed | undefined {
   const items = waitingItems();
   const asked = filters().get("asset");
-  if (asked !== null) return items.find(({ item }) => item.asset === asked);
+  if (asked !== null) {
+    const own = items.filter(({ item }) => item.asset === asked);
+    return own.find(({ item }) => item.batch === filters().get("batch")) ?? own[0];
+  }
   return items.find(({ label }) => label === filters().get("list")) ?? items[0];
 }
 
@@ -5714,7 +5728,7 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
     .map((item) => {
       const [picture] = inboxPictures(item);
-      return `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
+      return `<button type="button" class="inbox-item" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
     })
     .join("")}</div>${ONE_BY_ONE_KEYS}`;
 }
