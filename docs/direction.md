@@ -122,7 +122,7 @@ A row shows its name, its kind, 2D or 3D, what it is, who proposed it, its subje
 | Create | tick it, then Create | ticks every waiting row of the family |
 | Dismiss, with Undo | that row | every waiting row of the family |
 
-Nothing starts ticked. During a search, the controls of a family head take only the rows shown.
+Nothing starts ticked. The page offers Undo for 10 seconds; after that, `asset propose FILE` puts the asset on the list again. During a search, the controls of a family head take only the rows shown.
 
 Proposing again adds rows only for new groups and ungrouped written ideas. An idea added later to a group that has a row is not picked up: change the ideas of that row with `asset edit-proposal ID --use ID`, repeated for each idea. Edited, created and dismissed rows stay as they are. A group with more than three pictures is proposed with three, the leading ones first, because an image is drawn from at most three. A file of rows is a JSON list: `[{"name": "rope-coil", "kind": "prop", "prompt": "A coil of thick rope", "entries": ["1f0c2a9b7d3e"]}]`, with an optional `"subject"`. A wanted asset that has no idea takes `"entries": []`. A wanted asset may name draft ideas; creating it needs them ready. Two more optional fields describe it: `"family"`, a short text for what it belongs with, and `"ends_as"`, `"2d"` or `"3d"`, for whether it ends as an image or a model. Other keys are ignored, and one warning line names them. At most 500 rows wait at a time; a file that goes over is refused whole. So is a file with a name that is already wanted, already an asset, or in the file twice; the refusal names it.
 

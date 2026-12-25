@@ -4,12 +4,12 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
-import { proposeAssets } from "../../core/src/references/proposals.ts";
+import { dismissProposals, proposeAssets } from "../../core/src/references/proposals.ts";
 import { PROPOSALS_FILE, readProposals } from "../../core/src/references/proposals-file.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { answer, emptyProject, fileOf, type Side } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { BIG, bigIdeasStore } from "./ideas-store.ts";
+import { BIG, bigIdeasStore, drawnByHand } from "./ideas-store.ts";
 
 const chromium = findChromium();
 const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
@@ -48,6 +48,10 @@ describe("the Asset list tab groups the wanted assets by family", { skip }, () =
     await browser.open("about:blank", "true");
     await browser.open(list, "document.querySelector('.list-family')");
   };
+  const holdTheRefresh = () =>
+    browser.evaluate(
+      `(() => { const real = window.fetch; window.fetch = (url, init) => String(url).endsWith("/api/proposals") ? new Promise(() => {}) : real(url, init); })()`,
+    );
   const openFamily = async (name: string) => {
     await browser.clickAt(`${family(name)} .list-fold`);
     await browser.until(`document.querySelector('${family(name)} .list-row')`, "the opened family");
@@ -189,6 +193,63 @@ describe("the Asset list tab groups the wanted assets by family", { skip }, () =
     assert.deepEqual(wanted(), ["lantern", "candle", "rope-coil", "net"]);
   });
 
+  test("a family's Undo goes past a name taken since, says which stays dismissed and offers it again", async () => {
+    await openList();
+    await browser.clickAt(`${family("Lights")} [data-action="list-dismiss-family"]`);
+    await browser.until(`!document.querySelector('${family("Lights")}')`, "the family to leave");
+    const taken = { name: "lantern", kind: "prop", prompt: "Another lantern", entries: [] };
+    const { added } = await proposeAssets(at.world.store, GENERIC_PROJECT, [taken], "agent evening chat");
+    await browser.evaluate("[...document.querySelectorAll('.toast button')].at(-1).click()");
+    await browser.until(`document.querySelector('${family("Lights")}')`, "the rest of the family");
+    await browser.until("/lantern stays dismissed.*already wanted/.test(document.body.textContent)", "the reason");
+    await dismissProposals(at.world.store, { ids: added.map(({ id }) => id) });
+    await browser.evaluate("document.querySelector('.toast.error button').click()");
+    await browser.until(
+      `document.querySelector('${family("Lights")} .list-count')?.textContent === "2"`,
+      "all of the family",
+    );
+  });
+
+  test("a family's dismiss goes past a row that became an asset, and says so", async () => {
+    await openList();
+    await holdTheRefresh();
+    drawnByHand(at, "lantern");
+    try {
+      await browser.clickAt(`${family("Lights")} [data-action="list-dismiss-family"]`);
+      await browser.until("/lantern.*already exists/.test(document.querySelector('.toast.error')?.textContent)", "why");
+      await browser.until("/1 of 2 assets dismissed/.test(document.body.textContent)", "what was done");
+      assert.deepEqual(wanted(), ["rope-coil", "net"]);
+    } finally {
+      rmSync(join(at.world.store, "lantern"), { recursive: true });
+    }
+  });
+
+  test("a refused row that left the list says why in the message", async () => {
+    await openList();
+    await openFamily("");
+    await browser.clickAt(`#tick-${rowOf("net").id}`);
+    await browser.clickAt('[data-action="list-create"]');
+    await browser.until("document.querySelector('dialog[open]')", "the question");
+    await dismissProposals(at.world.store, { ids: [rowOf("net").id] });
+    await browser.confirm("creating");
+    await browser.until("/net changed since/.test(document.querySelector('.toast.error')?.textContent)", "why");
+  });
+
+  test("dismissing a family leaves the focus beside it, and never takes it from the search", async () => {
+    await openList();
+    await browser.clickAt(`${family("Lights")} [data-action="list-dismiss-family"]`);
+    await browser.until(`!document.querySelector('${family("Lights")}')`, "the family to leave");
+    const focused = "document.activeElement.closest('.list-family')?.dataset.family";
+    await browser.until(`${focused} === ""`, "the focus on the next family");
+    await browser.evaluate(
+      `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes("proposals/edit")) await new Promise((done) => setTimeout(done, 400)); return answer; }; })()`,
+    );
+    await browser.clickAt(`${family("Dock")} [data-action="list-dismiss-family"]`);
+    await browser.clickAt("#list-search");
+    await browser.until(`!document.querySelector('${family("Dock")}')`, "the second family to leave");
+    assert.equal(await browser.evaluate("document.activeElement.id"), "list-search");
+  });
+
   test("a search by name, family or idea opens the families that match, and clearing it folds them", async () => {
     await openList();
     for (const [words, names] of [
@@ -235,6 +296,18 @@ describe("the Asset list tab groups the wanted assets by family", { skip }, () =
     );
     await browser.clickAt(`${family("Lights")} .list-fold`);
     await browser.until(`${NAMES}.length === 0`, "the family folded");
+  });
+
+  test("a row named in the address of the open page comes on the screen", async () => {
+    await browser.viewport({ ...sized("desktop"), height: 420 });
+    await openList();
+    const id = rowOf("net").id;
+    await browser.evaluate(`location.hash = "row-${id}"`);
+    await browser.until(
+      `document.getElementById("row-${id}")?.getBoundingClientRect().bottom <= innerHeight`,
+      "the row",
+    );
+    assert.ok((await browser.evaluate<number>("scrollY")) > 0);
   });
 
   test("a refresh keeps the ticks, the opened families, the search and the focus", async () => {

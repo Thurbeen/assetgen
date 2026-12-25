@@ -3,7 +3,17 @@ import { choose } from "./ask.ts";
 import { copyText } from "./clipboard.ts";
 import { emptyState } from "./empty-state.ts";
 import { directionInForce } from "./idea-direction.ts";
-import { blockedBy, changesSoFar, type Idea, ideaOf, ideas, loadIdeas, redraw, write } from "./idea-library.ts";
+import {
+  blockedBy,
+  changesSoFar,
+  type Idea,
+  ideaOf,
+  ideas,
+  loadIdeas,
+  redraw,
+  UNAUTHORISED,
+  write,
+} from "./idea-library.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
 import { cannotCreate, poseName, usualPoseOf } from "./new-asset.ts";
@@ -26,7 +36,7 @@ type Row = ListRow;
 type Undo = { label: string; run: () => void };
 
 const LOST_ANSWER =
-  "The dashboard gave no answer. The assets may exist already: look at the rows before you try again.";
+  "The dashboard gave no answer. The assets may exist already: look at the list and on Assets before you try again.";
 const NOTHING_READY = "The list is proposed from ready ideas. Mark at least one idea ready on the board first.";
 const PERSON = "owner";
 const NO_FAMILY = "";
@@ -152,50 +162,76 @@ async function propose() {
   );
 }
 
-async function decide(ids: string[], state: "proposed" | "dismissed"): Promise<{ done: string[]; why: string }> {
-  const done: string[] = [];
-  for (const id of ids) {
-    const { body, why } = await write<Row>("/api/proposals/edit", { id, state });
-    if (!body) return { done, why };
-    put(body);
-    done.push(id);
+type Decided = { done: Row[]; left: Row[]; why: string };
+
+async function decide(asked: Row[], state: "proposed" | "dismissed"): Promise<Decided> {
+  const done: Row[] = [];
+  const left: Row[] = [];
+  let why = "";
+  for (const [at, row] of asked.entries()) {
+    const answer = await write<Row>("/api/proposals/edit", { id: row.id, state });
+    if (answer.body) {
+      put(answer.body);
+      done.push(row);
+      continue;
+    }
+    why ||= answer.why;
+    left.push(row);
+    if (answer.status === 0 || answer.status === UNAUTHORISED) {
+      left.push(...asked.slice(at + 1));
+      break;
+    }
   }
-  return { done, why: "" };
+  if (left.length)
+    void loadList().then(
+      (changed) => changed && redraw(),
+      () => undefined,
+    );
+  return { done, left, why };
 }
 
-async function wantAgain(ids: string[]) {
-  const { why } = await decide(ids, "proposed");
+const named = (some: Row[]) => (some.length === 1 ? (some[0]?.name ?? "") : counted(some.length));
+
+async function wantAgain(dismissed: Row[]) {
+  const { left, why } = await decide(dismissed, "proposed");
   redraw();
-  if (why) notify(why, "error");
+  if (left.length)
+    notify(`${named(left)} ${left.length === 1 ? "stays" : "stay"} dismissed. ${why}`, "error", {
+      label: "Undo",
+      run: () => void wantAgain(left),
+    });
 }
 
-async function dismiss(dismissed: Row[], what: string, focusAfter: string) {
+async function dismiss(asked: Row[], what: string, focusAfter: string) {
   working = true;
   redraw();
-  const { done, why } = await decide(
-    dismissed.map(({ id }) => id),
-    "dismissed",
-  );
+  const { done, left, why } = await decide(asked, "dismissed");
   working = false;
   redraw();
-  focusOn(focusAfter, PROPOSE);
+  if (document.activeElement === document.body) focusOn(focusAfter, PROPOSE);
   if (done.length)
-    notify(`${why ? `${done.length} of ${counted(dismissed.length)}` : what} dismissed.`, "", {
+    notify(`${left.length ? `${done.length} of ${counted(asked.length)}` : what} dismissed.`, "", {
       label: "Undo",
       run: () => void wantAgain(done),
     });
-  if (why) notify(why, "error");
+  if (left.length) notify(`${named(left)} not dismissed. ${why}`, "error");
+}
+
+function besideFamily(name: string): string {
+  const at = familiesOnScreen.findIndex((family) => family.name === name);
+  const beside = familiesOnScreen[at + 1] ?? familiesOnScreen[at - 1];
+  return beside ? `.list-family[data-family="${CSS.escape(beside.name)}"] .list-fold` : PROPOSE;
 }
 
 function dismissRow(row: Row) {
   const members = familiesOnScreen.find(({ name }) => name === familyOf(row))?.members ?? [];
   const at = members.findIndex(({ id }) => id === row.id);
   const next = members[at + 1] ?? members[at - 1];
-  void dismiss([row], row.name, next ? `${rowSelector(next.id)} [name="tick"]` : ".list-fold");
+  void dismiss([row], row.name, next ? `${rowSelector(next.id)} [name="tick"]` : besideFamily(familyOf(row)));
 }
 
 const dismissFamily = ({ name, members }: Family) =>
-  void dismiss(members, `${counted(members.length)} of ${name || "no family"}`, ".list-fold");
+  void dismiss(members, `${counted(members.length)} of ${name || "no family"}`, besideFamily(name));
 
 async function copyForTheChat({ id, name }: Row) {
   if (await copyText(`Wanted asset ${name} (row ${id}): `))
@@ -213,12 +249,13 @@ function question(asked: Shown[]): string {
 type Made = { created: Row[]; refused: { id: string; error: string }[] };
 
 function outcome({ created, refused }: Made): string {
+  const onARow = refused.filter(({ id }) => notCreated.has(id));
+  const gone = refused.filter(({ id }) => !notCreated.has(id));
   const made = created.length
     ? `${counted(created.length)} created. ${created.length === 1 ? "Its previews are" : "Their previews are"} queued.`
     : "";
-  return [made, refused.length ? `${counted(refused.length)} not created: the row says why.` : ""]
-    .filter(Boolean)
-    .join(" ");
+  const refusedOnARow = onARow.length ? `${counted(onARow.length)} not created: the row says why.` : "";
+  return [made, refusedOnARow, ...gone.map(({ error }) => `Not created: ${error}.`)].filter(Boolean).join(" ");
 }
 
 type Shown = Pick<Row, "id" | "name" | "kind" | "prompt" | "entries" | "subject" | "pose">;
