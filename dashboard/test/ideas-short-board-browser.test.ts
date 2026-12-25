@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { scratchFolder, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
@@ -13,6 +15,7 @@ const skip = chromium ? false : "no Chromium found: set CHROME_BIN to run the br
 const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
 const SIDEWAYS = "document.documentElement.scrollWidth - document.documentElement.clientWidth";
 const STATES_ARRIVED = "document.querySelector('.asset-tile .state-chip')";
+const SECRET = "synthetic-board-secret";
 const HEIGHT_WITH_A_ROW_PER_GROUP = { desktop: 34_222, "phone-390": 41_790 };
 
 describe("the Ideas board of a project whose groups mostly have no asset", { skip }, () => {
@@ -115,6 +118,10 @@ describe("what waits for the person, first on the Ideas board", { skip }, () => 
       "propose",
       fileOf("rows.json", [{ name: "rope-coil", kind: "prop", prompt: "A rope coil", entries: [lantern.id] }]),
     );
+    const secret = join(scratchFolder(), "secret");
+    writeFileSync(secret, `${SECRET}\n`);
+    const config = JSON.parse(readFileSync(at.config, "utf8"));
+    writeFileSync(at.config, JSON.stringify({ ...config, fleet: { access: { secret_file: secret } } }));
     const dashboard = await startDashboard(["--config", at.config]);
     server = dashboard.server;
     ideas = `${dashboard.base}/p/demo/ideas`;
@@ -150,6 +157,48 @@ describe("what waits for the person, first on the Ideas board", { skip }, () => 
     await browser.evaluate(`${dock}.querySelector('[data-action="ideas-fold"]').click()`);
   });
 
+  const ready = `${dock}.querySelector('[data-action="ideas-group-ready"]')`;
+  const draftsStored = () =>
+    answer<{ entries: { state: string }[] }>(at, "idea", "list").entries.filter(({ state }) => state === "draft")
+      .length;
+
+  test("a person who gives no secret is asked once for a whole group, and nothing is marked", async () => {
+    await browser.open(ideas, dock);
+    await browser.evaluate(`${ready}.click()`);
+    await browser.until("document.querySelector('dialog[open] input[name=secret]')", "the secret dialog");
+    await browser.evaluate(`document.querySelector('dialog[open] button[value="cancel"]').click()`);
+    await browser.until("document.querySelector('.toast.error')", "the refusal");
+    await browser.until(`${ready}?.disabled === false`, "the button to be free");
+    assert.equal(await browser.evaluate("document.querySelector('dialog[open]')"), null);
+    assert.equal(await browser.evaluate("document.querySelectorAll('.toast.error').length"), 1);
+    assert.equal(draftsStored(), 13);
+  });
+
+  test("Mark group ready on a row marks the drafts it was drawn with, and leaves one that came since", async () => {
+    await browser.evaluate(`localStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`);
+    await browser.open(ideas, dock);
+    await browser.evaluate(`window.drawnButton = ${ready}`);
+    answer(at, "idea", "add", "--title", "Late rope", "--note", "Thin rope", "--group", "Dock");
+    await browser.until(
+      `${dock}.querySelector(".idea-count").textContent === "1 of 15 ready"`,
+      "the late idea",
+      10_000,
+    );
+    await browser.evaluate(`(() => {
+      const now = ${ready};
+      now.replaceWith(window.drawnButton);
+      window.drawnButton.focus();
+      window.drawnButton.click();
+    })()`);
+    await browser.until(`${dock}.querySelector(".idea-count").textContent === "14 of 15 ready"`, "the group", 15_000);
+    assert.equal(draftsStored(), 1);
+    await browser.evaluate(`${ready}.focus()`);
+    await browser.key("Enter");
+    await browser.until(`${dock}.querySelector(".idea-count").textContent === "15 of 15 ready"`, "the late idea ready");
+    await browser.until(`document.activeElement === ${dock}.querySelector(".idea-fold")`, "the focus on the row");
+    assert.equal(await browser.evaluate(ready), null);
+  });
+
   test("a direction to confirm and the Review queue's own count are linked on one line", async () => {
     const picture = writePng(scratchFolder(), "drawing", 48, 48, (x, y) => [x * 4, y * 4, 140, 255]);
     const drawn = [{ id: "buoy", kind: "prop", params: { concept: { copies: { "concept.png": picture } } } }];
@@ -165,6 +214,7 @@ describe("what waits for the person, first on the Ideas board", { skip }, () => 
     for (const name of ["desktop", "phone-390"]) {
       await browser.viewport(sized(name));
       await browser.open(ideas, LINE);
+      await browser.until(`/direction/.test(${LINE}?.textContent)`, "the direction that waits");
       const review = await browser.evaluate<string>(
         "document.querySelector('#side [data-entry=Review] .count').textContent",
       );

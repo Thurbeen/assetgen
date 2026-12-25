@@ -42,7 +42,7 @@ type Library = {
 export type Answer<Body = Idea> = { body?: Body; status: number; why: string };
 
 export const UNAUTHORISED = 401;
-export const NO_ANSWER = "Not saved: the file could not be read, or the dashboard gave no answer. Try again.";
+const NO_ANSWER = "Not saved: the file could not be read, or the dashboard gave no answer. Try again.";
 export const NOTHING_TO_TAKE = "nothing to take yet";
 const NO_SECRET = "Not saved: the dashboard secret is needed.";
 const NO_ACCESS = "Changes need fleet.access in the dashboard config: an allowed login or a secret file.";

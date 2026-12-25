@@ -68,11 +68,11 @@ function foldedGroups(): string[] {
 const everyIdeaOf = (name: string) => ideas().filter((idea) => idea.group === name);
 const draftsIn = (some: Idea[]) => some.filter(({ state }) => state === "draft");
 
-async function markGroupReady(name: string) {
+async function markGroupReady(name: string, drawn: string[]) {
   if (working) return;
   working = true;
   redraw();
-  const drafts = draftsIn(everyIdeaOf(name));
+  const drafts = draftsIn(everyIdeaOf(name)).filter(({ id }) => drawn.includes(id));
   const refusals: string[] = [];
   let marked = 0;
   for (const { id } of drafts) {
@@ -192,7 +192,7 @@ export function handleIdeasAction(action: string | undefined, target: HTMLElemen
     "ideas-copy": copyToAddIdeas,
     "ideas-more": () => showMore(group),
     "ideas-fold": () => fold(group),
-    "ideas-group-ready": () => void markGroupReady(group),
+    "ideas-group-ready": () => void markGroupReady(group, value.split(" ")),
     "ideas-state": () => {
       shownState = value === "draft" || value === "ready" ? value : "all";
       redraw();
@@ -251,8 +251,12 @@ function matching(): Idea[] {
 const showsEveryDraft = (name: string, members: Idea[]) =>
   draftsIn(members).length > 0 && draftsIn(members).length === draftsIn(everyIdeaOf(name)).length;
 
-const markReady = (name: string) =>
-  `<button type="button" class="btn ghost" data-action="ideas-group-ready" aria-label="Mark group ready: ${groupLabel(name)}"${working || blockedBy() ? " disabled" : ""}>Mark group ready</button>`;
+const markReady = (name: string, members: Idea[]) =>
+  `<button type="button" class="btn ghost" data-action="ideas-group-ready" data-value="${draftsIn(members)
+    .map(({ id }) => esc(id))
+    .join(
+      " ",
+    )}" aria-label="Mark group ready: ${groupLabel(name)}"${working || blockedBy() ? " disabled" : ""}>Mark group ready</button>`;
 
 function group(name: string, members: Idea[], assets: string, folded: boolean): string {
   const shown = folded ? [] : members.slice(0, shownIn.get(name) ?? GROUP_PAGE);
@@ -261,14 +265,14 @@ function group(name: string, members: Idea[], assets: string, folded: boolean): 
   const showMoreIdeas = more
     ? `<button type="button" class="btn ghost" data-action="ideas-more">Show ${Math.min(more, GROUP_PAGE)} more</button>`
     : "";
-  return `<section class="idea-group" data-group="${esc(name)}"><header><button type="button" class="idea-fold" data-action="ideas-fold" aria-expanded="${!folded}" aria-label="${folded ? "Open" : "Close"} ${label}"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.next}"/></svg></button><h2>${label}</h2><span class="idea-count mono">${members.length - draftsIn(members).length} of ${members.length} ready</span>${showsEveryDraft(name, members) ? markReady(name) : ""}</header>
+  return `<section class="idea-group" data-group="${esc(name)}"><header><button type="button" class="idea-fold" data-action="ideas-fold" aria-expanded="${!folded}" aria-label="${folded ? "Open" : "Close"} ${label}"><svg class="ic sm" aria-hidden="true"><use href="#${ICONS.next}"/></svg></button><h2>${label}</h2><span class="idea-count mono">${members.length - draftsIn(members).length} of ${members.length} ready</span>${showsEveryDraft(name, members) ? markReady(name, members) : ""}</header>
     ${folded ? "" : `<div class="idea-row"><div class="idea-own"><ul class="idea-grid">${shown.map((idea) => card(idea)).join("")}</ul>${showMoreIdeas}</div>${assets}</div>`}</section>`;
 }
 
 function cardsInGrid(name: string, members: Idea[]): string {
   const offersReady = members.length > 1 && showsEveryDraft(name, members);
   const firstDraft = offersReady ? draftsIn(members)[0] : undefined;
-  return members.map((idea) => card(idea, { below: idea === firstDraft ? markReady(name) : "" })).join("");
+  return members.map((idea) => card(idea, { below: idea === firstDraft ? markReady(name, members) : "" })).join("");
 }
 
 const withoutAsset = (cards: string, count: number) =>
@@ -376,5 +380,5 @@ function newPage(
       { label: "Copy for the chat", action: "ideas-copy" },
     )}${wantedWithNoIdea("")}`;
   const open = ideaOf(openIdea());
-  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head()}${waitingLine(waiting) || `<p class="place-lead">${lead()}</p>`}${tabs("board")}${reason}<div data-keep="ideas-found">${tools()}${found()}</div></div>${open ? ideaPanel(open, face(open)) : ""}`;
+  return `<div class="idea-board"${open && isSheet() ? " inert" : ""}>${head()}${waitingLine(waiting) || `<p class="place-lead">${lead()}</p>`}${tabs("board")}${reason}<div data-keep="ideas-found">${tools()}${found()}</div></div>${ideaPanel(open, face)}`;
 }

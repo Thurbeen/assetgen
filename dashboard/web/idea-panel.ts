@@ -78,7 +78,6 @@ async function remove(idea: Idea) {
 
 export function handleIdeaPanelAction(action: string | undefined, target: HTMLElement): boolean {
   if (action === "idea-close") {
-    moreOpenFor = "";
     close();
     return true;
   }
@@ -161,12 +160,14 @@ const standing = ({ kind, state, pinned }: Idea) =>
     .filter(Boolean)
     .join(" · ");
 
-export function ideaPanel(idea: Idea, face: string): string {
+export function ideaPanel(idea: Idea | undefined, faceOf: (idea: Idea) => string): string {
+  if (moreOpenFor !== idea?.id) moreOpenFor = "";
+  if (!idea) return "";
   return `<aside class="asset-panel idea-panel" data-idea="${esc(idea.id)}" data-keep-scroll="idea" aria-label="Idea ${esc(idea.title)}" tabindex="-1">
     <header><h2>${esc(idea.title)}</h2><code class="idea-short">${esc(idea.short)}</code><button type="button" class="btn ghost" data-action="idea-close"><svg class="ic" aria-hidden="true"><use href="#${ICONS.close}"/></svg> Close</button></header>
     <p class="idea-standing muted">${standing(idea)}</p>
     ${copyForTheChat()}
-    ${idea.kind === "text" ? "" : face}
+    ${idea.kind === "text" ? "" : faceOf(idea)}
     ${assetsFromIdea(idea)}
     ${told(idea)}
     ${more(idea)}

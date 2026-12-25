@@ -276,6 +276,12 @@ describe("the Ideas board: edit and organise", {
     await browser.clickAt('.idea-panel [data-action="idea-state"][data-value="ready"]');
     await browser.until(`${PANEL}.querySelector(".idea-standing").textContent === "Image · Ready"`, "the state");
     assert.equal(stored("Lantern glass").state, "ready");
+    await open("Rope");
+    await browser.until(`${PANEL}.querySelector("h2").textContent === "Rope"`, "another idea");
+    await open("Lantern glass");
+    await browser.until(`${PANEL}.querySelector("h2").textContent === "Lantern glass"`, "the first idea again");
+    assert.deepEqual(await browser.evaluate(decisions), [], "More is closed again");
+    await browser.clickAt(".idea-panel .idea-more");
     await browser.clickAt('.idea-panel [data-action="idea-remove"]');
     await browser.confirm("the removal");
     await browser.until(`!${PANEL}`, "the panel to close");
@@ -296,6 +302,10 @@ describe("the Ideas board: edit and organise", {
     for (const close of ["Escape", "Back"]) {
       await open("Crate");
       await browser.until(PANEL, "the sheet");
+      assert.equal(
+        await browser.evaluate(`${PANEL}.querySelector(".idea-more").getAttribute("aria-expanded")`),
+        "false",
+      );
       await browser.evaluate(press("More", PANEL));
       const box = await browser.evaluate<{ left: number; width: number; sideways: boolean }>(
         `(() => { const r = ${PANEL}.getBoundingClientRect(); return { left: r.left, width: r.width, sideways: document.documentElement.scrollWidth > innerWidth || ${PANEL}.scrollWidth > ${PANEL}.clientWidth }; })()`,
