@@ -10,7 +10,7 @@ import {
   statSync,
   writeSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { fileIn } from "../../core/src/bulk.ts";
 import { promisify } from "node:util";
 import { type DrawnAs, drawnAs } from "../../core/src/references/create.ts";
@@ -202,6 +202,16 @@ function pictureIn(config: Config, asset: string): string | undefined {
   return undefined;
 }
 
+function modelsIn(config: Config, asset: string, rounds: AssetManifest["rounds"]) {
+  return Object.entries(rounds ?? {}).flatMap(([round, entry]) =>
+    Object.entries(entry?.stages ?? {}).flatMap(([stage, record]) =>
+      Object.keys(recordedFiles(record))
+        .filter((file) => extname(file) === ".glb" && existsSync(fileIn(config.store, join(asset, file))))
+        .map((file) => ({ round, stage, name: basename(file), path: join(asset, file) })),
+    ),
+  );
+}
+
 export function assetTimeline(config: Config, asset: string, queuedKind?: string) {
   const queued = queuedKind === undefined ? undefined : { kind: queuedKind, round: undefined, present: [] };
   const row = coverageRows(config).find((r) => r.id === asset) ?? queued;
@@ -228,7 +238,14 @@ export function assetTimeline(config: Config, asset: string, queuedKind?: string
       images,
     };
   });
-  return { asset, kind: row.kind, round: row.round, current, rounds: rounds.filter((r) => r.images.length).reverse() };
+  return {
+    asset,
+    kind: row.kind,
+    round: row.round,
+    current,
+    rounds: rounds.filter((r) => r.images.length).reverse(),
+    models: modelsIn(config, asset, manifest),
+  };
 }
 
 function reviewedImages(config: Config): Set<string> {

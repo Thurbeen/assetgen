@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { cube, grid, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
@@ -87,6 +88,9 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     answer(at, "batch", "run", "models-1");
     answer(at, "review", "redo", REDONE, "r1", "game", "--comment", "a rounder shade");
     answer(at, "batch", "run", "models-1");
+    const { models: versions } = answer<{ models: { round: string; file: string }[] }>(at, "run", "show", REDONE);
+    assert.equal(versions.length, 2, "an agent sees both versions");
+    assert.ok(versions.every(({ file }) => existsSync(file)));
     dashboard = await startDashboard(["--config", at.config]);
     assets = `${dashboard.base}/p/demo/assets`;
     review = `${dashboard.base}/p/demo/review`;
@@ -358,5 +362,22 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     await browser.evaluate(`document.querySelector('[data-action="inbox-model"]').click()`);
     await browser.until(LOADED, "the model again");
     await browser.viewport(DESKTOP);
+  });
+
+  test("one press goes from one version of a model to another, seen from the same side", async () => {
+    await inspect(REDONE);
+    const versions = `[...document.querySelectorAll('.model-versions a')].map((a) => [a.textContent.trim(), a.getAttribute('aria-current')])`;
+    const [first, second] = await browser.evaluate<[string, string | null][]>(versions);
+    assert.deepEqual([first?.[1], second?.[1]], [null, "true"], "the newest version shows first");
+    await click("Side");
+    await click("Zoom in");
+    const seenFrom = `[${AZIMUTH}, ${DISTANCE}.toFixed(3)]`;
+    const before = await browser.evaluate(seenFrom);
+    await browser.evaluate(`window.firstView = ${VIEW}; document.querySelector('.model-versions a').click()`);
+    await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the other version");
+    assert.deepEqual(await browser.evaluate(seenFrom), before);
+    assert.deepEqual((await browser.evaluate<[string, string | null][]>(versions)).map(([, on]) => on), ["true", null]);
+    await inspect(PLAIN);
+    assert.equal(await browser.evaluate("Boolean(document.querySelector('.model-versions'))"), false);
   });
 });

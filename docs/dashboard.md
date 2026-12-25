@@ -113,7 +113,9 @@ One viewer (`dashboard/web/turntable.ts`) shows every model: an opened 3D asset,
 | Triangles: Off, Over, Only | The edges of the triangles over the surface, or alone. |
 | Parts and more | Each part with its triangle count, to hide or show. The skeleton, back faces and clips appear only when the file has them. |
 
-The surface, triangles, back faces and skeleton choices stay from one model to the next, in the browser. A line under the model gives its triangles, meshes, materials, largest texture, bones and clips. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves.
+The surface, triangles, back faces and skeleton choices stay from one model to the next, in the browser. An asset with several versions of its model lists them by round under the stage. One press shows another version from the same side, at the same zoom and with the same look, so the difference stands out.
+
+A line under the model gives its triangles, meshes, materials, largest texture, bones and clips. three.js and the model load only when a model is opened and are freed when it closes. The model turns by itself until it is handled, and again after a reset, but never under reduced motion or off screen, and nothing is drawn while nothing moves.
 
 `CAPABILITIES` in `core/src/capabilities.ts` lists each capability once. `test/capabilities.test.ts` reads the routes from `src/server.ts` and its sub-routers, and the verbs from both command lines. It fails when a route or a verb has no entry, or when an entry names something that does not exist. A route that only the page uses goes in `PAGE_PLUMBING`, and every POST route needs its body in `POST_BODIES`. `test/docs.test.ts` fails when a doc names a route that is not in the registry, or links to a missing file or heading.
 

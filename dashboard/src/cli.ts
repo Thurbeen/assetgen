@@ -466,7 +466,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "run show": {
     usage: "run show ASSET",
-    help: "one asset: its runs and the state of each step, with the model, the place, the time and the cost each step recorded, its rounds of views and its preview designs, with the absolute path of each file",
+    help: "one asset: its runs and the state of each step, with the model, the place, the time and the cost each step recorded, its rounds of views, its preview designs and its models by round, with the absolute path of each file",
     run: ({ args: [id], scope }) => {
       const timeline = ROUTES["GET /api/asset"](scope(), { id });
       return locatedTimeline(scope().config, timeline, ROUTES["GET /api/steps"](scope()));

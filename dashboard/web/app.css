@@ -439,7 +439,8 @@ span.chip {
   color: var(--text);
 }
 .chip.on,
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"],
+.model-versions .chip[aria-current] {
   color: var(--text);
   border-color: var(--ember);
   background: rgba(255, 255, 255, 0.14);
@@ -6821,6 +6822,9 @@ body:has(.rv-bar) .toasts {
   position: absolute;
   top: 10px;
   right: 10px;
+}
+.model-versions {
+  align-items: center;
 }
 .stage-model {
   display: inline-flex;

@@ -335,8 +335,10 @@ type AssetBoard = {
     model?: { model: string; still?: string; made_from?: string };
   }[];
 };
+type ModelVersion = { round: string; stage: string; name: string; path: string };
 type Timeline = {
   asset: string;
+  models: ModelVersion[];
   kind: string;
   round?: string;
   current: { view: string; path: string; round: string }[];
@@ -2370,11 +2372,37 @@ function modelLink(asset: string, { name, path }: StepFile): string {
   return `<a class="stage-model" data-nav href="${esc(href)}">Show ${esc(name)} in 3D</a>`;
 }
 
-function finishedModel(asset: string): StepFile | undefined {
+type ModelFile = Pick<StepFile, "name" | "path" | "url">;
+
+const recordedModels = (asset: string): ModelVersion[] =>
+  state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.models : [];
+
+function versionsOf(asset: string, path: string): ModelVersion[] {
+  const recorded = recordedModels(asset);
+  const shown = recorded.find((model) => model.path === path);
+  return recorded.filter(({ stage, name }) => stage === shown?.stage && name === shown.name);
+}
+
+function versionLinks(asset: string, shown: ModelFile): string {
+  const versions = versionsOf(asset, shown.path);
+  if (versions.length < 2) return "";
+  const links = versions.map(({ round, path }) => {
+    const params = filters();
+    params.set("model", path);
+    return `<a class="chip" data-nav href="${esc(`${location.pathname}?${params}`)}"${path === shown.path ? ` aria-current="true"` : ""}>${esc(round)}</a>`;
+  });
+  return `<div class="gallery-views model-versions" role="group" aria-label="Versions of the model"><span class="note">Version</span>${links.join("")}</div>`;
+}
+
+function finishedModel(asset: string): ModelFile | undefined {
   const asked = filters().get("model");
   const path = boardRow(asset)?.model?.model;
   const runs = state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [];
-  const models = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
+  const made = runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).filter(isShownModel);
+  const models: ModelFile[] = [
+    ...recordedModels(asset).map(({ name, path }) => ({ name, path, url: fileUrl(path) })),
+    ...made,
+  ];
   return models.findLast((file) => file.path === asked) ?? models.findLast((file) => file.path === path);
 }
 
@@ -2410,7 +2438,7 @@ function assetHero(id: string, current: { view: string; path: string; round: str
         ? viewChip(current[0]?.view ?? "", "Picture", !showsModel)
         : "";
   const views = stills ? `<div class="gallery-views" role="group" aria-label="Views">${modelChip}${stills}</div>` : "";
-  return `<div class="asset-hero">${stage}${views}</div>`;
+  return `<div class="asset-hero">${stage}${showsModel ? versionLinks(id, model) : ""}${views}</div>`;
 }
 
 function galleryAssetView(): string {

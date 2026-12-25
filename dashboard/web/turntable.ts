@@ -6,7 +6,8 @@ import { MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
 
 type Modules = [typeof Three, { GLTFLoader: typeof GLTFLoader }, { OrbitControls: typeof OrbitControls }];
 
-type Viewer = { url: string; root: HTMLElement; window: HTMLDialogElement; close(): void };
+type Pose = { from: Three.Vector3; aim: Three.Vector3 };
+type Viewer = { url: string; label: string; root: HTMLElement; window: HTMLDialogElement; pose?: () => Pose | undefined; close(): void };
 
 const TURN_SPEED = 1.2;
 const FIELD_OF_VIEW = 32;
@@ -70,8 +71,10 @@ export function dockTurntable(slot: HTMLElement | null, { focused, partsScrolled
     return;
   }
   if (docked?.url !== url) {
+    const label = slot.dataset.label ?? "3D model";
+    const pose = docked?.label === label ? docked.pose?.() : undefined;
     docked?.close();
-    docked = openViewer(url, slot.dataset.label ?? "3D model");
+    docked = openViewer(url, label, pose);
   }
   if (!docked.window.open && docked.root.parentElement !== slot) slot.replaceChildren(docked.root);
   partsOf(docked)?.scrollTo(0, partsScrolled);
@@ -86,7 +89,7 @@ function loadThree(): Promise<Modules> {
   ]) as Promise<Modules>;
 }
 
-function openViewer(url: string, label: string): Viewer {
+function openViewer(url: string, label: string, pose?: Pose): Viewer {
   const root = document.createElement("div");
   root.className = "model-viewer";
   const stage = document.createElement("div");
@@ -117,6 +120,7 @@ function openViewer(url: string, label: string): Viewer {
   let open = true;
   const viewer: Viewer = {
     url,
+    label,
     root,
     window: fullWindow,
     close() {
@@ -127,7 +131,7 @@ function openViewer(url: string, label: string): Viewer {
     },
   };
   void loadThree()
-    .then((modules) => (open ? show(modules, url, { root, stage, el, fullWindow }, closers, () => open) : undefined))
+    .then((modules) => (open ? show(modules, viewer, { root, stage, el, fullWindow }, closers, () => open, pose) : undefined))
     .catch((error) => {
       if (!open) return;
       console.error(error);
@@ -143,10 +147,11 @@ type Places = { root: HTMLElement; stage: HTMLElement; el: HTMLElement; fullWind
 
 async function show(
   [three, { GLTFLoader }, { OrbitControls }]: Modules,
-  url: string,
+  viewer: Viewer,
   { root, stage, el, fullWindow }: Places,
   closers: (() => void)[],
   isOpen: () => boolean,
+  pose?: Pose,
 ) {
   const renderer = new three.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
@@ -309,7 +314,7 @@ async function show(
     frame = 0;
   });
 
-  const loaded = await new GLTFLoader().loadAsync(url);
+  const loaded = await new GLTFLoader().loadAsync(viewer.url);
   const model = loaded.scene;
   if (!isOpen()) return disposeAll(model, three);
   const { meshes, facts } = readModel(
@@ -398,6 +403,20 @@ async function show(
     settleIn();
   });
   root.addEventListener("keydown", onKey);
+
+  viewer.pose = () =>
+    isHeld
+      ? {
+          from: camera.position.clone().sub(controls.target).divideScalar(distance),
+          aim: controls.target.clone().sub(centre).divideScalar(radius),
+        }
+      : undefined;
+  if (pose) {
+    hold();
+    controls.target.copy(centre).addScaledVector(pose.aim, radius);
+    camera.position.copy(controls.target).addScaledVector(pose.from, distance);
+    controls.update();
+  }
 
   stage.append(tools.onStage);
   root.append(tools.below);
