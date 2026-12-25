@@ -202,6 +202,12 @@ function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
 }
 
+function ranByAnotherBatch(events: RecordedEvent[], jobKey: string | undefined, batch: string): string | undefined {
+  const start = events.findLast((event) => event.type === "thurcast.stage.running" && event.data.job_key === jobKey);
+  const runner = start?.data.batch;
+  return typeof runner === "string" && runner !== batch ? runner : undefined;
+}
+
 function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
   if (plan.kind === "runnable")
     return plan.inputs.map((input) => fileAt(plan.asset, input.file, input.sha256, input.name));
@@ -255,6 +261,10 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     return { ...base, ...empty, ...known, state: "failed", detail: "failed", error: previous.error ?? "" };
   if (previous?.state === "stopped")
     return { ...base, ...empty, ...known, state: "stopped", detail: `stopped: ${previous.stop?.reason ?? ""}` };
+  const elsewhere =
+    previous?.state === "running" ? ranByAnotherBatch(context.events, jobKey, plan.batch.name) : undefined;
+  if (elsewhere)
+    return { ...base, ...empty, round: plan.round, state: "queued", detail: `running in batch ${elsewhere}` };
   if (previous?.state === "running") {
     const progress = jobKey ? readProgress(context.store, jobKey) : undefined;
     return { ...base, ...empty, ...known, state: "running", detail: "running", ...(progress ? { progress } : {}) };
