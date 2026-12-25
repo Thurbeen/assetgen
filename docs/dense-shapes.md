@@ -37,6 +37,15 @@ Use `--models trellis-2` for models that are reduced afterwards. In the [measure
 
 A job that does not fit in the GPU's memory fails, and names the resolution and the step. It is never drawn at a lower resolution instead.
 
+## Two pieces at once
+
+A large part of a piece is processor work: starting ComfyUI, unwrapping, baking and saving. The worker therefore starts the next piece while the last one is finished, each in a ComfyUI of its own.
+
+- The first piece of each model and resolution is made alone, and its peak use of the GPU's memory and of the machine's RAM is measured.
+- Two pieces run together only when both peaks and a fifth more fit in the memory of both. Otherwise the pieces are made one at a time. A machine that does not tell its RAM limit makes one at a time.
+- A piece that runs out of memory beside another is made again alone, and no two share that machine after it.
+- The picture, seed and settings of a piece are the same either way.
+
 For another try at a shape, queue another seed. A redo runs the same seed again, rents a GPU for it and gives the same shape: the models do not read the comment.
 
 ## The list
@@ -63,7 +72,7 @@ Each model is a stage of its own, so each can be judged alone and a failed refin
 | `base_color.png`, `metallic.png`, `roughness.png`, `relief.png` | the textures of `mesh.glb`, 4096 × 4096 | |
 | `coarse.glb` | the reduced mesh without textures, the input of the next stage | |
 | `normal_map.png` | | the predicted normal map the refinement is guided by |
-| `measurement.json` | triangles of both meshes, seconds per step, peak GPU memory | the same |
+| `measurement.json` | triangles of both meshes, seconds per step, peak GPU memory and RAM | the same |
 
 Open `mesh.glb`. A `full_mesh.glb` has millions of triangles and can be several hundred MB. No later step reads it.
 
@@ -75,7 +84,7 @@ To leave it on the machine, add this to the [project config](project-config.md):
 
 It holds for the batches queued after that. `measurement.json` still has its triangles, but the mesh is lost when the machine is deleted, and the asset's page has no link to view it in 3D. A shape already made is made again when the same picture and seed are queued with the setting changed, on or off, which rents a GPU for it. A `--revision` older than the setting refuses the jobs once its machine is up. The projected time and cost do not change.
 
-Each record's params hold the model, its repository and revision, the licence, the seed and the resolution. The peak GPU memory is the highest of one `nvidia-smi` reading per second, so it includes what ComfyUI keeps cached and can miss a shorter peak.
+Each record's params hold the model, its repository and revision, the licence, the seed and the resolution. The peak GPU memory is the highest of one `nvidia-smi` reading per second, so it includes what ComfyUI keeps cached and can miss a shorter peak. `peak_ram_mib` is the RAM of the machine that could not be freed. Both are absent for a piece that [shared the machine](#two-pieces-at-once), since a reading then covers two.
 
 ## Time and cost
 

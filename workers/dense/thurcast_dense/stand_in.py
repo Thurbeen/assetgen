@@ -118,7 +118,15 @@ class StandIn:
         self.tell("executing", node=None)
         self.tell("execution_success")
 
+    def _is_crowded(self) -> bool:
+        jobs = self._folders.root.parent.parent
+        return len(list(jobs.glob(f"*/{self._folders.root.name}/{self._folders.log.name}"))) > 1
+
     def _break(self, name: str, class_type: str) -> bool:
+        if self._fault.startswith("crowded-"):
+            if not self._is_crowded():
+                return False
+            self._fault = self._fault.removeprefix("crowded-")
         if self._fault == "die":
             os.kill(os.getpid(), signal.SIGKILL)
         if self._fault == "stall":

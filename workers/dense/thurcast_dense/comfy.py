@@ -37,7 +37,11 @@ class ComfyFailed(Exception):
     pass
 
 
-class OutOfGpuMemory(ComfyFailed):
+class OutOfMemory(ComfyFailed):
+    pass
+
+
+class OutOfGpuMemory(OutOfMemory):
     pass
 
 
@@ -240,7 +244,8 @@ class Comfy:
             self._process.wait(EXIT_SECONDS)
         except subprocess.TimeoutExpired:
             return ComfyFailed("ComfyUI closed the connection during the job and still runs")
-        return ComfyFailed(f"ComfyUI ended during the job{self._how_it_ended()}")
+        was_killed = self._process.returncode == -signal.SIGKILL
+        return (OutOfMemory if was_killed else ComfyFailed)(f"ComfyUI ended during the job{self._how_it_ended()}")
 
     def _how_it_ended(self) -> str:
         code = self._process.poll()
