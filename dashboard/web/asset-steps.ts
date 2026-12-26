@@ -76,7 +76,8 @@ type StepPair = {
     cost: Change<number | null> | null;
   };
 };
-type Comparison = { asset: string; a: VersionHeading; b: VersionHeading; steps: StepPair[] };
+type ComparedHeading = VersionHeading & { preview?: string | null };
+type Comparison = { asset: string; a: ComparedHeading; b: ComparedHeading; steps: StepPair[] };
 
 export type Read = <Answer>(path: string) => Promise<Answer>;
 export type ShownVersion = Pick<VersionHeading, "version" | "at" | "comment" | "started_from">;
@@ -586,8 +587,9 @@ export function comparisonView(
   const models = left && right ? { a: left, b: right } : undefined;
   const stillOf = (side: "a" | "b", name: string) => {
     const steps = found.steps.flatMap((each) => each[side] ?? []);
-    const drawn = steps.findLast((step) => picturesOf(step).length);
-    const [picture] = drawn ? picturesOf(drawn) : [];
+    const drawn = steps.findLast((step) => picturesOf(step).length && !modelsOf(step).length);
+    const preview = steps.flatMap(picturesOf).find(({ path }) => path === found[side].preview);
+    const picture = preview ?? (drawn && picturesOf(drawn)[0]);
     const shown = picture
       ? `<img decoding="async" width="640" height="640" src="${esc(drawing.picture(picture.path))}" alt="${name}">`
       : `<span class="pic-blank" aria-hidden="true">${drawing.blank}</span>`;

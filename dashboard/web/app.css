@@ -6112,6 +6112,7 @@ a.line-step:hover b {
 }
 .compare-picture {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   height: min(46dvh, 460px);
 }
