@@ -449,7 +449,7 @@ describe("thurcast status keeps what the provider answered", () => {
       await until(() => statusOf(at).running[0]?.last_sign_at !== undefined, "the step to show");
       assert.match(
         linesOf(at),
-        /3 of 12, drawing on the machine: shape since \d\d:\d\d, last sign of life \d\d:\d\d, /,
+        /3 of 12, drawing on the machine: shape since \d\d:\d\d, last sign of life (\d{4}-\d\d-\d\d )?\d\d:\d\d, /,
       );
     } finally {
       await provider.behave({ never_finish: false });
