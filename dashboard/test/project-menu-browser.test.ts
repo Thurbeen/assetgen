@@ -45,10 +45,13 @@ describe("the project menu keeps what the click did when the page redraws right 
       await browser.viewport(viewport);
       await browser.open(`${base}/p/demo/activity`, `${MENU} && window.lastUpdate`);
       const clickThenRedraw = async (name: string) => {
-        await browser.evaluate(`${MENU}.querySelector("summary").click(); ${redrawsTheBar(name)}`);
-        await browser.until(`${MENU}.textContent.includes("${name}")`, "the redraw");
+        const [isRedrawn, isOpen] = await browser.evaluate<[boolean, boolean]>(
+          `${MENU}.querySelector("summary").click(); ${redrawsTheBar(name)}; [${MENU}.textContent.includes("${name}"), ${MENU}.open]`,
+        );
+        assert.ok(isRedrawn, "the page redraws in the same step as the click");
         await sleep(300);
-        return browser.evaluate<boolean>(`${MENU}.open`);
+        assert.equal(await browser.evaluate<boolean>(`${MENU}.open`), isOpen, "it stays so");
+        return isOpen;
       };
       assert.equal(await clickThenRedraw("Renamed"), true);
       assert.equal(await clickThenRedraw("Again"), false);
