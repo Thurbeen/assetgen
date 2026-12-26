@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
 import type { Manifest, Review, StageRecord } from "../src/documents.ts";
+import { whatReviewAsks } from "../src/review-asks.ts";
 import { currentModel, type LineEntry, versionLine } from "../src/version-line.ts";
+import { versionsOf } from "../src/versions.ts";
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 const PICTURE_MODEL = "black-forest-labs/FLUX.2-klein-4B@e7b7dc27f91deacad38e78976d1f2b499d76a294";
@@ -479,6 +481,25 @@ describe("the versions of an asset as one line", () => {
     }
     const onlyOne = { r1: { day: 1, steps: { shape, game: { state: "failed" as const, error: "out of memory" } } } };
     assert.deepEqual([lineOf(onlyOne).current, currentModel(manifestOf(onlyOne))], [1, "lantern/shape/r1/mesh.glb"]);
+  });
+
+  test("a version Review no longer asks about stays current while the one that replaced it has a failed step", () => {
+    const shape = { files: ["mesh.glb"] };
+    const manifest = manifestOf({
+      r1: { day: 1, version: 1, steps: { shape } },
+      r2: {
+        day: 2,
+        version: 2,
+        steps: { shape: { ...shape, state: "approved" }, game: { state: "failed", error: "out of memory" } },
+      },
+    });
+    const asked = whatReviewAsks("lantern", versionsOf(manifest), {
+      waiting: [{ round: "r1", stage: "shape" }],
+      settled: [],
+    });
+    const { versions, current } = versionLine(manifest, [], asked);
+    assert.deepEqual([current, only(versions, 1).state], [1, "replaced by Version 2"]);
+    assert.equal(currentModel(manifest), "lantern/shape/r1/mesh.glb");
   });
 
   test("a version that only draws an earlier model again has that picture as its result", () => {
