@@ -937,6 +937,7 @@ async function loadInbox() {
   if (asked < inboxShown) return;
   inboxShown = asked;
   state.inbox = keepingPlaces(inbox);
+  dropEmptyStep();
 }
 
 async function loadTimeline(force: boolean) {
@@ -3292,11 +3293,21 @@ function neighbourOf(item: InboxItem): InboxItem | undefined {
 
 function forgetEmptyLists() {
   const waiting = new Set(
-    everythingThatWaits().flatMap(({ item, label }) => [EVERYTHING, TYPE_LABEL[item.type], label]),
+    everythingThatWaits().flatMap(({ item: { type }, label }) => [
+      modeScope({}),
+      modeScope({ type }),
+      modeScope({ type, step: label }),
+    ]),
   );
   for (const scope of defaultModes.keys()) if (!waiting.has(scope)) defaultModes.delete(scope);
-  if (route() === "inbox" && filters().has("list") && reviewStep() === undefined)
-    history.replaceState(null, "", hrefHere({ list: null }));
+  dropEmptyStep();
+}
+
+function dropEmptyStep() {
+  const params = filters();
+  if (route() !== "inbox" || !params.has("list") || reviewStep() !== undefined) return;
+  params.delete("list");
+  history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
 }
 
 const imageCount = (n: number) => `${n} ${n === 1 ? "image" : "images"}`;
@@ -3632,8 +3643,11 @@ function clearSelection() {
 
 function showList(label: string | undefined, list: ReviewList = "waiting") {
   state.inboxAt = undefined;
+  const type = reviewType();
   const params = new URLSearchParams({ ...typeAsked(), ...(label ? { list: label } : {}) });
-  const isEmpty = !everythingThatWaits().some((listed) => listed.label === label);
+  const isEmpty = !everythingThatWaits().some(
+    (listed) => listed.label === label && (!type || listed.item.type === type),
+  );
   if (list !== "waiting" || (label && isEmpty)) params.set("show", list);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.inboxView = 0;
@@ -6093,37 +6107,31 @@ const itemsOfAsked = () => {
   );
 };
 
-const LISTED_IN = { waiting: "items", decided: "decided", failed: "failed" } as const;
+type ReviewFilter = { type?: ResultType; step?: string };
 
-function reviewStep(): string | undefined {
-  const asked = filters().get("list");
+function reviewFilter(): ReviewFilter {
+  const params = filters();
   const own = itemsOfAsked();
-  if (asked === null || (own.length && !own.some(({ label }) => label === asked))) return undefined;
-  const groups = (state.inbox?.groups ?? []).filter(({ label }) => label === asked);
-  const list = shownList();
-  const holds =
-    list === "waiting"
-      ? everythingThatWaits().some(({ label }) => label === asked)
-      : groups.some((group) => group[LISTED_IN[list]].length > 0);
-  return holds || (groups.length && filters().has("show")) ? asked : undefined;
+  const asked = askedType(params);
+  const type = own.length && !own.some(({ item }) => item.type === asked) ? undefined : asked;
+  const step = params.get("list");
+  if (step === null) return { type };
+  const groupIn = (images: ImageOfStep[]) => {
+    const isShown = (each: ResultType) =>
+      (type === undefined || each === type) &&
+      (!own.length || own.some(({ item, label }) => label === step && item.type === each));
+    return RESULT_TYPES.find((each) => isShown(each) && images.some((i) => i.label === step && i.type === each));
+  };
+  const found =
+    groupIn(imagesIn(shownList())) ?? (params.has("show") ? groupIn(REVIEW_LISTS.flatMap(imagesIn)) : undefined);
+  return found ? { type: found, step } : { type };
 }
 
-function typeOfStep(step: string | undefined): ResultType | undefined {
-  const [type, ...others] = new Set(
-    (state.inbox?.groups ?? [])
-      .filter(({ label }) => label === step)
-      .flatMap(({ items, decided, failed }) => [...items, ...decided, ...failed].map((image) => image.type)),
-  );
-  return others.length ? undefined : type;
-}
+const reviewType = () => reviewFilter().type;
+const reviewStep = () => reviewFilter().step;
 
-function reviewType(): ResultType | undefined {
-  const type = askedType(filters()) ?? typeOfStep(reviewStep());
-  const own = itemsOfAsked();
-  return own.length && !own.some(({ item }) => item.type === type) ? undefined : type;
-}
-
-function inboxGroups(type = reviewType(), step = reviewStep()): InboxGroup[] {
+function inboxGroups(): InboxGroup[] {
+  const { type, step } = reviewFilter();
   const ofType = (image: { type: ResultType }) => !type || image.type === type;
   return (state.inbox?.groups ?? [])
     .filter(({ label }) => step === undefined || label === step)
@@ -6135,7 +6143,9 @@ function inboxGroups(type = reviewType(), step = reviewStep()): InboxGroup[] {
     }));
 }
 
-const imagesIn = (list: ReviewList): { type: ResultType; label: string }[] =>
+type ImageOfStep = { type: ResultType; label: string };
+
+const imagesIn = (list: ReviewList): ImageOfStep[] =>
   list === "waiting"
     ? everythingThatWaits().map(({ item, label }) => ({ type: item.type, label }))
     : (state.inbox?.groups ?? []).flatMap((group) => group[list].map(({ type }) => ({ type, label: group.label })));
@@ -6165,8 +6175,7 @@ function everythingThatWaits(): Listed[] {
 }
 
 function waitingItems(): Listed[] {
-  const type = reviewType();
-  const step = reviewStep();
+  const { type, step } = reviewFilter();
   return everythingThatWaits().filter(
     ({ item, label }) => (!type || item.type === type) && (step === undefined || label === step),
   );
@@ -6234,8 +6243,8 @@ const shownList = (): ReviewList => REVIEW_LISTS.find((list) => list === filters
 const EVERYTHING = "All";
 
 function reviewScope(): string {
-  const type = reviewType();
-  return reviewStep() ?? (type ? TYPE_LABEL[type] : EVERYTHING);
+  const { type, step } = reviewFilter();
+  return step ?? (type ? TYPE_LABEL[type] : EVERYTHING);
 }
 
 function reviewCounts(): ReviewCounts {
@@ -6256,8 +6265,10 @@ const defaultModes = new Map<string, ReviewMode>();
 const inGameSize = () =>
   IN_GAME_SIZES.find((size) => String(size) === localStorage.getItem(IN_GAME_SIZE_KEY)) ?? DEFAULT_IN_GAME_SIZE;
 
+const modeScope = ({ type, step }: ReviewFilter) => JSON.stringify([type ?? null, step ?? null]);
+
 function defaultMode(queue: InboxItem[]): ReviewMode {
-  const scope = reviewScope();
+  const scope = modeScope(reviewFilter());
   const known = defaultModes.get(scope);
   if (known) return known;
   const isSmall = ({ width, height }: InboxItem) =>
@@ -6368,9 +6379,8 @@ function gridBarHtml(queue: InboxItem[]): string {
 function stepFilter(list: ReviewList): string {
   const images = imagesIn(list);
   const [only, ...others] = new Set(images.map((image) => image.type));
-  const type = reviewType() ?? (others.length ? undefined : only);
+  const { type = others.length ? undefined : only, step: shown } = reviewFilter();
   if (!type) return "";
-  const shown = reviewStep();
   const counts = new Map<string, number>();
   for (const image of images) if (image.type === type) counts.set(image.label, (counts.get(image.label) ?? 0) + 1);
   if (counts.size < 2 && shown === undefined) return "";
@@ -6448,10 +6458,14 @@ function failedList(images: FailedImage[]): string[] {
 
 const settledLinks = (asset: string | null): string =>
   listsHolding(state.inbox?.groups ?? [], asset)
-    .map(
-      ({ label, list }) =>
-        `<a class="btn" data-nav href="${esc(routeHref("inbox", { list: label, show: list }))}">Show it in ${esc(label)}, ${list === "decided" ? "Decided" : "Failed"}</a>`,
-    )
+    .map(({ label, list }) => {
+      const images = (state.inbox?.groups ?? []).flatMap((group): { asset: string; type: ResultType }[] =>
+        group.label === label ? group[list] : [],
+      );
+      const type = images.find((image) => image.asset === asset)?.type;
+      const href = routeHref("inbox", { list: label, show: list, ...(type ? { type } : {}) });
+      return `<a class="btn" data-nav href="${esc(href)}">Show it in ${esc(label)}, ${list === "decided" ? "Decided" : "Failed"}</a>`;
+    })
     .join("");
 
 function settledList(list: "decided" | "failed"): string {

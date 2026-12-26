@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { addBatch, batch, cli, makeWorld, stage } from "../../core/test/runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  makeWorld,
+  readManifestJson,
+  review,
+  stage,
+  tempDir,
+} from "../../core/test/runner/support.ts";
 import { gatesWaiting } from "../src/pictures.ts";
 import { status } from "../src/status.ts";
-import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
+import { Browser, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 import { configFileOf, configOf } from "./replaced-store.ts";
 
@@ -167,5 +178,103 @@ describe("Review is one run of everything that waits, pictures first and then 3D
     await browser.until("document.querySelector('.empty-state')", "all caught up");
     assert.deepEqual(decided.slice(0, PICTURES).toSorted(), [...DRAFTS, ...FINALS].toSorted());
     assert.equal(new Set(decided).size, EVERYTHING);
+  });
+});
+
+describe("a step of Review that makes pictures and models is in both groups", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  const LIVE_UPDATE_MS = 15_000;
+  const NOTE = "document.querySelector('.inbox-detail textarea')";
+  let browser: Browser;
+  let world: ReturnType<typeof makeWorld>;
+  let dashboard: { server: ChildProcess; base: string };
+  let add: (name: string, assets: string[], step: string, label: string, isModel?: boolean) => void;
+  const page = (path: string) => `${dashboard.base}/p/demo${path}`;
+  const texts = (selector: string) =>
+    browser.evaluate<string[]>(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent.replace(/\\s+/g, " ").trim())`,
+    );
+  const pressed = () => texts('.rv-types [aria-pressed="true"], [data-gate-tab][aria-pressed="true"]');
+
+  before(async () => {
+    world = makeWorld();
+    const picture = join(tempDir("review-groups-pictures"), "picture.png");
+    writeFileSync(picture, markedPng(64, 64));
+    add = (name, assets, step, label, isModel = false) => {
+      const params = isModel ? { files: ["game.glb"] } : { files: [], copies: { [`${step}.png`]: picture } };
+      const spec = batch(world, name, assets, [stage(step, { label, gate: "owner", params })]);
+      assert.equal(addBatch(world, spec).code, 0);
+      assert.equal(cli(world, "run").code, 0);
+    };
+    add("drafts-1", ["anvil", "bellows"], "concept", "Drafts");
+    add("final-pictures-1", ["lantern"], "final", "Final");
+    add("final-models-1", ["wagon", "well", "kettle"], "final", "Final", true);
+    const outputs = readManifestJson(world, "kettle").rounds.r1?.stages.final?.outputs ?? {};
+    review(world, [{ asset: "kettle", stage: "final", decision: "approved", outputs }]);
+    dashboard = await startDashboard(["--config", configFileOf(world)]);
+    browser = await Browser.launch(chromium as string);
+    await browser.viewport(WIDE);
+  });
+  after(async () => {
+    await browser?.close();
+    dashboard?.server.kill();
+  });
+
+  test("its address lands on one group, with its filter shown and one number", async () => {
+    await browser.open(page("/review?list=Final"), "document.querySelector('[data-gate-tab]')");
+    assert.deepEqual(await pressed(), ["Final 1", "2D 3"]);
+    assert.deepEqual(await texts('[data-show="waiting"]'), ["To decide 1"]);
+    await browser.open(page("/review?type=3d&list=Final"), VIEWER);
+    assert.deepEqual(await pressed(), ["Final 2", "3D 2"]);
+    assert.deepEqual(await texts(".rv-count"), ["1 of 2"]);
+  });
+
+  test("Decided keeps to the chosen group", async () => {
+    await browser.open(page("/review?type=3d&show=decided"), "document.querySelector('.rv-row')");
+    assert.deepEqual(await texts(".rv-row h2"), ["kettle"]);
+    await browser.open(page("/review?type=2d&show=decided"), "document.querySelector('.rv-nothing')");
+    assert.deepEqual(await texts(".rv-row h2"), []);
+  });
+
+  test("a step whose last picture is decided gives way to the rest of the pictures", async () => {
+    await browser.open(page("/review?type=2d&list=Final&asset=lantern"), "document.querySelector('.inbox-detail h2')");
+    await browser.key("a");
+    await browser.until("document.querySelector('[data-held]')", "the hold");
+    assert.deepEqual(await pressed(), ["2D 2"]);
+    assert.equal(await browser.evaluate("location.search.includes('list=')"), false);
+    await browser.key("z");
+    await browser.until("!document.querySelector('[data-held]')", "the undo");
+    assert.deepEqual(await pressed(), ["Final 1", "2D 3"]);
+  });
+
+  test("a step with nothing waiting leaves the address, and its next result does not take over the page", async () => {
+    add("posters-1", ["mug"], "poster", "Posters");
+    const outputs = readManifestJson(world, "mug").rounds.r1?.stages.poster?.outputs ?? {};
+    review(world, [{ asset: "mug", stage: "poster", decision: "approved", outputs }]);
+    await browser.open(page("/manifest.webmanifest"), "true");
+    await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
+    await browser.open(page("/review?list=Posters"), NOTE);
+    assert.equal(await browser.evaluate("location.search"), "");
+    const [shown] = await texts(".inbox-detail h2");
+    await browser.evaluate(`${NOTE}.focus()`);
+    await browser.type("darker");
+    add("posters-2", ["zither"], "poster", "Posters");
+    await browser.until(`document.querySelector('.inbox-item[data-asset="zither"]')`, "the poster", LIVE_UPDATE_MS);
+    assert.deepEqual(await texts(".inbox-detail h2"), [shown]);
+    assert.equal(await browser.evaluate(`${NOTE}.value`), "darker");
+    await browser.evaluate("localStorage.clear()");
+  });
+
+  test("a selection in the grid is approved over all steps of the group", async () => {
+    await browser.open(page("/review?type=2d"), "document.querySelector('.rv-tile')");
+    const tiles = (await texts(".rv-tile")).length;
+    assert.equal(tiles, 4);
+    await browser.evaluate(`document.querySelector('[data-action="grid-all"]').click()`);
+    assert.deepEqual(await texts(".rv-picked"), [`${tiles} selected`]);
+    await browser.key("a");
+    await browser.until("document.querySelector('[data-held]')", "the hold");
+    assert.match((await texts("[data-held]"))[0] ?? "", new RegExp(`Approved ${tiles} images`));
+    await browser.key("z");
   });
 });
