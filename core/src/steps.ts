@@ -53,6 +53,12 @@ import { fileIn, notFoundIn } from "./bulk.ts";
 import type { MadeSteps } from "./result-type.ts";
 import type { VersionStep } from "./versions.ts";
 import { readingManifestsOnce } from "./store.ts";
+import { type Work, workOf } from "./same-work.ts";
+import { gatesOf } from "./asked-steps.ts";
+import { NO_PICTURES, picturesOfAsset } from "./current-picture.ts";
+import { releasedBatches } from "./runner/hold.ts";
+import { type MaybeMade, maybeMadeOf } from "./maybe-made.ts";
+import { judgeBatches, type Successor, successorsOf } from "./replaced-batches.ts";
 import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
 
 export { type Media, mediaOf };
@@ -88,6 +94,7 @@ export type Step = {
   state: StepState;
   refused?: true;
   asks_redo?: true;
+  work?: Work;
   notAsked?: NotAsked;
   askedAsKept?: true;
   decidesToo?: DecidedToo[];
@@ -131,9 +138,35 @@ export type PreviewRound = { round: string; designs: StepFile[] };
 export type AssetSteps = { id: string; kind: string; runs: Run[]; previews?: PreviewRound[]; picks?: PastPick[] };
 
 export type StepsReport =
-  | { store: string; runner: true; live: false; assets: AssetSteps[]; rentals: RentalsReport; waits: RentalWait[] }
-  | { store: string; runner: false; live: true; assets: AssetSteps[]; rentals: RentalsReport }
-  | { store: string; runner: false; live: false; reason: string; assets: []; rentals: RentalsReport };
+  | {
+      store: string;
+      runner: true;
+      live: false;
+      assets: AssetSteps[];
+      rentals: RentalsReport;
+      made_again: Record<string, Successor>;
+      maybe_made?: MaybeMade;
+      waits: RentalWait[];
+    }
+  | {
+      store: string;
+      runner: false;
+      live: true;
+      assets: AssetSteps[];
+      rentals: RentalsReport;
+      made_again: Record<string, Successor>;
+      maybe_made?: MaybeMade;
+    }
+  | {
+      store: string;
+      runner: false;
+      live: false;
+      reason: string;
+      assets: [];
+      rentals: RentalsReport;
+      made_again: Record<string, Successor>;
+      maybe_made?: MaybeMade;
+    };
 
 const GATE_LABEL: Record<Gate, string> = { checks: "checks", qa: "QA review", owner: "owner approval" };
 const GATE_WAITS: Record<Gate, string> = {
@@ -197,6 +230,7 @@ type Context = {
   reviews: NotedReview[];
   findings: ReturnType<typeof readFindings>["findings"];
   notes: Map<StageRecord, string | undefined>;
+  asksRedo: (plan: StagePlan) => boolean;
   store: string;
   rentals: RentalInstance[];
   ahead: Map<string, number>;
@@ -305,7 +339,10 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     kind: "stage" as const,
     label: plan.stage,
     worker,
-    ...((plan.kind === "runnable" || plan.kind === "waiting") && plan.redo ? { asks_redo: true as const } : {}),
+    ...((plan.kind === "runnable" && plan.redo) || (plan.kind === "waiting" && (plan.redo || context.asksRedo(plan)))
+      ? { asks_redo: true as const }
+      : {}),
+    work: workOf(plan),
   };
   const empty = { inputs: inputsOf(plan, plans), outputs: [], checks: [], findings: [], decisions: [] };
   if (plan.kind === "waiting") return { ...base, ...empty, state: "queued", detail: plan.reason };
@@ -549,13 +586,29 @@ function sayWhatOnlyItsChecksDecided({ runs }: AssetSteps, models: StepOfRound[]
       step.detail = "not asked: checks only";
 }
 
-export const stepsReport = (store: string, now = Date.now(), live: LiveSources = {}): StepsReport =>
-  keepingHashesOfUnchangedFiles(() => readingManifestsOnce(() => readSteps(store, now, live)));
+type Asked = { onlyWhatWasMade?: boolean };
 
-function readSteps(store: string, now: number, live: LiveSources): StepsReport {
+export const stepsReport = (
+  store: string,
+  now = Date.now(),
+  live: LiveSources = {},
+  { onlyWhatWasMade = false }: Asked = {},
+): StepsReport =>
+  keepingHashesOfUnchangedFiles(() => readingManifestsOnce(() => readSteps(store, now, live, onlyWhatWasMade)));
+
+function readSteps(store: string, now: number, live: LiveSources, onlyWhatWasMade: boolean): StepsReport {
   const rentals = rentalsReport(store, now);
-  if (!existsSync(join(store, PIPELINE, "store.json")) && hasLiveAssets(store))
-    return { store, runner: false, live: true, assets: liveSteps(store, live), rentals };
+  if (!existsSync(join(store, PIPELINE, "store.json")) && hasLiveAssets(store)) {
+    const assets = liveSteps(store, live);
+    return {
+      store,
+      runner: false,
+      live: true,
+      assets,
+      rentals,
+      made_again: Object.fromEntries(successorsOf({ assets }, store)),
+    };
+  }
   if (!existsSync(join(store, PIPELINE, "store.json")))
     return {
       store,
@@ -564,24 +617,28 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
       reason: `${store} is not a runner store: it holds no ${PIPELINE}/store.json`,
       assets: [],
       rentals,
+      made_again: {},
     };
   const runnerWorked = runnerSeenSince(store);
   const entries = queueAsRun(store);
   const refusals = new Map(entries.map((entry) => [entry, entryProblems(store, entry.batch).join("; ")]));
-  const manifests = loadManifests(
-    store,
-    entries.filter((entry) => !refusals.get(entry)),
-  );
+  const readable = entries.filter((entry) => !entryProblems(store, entry.batch, { rentalGate: false }).length);
+  const manifests = loadManifests(store, readable);
   const reviews = readReviews(store);
   const { decisions } = applyReviews(store, manifests, reviews);
-  const plansByEntry = new Map(
-    entries.map((entry) => [entry, refusals.get(entry) ? [] : planBatch(store, entry.batch, manifests, decisions)]),
-  );
+  const allPlans = new Map(readable.map((entry) => [entry, planBatch(store, entry.batch, manifests, decisions)]));
+  const plansByEntry = new Map(entries.map((entry) => [entry, refusals.get(entry) ? [] : (allPlans.get(entry) ?? [])]));
   const context: Context = {
     store,
     eventsOf: eventsByJob(store),
     reviews,
-    findings: readFindings(store).findings,
+    findings: onlyWhatWasMade ? [] : readFindings(store).findings,
+    asksRedo: ({ batch, asset, stage }) =>
+      Object.values(manifests.get(asset)?.rounds ?? {}).some(({ stages }) => {
+        const record = own(stages, stage);
+        const decision = record?.run?.batch === batch.name ? decisions.get(record) : undefined;
+        return decision?.state === "redo" && !decision.answeredBy;
+      }),
     notes: new Map([...decisions].map(([record, decision]) => [record, decision.note])),
     rentals: rentals.instances,
     alive: { runnerWorks: runnerWorked(), machines: rentals.instances, now },
@@ -594,10 +651,11 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     }));
   const titles = batchTitles(entries);
   const assets = new Map<string, AssetSteps>();
+  const everyRun = new Map<string, Run[]>();
   for (const entry of entries) {
     const { batch } = entry;
     const refusal = refusals.get(entry);
-    const plans = plansByEntry.get(entry) ?? [];
+    const plans = allPlans.get(entry) ?? [];
     for (const spec of batch.assets) {
       const mine = plans.filter((plan) => plan.asset === spec.id);
       const steps = batch.stages.flatMap((definition) => {
@@ -619,24 +677,29 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
           : [];
       });
       const asset = assets.get(spec.id) ?? { id: spec.id, kind: spec.kind, runs: [] };
-      asset.runs.push({
+      const run: Run = {
         batch: batch.name,
         title: titles.get(batch.name) ?? batch.name,
         state: refusal ? "refused" : entry.state,
         round: batch.round,
-        ...(refusal ? { refusal } : {}),
-        ...(!refusal && entry.state === "stopped" && entry.stop ? { stop: entry.stop.reason } : {}),
+        ...(entry.state === "stopped" && entry.stop ? { stop: entry.stop.reason } : {}),
         ...(batch.stop_after === undefined ? {} : { stopAfter: batch.stop_after }),
         batch_cost: rentals.instances
           .filter((instance) => instance.batch === batch.name)
           .reduce((sum, instance) => sum + instance.cost, 0),
         steps,
-      });
+      };
+      everyRun.set(spec.id, [...(everyRun.get(spec.id) ?? []), run]);
+      const { stop: _stop, ...unlessRefused } = run;
+      asset.runs.push(refusal ? { ...unlessRefused, refusal, steps: [] } : run);
       assets.set(spec.id, asset);
     }
   }
-  for (const asset of assets.values()) {
-    const manifest = manifests.get(asset.id);
+  const shownAssets = new Set(
+    entries.flatMap((entry) => (refusals.get(entry) ? [] : entry.batch.assets.map(({ id }) => id))),
+  );
+  for (const asset of onlyWhatWasMade ? [] : assets.values()) {
+    const manifest = shownAssets.has(asset.id) ? manifests.get(asset.id) : undefined;
     if (manifest) {
       const planned = plannedFor(asset.id);
       markWhatReviewAsks(
@@ -648,14 +711,33 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
       );
       sayWhatOnlyItsChecksDecided(asset, modelsOnlyChecked(manifest, planned));
     }
-    const previews = previewRoundsOf(asset.id, manifests.get(asset.id));
+    const previews = previewRoundsOf(asset.id, manifest);
     if (previews.length) asset.previews = previews;
-    const picks = picksOf(asset.id, reviews, manifests.get(asset.id));
+    const picks = picksOf(asset.id, reviews, manifest);
     if (picks.length) asset.picks = picks;
   }
   const over = new Set(
     entries.filter(({ state }) => ["done", "stopped"].includes(state)).map(({ batch }) => batch.name),
   );
   const waits = readWaits(store).filter((wait) => !over.has(wait.batch));
-  return { store, runner: true, live: false, assets: [...assets.values()], rentals, waits };
+  const gateOf = gatesOf(entries.map(({ batch }) => ({ batch, plans: [] })));
+  const released = releasedBatches(context.events);
+  const found = judgeBatches({ assets: [...everyRun].map(([id, runs]) => ({ id, runs })) }, store, {
+    picturesOf: (asset) => {
+      const manifest = manifests.get(asset);
+      if (!manifest) return NO_PICTURES;
+      try {
+        return picturesOfAsset(manifest, gateOf, keptVersion(store, asset)?.version);
+      } catch {
+        return NO_PICTURES;
+      }
+    },
+    wasReleased: (batch) => released.has(batch),
+  });
+  const made_again = Object.fromEntries(found.successors);
+  const planAt = new Map(
+    [...allPlans.values()].flat().map((plan) => [JSON.stringify([plan.batch.name, plan.asset, plan.stage]), plan]),
+  );
+  const maybe_made = maybeMadeOf(found, (...step) => planAt.get(JSON.stringify(step)));
+  return { store, runner: true, live: false, assets: [...assets.values()], rentals, waits, made_again, maybe_made };
 }
