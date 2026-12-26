@@ -263,7 +263,7 @@ describe("Review keeps the two decisions of one batch apart", {
     await browser.open(page("/review?asset=jug&batch=both-1"), `${GATE} === "concept"`);
     await browser.key("a");
     await browser.until("document.querySelector('[data-held]')", "the hold");
-    await browser.evaluate("document.querySelector('[data-gate-tab][aria-pressed=\"false\"]').click()");
+    await browser.evaluate("document.querySelector('.rv-types [data-value=\"3d\"]').click()");
     const shape = 'document.querySelector(\'.rv-film .inbox-item[data-asset="jug"][data-key$="|shape"]\')';
     await browser.until(shape, "the models");
     await browser.evaluate(`${shape}.click()`);

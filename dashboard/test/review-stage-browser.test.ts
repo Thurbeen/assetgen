@@ -58,7 +58,7 @@ describe("Review shows one decision at a time on a lit stage", {
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
     dashboard = await startDashboard(["--config", config]);
     browser = await Browser.launch(chromium as string);
-    await browser.open(page("/review"), "document.querySelector('[data-mode=one]')");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('[data-mode=one]')");
     await browser.evaluate("document.querySelector('[data-mode=one]').click()");
   });
 
@@ -69,7 +69,7 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("at 1440x900 the first gate lists every item with its picture and the stage takes a third of the screen", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page("/review"), "document.querySelector('.rv-stage img')?.complete");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('.rv-stage img')?.complete");
     await browser.until(
       `[...document.querySelectorAll('.inbox-item img')].filter((i) => i.getBoundingClientRect().left < innerWidth).every((i) => i.complete && i.naturalWidth > 0)`,
       "every queue picture in view loads",
@@ -93,7 +93,7 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("Approve is the one coral control, with Redo beside it", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page("/review"), "document.querySelector('.rv-stage img')");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('.rv-stage img')");
     assert.deepEqual(await browser.evaluate<string[]>(CORAL), ["step-approve"]);
     const pair = await browser.evaluate<string[]>(
       `[...document.querySelector('[data-action=step-approve]').parentElement.querySelectorAll('[data-action]')].map((b) => b.dataset.action)`,
@@ -103,7 +103,7 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("the arrows move along the queue and A approves with a stamp", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('.inbox-detail h2')");
     const name = () => browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent");
     const first = await name();
     await browser.key("ArrowRight");
@@ -133,7 +133,7 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("R opens the redo note, and a redo moves on to the next decision of the gate", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('.inbox-detail h2')");
     const name = () => browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent");
     await browser.key("ArrowRight");
     await browser.until("new URLSearchParams(location.search).has('asset')", "a move along the queue");
@@ -154,7 +154,7 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("at 360 wide Approve is on the first screen and the other views are a swipe or a dot away", async () => {
     await browser.viewport(PHONE);
-    await browser.open(page("/review"), "document.querySelector('.rv-stage img')");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('.rv-stage img')");
     const approve = await browser.evaluate<{ top: number; bottom: number; hit: boolean }>(`(() => {
       const b = document.querySelector('[data-action=step-approve]');
       const r = b.getBoundingClientRect();
@@ -184,7 +184,10 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("the decision has its own row under the box that says what runs next, Approve first", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page("/review"), "document.querySelector('.inbox-detail [data-action=step-approve]')");
+    await browser.open(
+      page("/review?list=Concept"),
+      "document.querySelector('.inbox-detail [data-action=step-approve]')",
+    );
     const shown = await browser.evaluate<{
       inNext: number;
       row: string[];
@@ -207,7 +210,7 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("a progress bar counts the gate's decided items out of its total and moves when a decision is written", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('.inbox-detail h2')");
     const progress = () =>
       browser.evaluate<{ now: string; max: string; label: string }>(`(() => {
         const bar = document.querySelector('.rv-prog[role=progressbar]');
@@ -234,7 +237,7 @@ describe("Review shows one decision at a time on a lit stage", {
 
   test("Tab from the redo note reaches Approve before Redo", async () => {
     await browser.viewport(DESKTOP);
-    await browser.open(page("/review"), "document.querySelector('.inbox-detail textarea')");
+    await browser.open(page("/review?list=Concept"), "document.querySelector('.inbox-detail textarea')");
     await browser.evaluate("document.querySelector('.inbox-detail textarea').focus()");
     const focused = () =>
       browser.evaluate<string>("document.activeElement?.dataset.action ?? document.activeElement?.tagName");
