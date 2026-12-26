@@ -4,6 +4,7 @@ import { RENDER, isFavouriteRender } from "./result-type.ts";
 import { own } from "./runner/files.ts";
 import { checksNotPassed, fileWithinRound } from "./runner/plan.ts";
 import { stepLabel } from "./runner/titles.ts";
+import type { KeptVersion } from "./schema/current.ts";
 import { mediaOf } from "./steps.ts";
 import { isSameStep, type NotAsked, type ReviewAsks, type ReviewItem } from "./review-asks.ts";
 import { clipped } from "./setting-differences.ts";
@@ -65,7 +66,12 @@ export type LineEntry = {
   fault: Fault | null;
   made_with: MadeWith | null;
 };
-export type VersionLine = { asset: string; current: number | null; versions: LineEntry[] };
+export type VersionLine = {
+  asset: string;
+  current: number | null;
+  kept_version?: KeptVersion;
+  versions: LineEntry[];
+};
 
 const MOST_TRIES_LISTED = 8;
 const ROOM_FOR_CHANGES = 25 * 1024;
@@ -341,24 +347,37 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
 const ENDED_WITHOUT_ITS_RESULT = new Set<VersionState>(["failed", "stopped"]);
 const WITHOUT_ITS_END = new Set<VersionState>([...ENDED_WITHOUT_ITS_RESULT, "running"]);
 
-export function currentVersion(entries: Pick<LineEntry, "version" | "state" | "results">[]): number | null {
+export function currentVersion(
+  entries: Pick<LineEntry, "version" | "state" | "results">[],
+  kept?: KeptVersion,
+): number | null {
   const withResult = entries.filter(({ results }) => results.length > 0);
-  const current = withResult.findLast(({ state }) => !WITHOUT_ITS_END.has(state)) ?? withResult.at(-1);
+  const current =
+    withResult.find(({ version }) => version === kept?.version) ??
+    withResult.findLast(({ state }) => !WITHOUT_ITS_END.has(state)) ??
+    withResult.at(-1);
   return current?.version ?? null;
 }
 
-export function currentModel(manifest: Manifest, recorded = versionsOf(manifest)): string | null {
+const lastModelOf = (steps: VersionStep[]) => steps.flatMap((step) => filesOf(step).models).at(-1);
+
+function newestModelOf(asset: string, recorded: AssetVersion[]): string | undefined {
   const versions = recorded.map(({ number, steps }) => {
     const own = steps.filter(({ kept }) => !kept);
     return {
       version: number,
       state: stateOf(own),
-      results: resultsOf(manifest.id, own).filter(({ kind }) => kind === "model"),
-      models: own.flatMap((step) => filesOf(step).models),
+      results: resultsOf(asset, own).filter(({ kind }) => kind === "model"),
+      model: lastModelOf(own),
     };
   });
   const current = currentVersion(versions);
-  const model = versions.find(({ version }) => version === current)?.models.at(-1);
+  return versions.find(({ version }) => version === current)?.model;
+}
+
+export function currentModel(manifest: Manifest, recorded = versionsOf(manifest), kept?: KeptVersion): string | null {
+  const keptSteps = recorded.find(({ number }) => number === kept?.version)?.steps;
+  const model = keptSteps ? lastModelOf(keptSteps) : newestModelOf(manifest.id, recorded);
   return model === undefined ? null : `${manifest.id}/${model}`;
 }
 
@@ -369,13 +388,15 @@ export function versionLine(
   manifest: Manifest,
   reviews: Review[],
   asked: ReviewAsks = { asks: [], asksNothing: [] },
+  kept?: KeptVersion,
 ): VersionLine {
   const reading = { asset: manifest.id, manifest, reviews, versions: versionsOf(manifest), asked };
   const entries = reading.versions.map((version) => entryOf(reading, version));
-  const current = currentVersion(entries);
+  const current = currentVersion(entries, kept);
   return {
     asset: manifest.id,
     current,
+    ...(kept && kept.version === current ? { kept_version: kept } : {}),
     versions: entries.map((entry) => ({ ...entry, current: entry.version === current })),
   };
 }

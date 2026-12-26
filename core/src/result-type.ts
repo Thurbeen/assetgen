@@ -1,5 +1,8 @@
 import type { AssetSteps, Step, StepFile } from "./steps.ts";
 
+type MadeStep = Pick<Step, "kind" | "stage" | "inputs" | "outputs">;
+export type MadeSteps = { runs: { steps: MadeStep[] }[]; previews?: AssetSteps["previews"] };
+
 export const ADDED_MODEL_STAGE = "game";
 
 export const RESULT_TYPES = ["2d", "3d"] as const;
@@ -11,7 +14,7 @@ type Made = Pick<StepFile, "media">;
 
 const isModel = ({ media }: Made) => media === "model";
 const isImage = ({ media }: StepFile) => media === "image";
-const stagesOf = (asset: Pick<AssetSteps, "runs">) =>
+const stagesOf = (asset: Pick<MadeSteps, "runs">) =>
   asset.runs.flatMap((run) => run.steps).filter(({ kind }) => kind === "stage");
 
 export const makesOrJudgesAModel = ({ inputs, outputs }: { inputs: Made[]; outputs: Made[] }): boolean =>
@@ -25,7 +28,7 @@ export const modelSteps = (assets: Pick<AssetSteps, "runs">[]): Set<string> =>
 export const typeOfStage = (steps: Step[], stage: string): ResultType =>
   steps.some((step) => step.kind === "stage" && step.stage === stage && makesOrJudgesAModel(step)) ? "3d" : "2d";
 
-export function typesOf(asset: AssetSteps): ResultType[] {
+export function typesOf(asset: MadeSteps): ResultType[] {
   const stages = stagesOf(asset);
   const hasModel = stages.some(({ outputs }) => outputs.some(isModel));
   const hasPicture =
@@ -40,13 +43,13 @@ export const isFavouriteRender = (file: string): boolean => FAVOURITE_RENDER.tes
 
 export type AssetModel = { model: string; still?: string; made_from?: string };
 
-function newestModel(asset: AssetSteps): string | undefined {
+function newestModel(asset: MadeSteps): string | undefined {
   const made = stagesOf(asset).filter(({ outputs }) => outputs.some(isModel));
   const step = made.findLast(({ stage }) => stage === ADDED_MODEL_STAGE) ?? made.at(-1);
   return step?.outputs.findLast(isModel)?.path;
 }
 
-export function modelOf(asset: AssetSteps, ofCurrentVersion: string | null): AssetModel | undefined {
+export function modelOf(asset: MadeSteps, ofCurrentVersion: string | null): AssetModel | undefined {
   const model = ofCurrentVersion ?? newestModel(asset);
   if (model === undefined) return undefined;
   const step = stagesOf(asset).findLast(({ outputs }) => outputs.some(({ path }) => path === model));

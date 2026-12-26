@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/current.schema.json",
+  "type": "object",
+  "required": ["schema", "assets"],
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1
+    },
+    "assets": {
+      "type": "object",
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._+-]*$": {
+          "type": "object",
+          "required": ["version", "kept_at", "kept_by", "was"],
+          "properties": {
+            "version": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "kept_at": {
+              "$ref": "common.schema.json#/$defs/timestamp"
+            },
+            "kept_by": {
+              "type": "string",
+              "minLength": 1,
+              "description": "who decided it: owner"
+            },
+            "session": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the chat session the person said it in; absent: on the page or typed"
+            },
+            "was": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "the version that was current before"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "title": "Current versions",
+  "description": "_pipeline/current.json: the version a person keeps as the current one of an asset; an asset with no entry follows its newest version that has a result"
+}

@@ -12,6 +12,13 @@ import { projectLines } from "../src/lines.ts";
 import { gatesWaiting, locatedSteps, stepLines } from "../src/pictures.ts";
 import { paths, status } from "../src/status.ts";
 import { stageReview, steps, workflow } from "../src/steps.ts";
+import { type Step, type StepsReport, stepsReport } from "../../core/src/steps.ts";
+import { boardOf } from "../../core/src/board.ts";
+import { pathsOf } from "../../core/src/paths.ts";
+import { workflowGraph } from "../../core/src/workflow-graph.ts";
+import { DEFAULT_WORKFLOW } from "../../core/src/workflow.ts";
+import { board } from "../src/board.ts";
+import { keepVersion } from "../../core/src/current-version.ts";
 import { lines as said, snapshot } from "./command-support.ts";
 import {
   configFileOf,
@@ -111,6 +118,104 @@ describe("Review asks only for the version that nothing has replaced", () => {
     waitingEverywhere(config);
     statesOf(config, "lantern");
     assert.deepEqual(snapshot(world.store), stored);
+  });
+});
+
+const WITH_A_GATE = { ...DEFAULT_WORKFLOW, gates: [{ id: "drawn", label: "Drawn", stages: [PICTURE_STAGE] }] };
+
+const placedOnThePages = (config: Config, asset: string) => {
+  const gates = workflowGraph(stepsReport(config.store), WITH_A_GATE).nodes.filter(
+    ({ kind, assets }) =>
+      kind === "user gate" && assets.some((each) => each.asset === asset && each.state === "waiting-for-you"),
+  );
+  const card = board(config).assets.find((row) => row.asset === asset);
+  return {
+    gates: gates.length,
+    card: card?.state,
+    strip: card?.strip.find(({ step }) => step === PICTURE_STAGE)?.state,
+    rows: status(config).waiting.filter((each) => each.asset === asset).length,
+  };
+};
+const WAITS_ON_THE_PAGES = {
+  gates: 1,
+  card: "waiting-for-you",
+  strip: "waiting-for-you",
+  rows: 1,
+} as const;
+
+test("every page and count shows a kept version that waits, whether the newest is approved or waits too", () => {
+  const world = storeWithReplacedVersions();
+  const config = configOf(world);
+  const kept_by = "owner";
+  keepVersion(world.store, "lantern", { version: 2, kept_by, was: 5 });
+  assert.deepEqual(waitingEverywhere(config), everywhere(4));
+  assert.deepEqual(placedOnThePages(config, "lantern"), WAITS_ON_THE_PAGES);
+  assert.deepEqual(placedOnThePages(config, "anvil"), WAITS_ON_THE_PAGES);
+  keepVersion(world.store, "anvil", { version: 2, kept_by, was: 3 });
+  assert.deepEqual(waitingEverywhere(config), everywhere(4));
+  assert.deepEqual(placedOnThePages(config, "anvil"), WAITS_ON_THE_PAGES);
+  assert.ok(leftOut(config).includes("anvil 3 asked after Version 2, which you keep"));
+});
+
+describe("while a kept version waits, newer work on the same step stays in sight", () => {
+  const WAITS = "waiting-for-you";
+  let report: StepsReport;
+  before(() => {
+    const world = storeWithReplacedVersions();
+    keepVersion(world.store, "lantern", { version: 2, kept_by: "owner", was: 5 });
+    keepVersion(world.store, "oil-lamp", { version: 2, kept_by: "owner", was: 2 });
+    report = stepsReport(world.store);
+  });
+  const newestIs = (kind: "stage" | "gate", state: Step["state"]) => {
+    const changed = structuredClone(report);
+    const run = changed.assets.find(({ id }) => id === "lantern")?.runs.at(-1);
+    for (const step of run?.steps ?? []) if (step.kind === kind) step.state = state;
+    return changed;
+  };
+  const seenIn = (changed: StepsReport, asset: string) => {
+    const nodes = workflowGraph(changed, WITH_A_GATE).nodes.filter(
+      ({ stage, gate }) => stage === PICTURE_STAGE || gate,
+    );
+    const strip = boardOf(changed).assets.find((row) => row.asset === asset)?.strip;
+    return [...nodes.map(({ assets }) => assets.find((each) => each.asset === asset)?.state), strip?.[0]?.state];
+  };
+  const countsIn = (changed: StepsReport) => {
+    const { paths: found, answers } = pathsOf(changed);
+    const { "waiting-for-you": waiting, blocked, running, failed } = found[0]?.steps[0]?.counts ?? {};
+    return { waiting, blocked, running, failed, answers: [answers.waitingForYou, answers.failed] };
+  };
+
+  test("a newer run that is running shows as running, and the gate still waits", () => {
+    const changed = newestIs("stage", "running");
+    assert.deepEqual(seenIn(changed, "lantern"), ["running", WAITS, "running"]);
+    assert.equal(countsIn(changed).running, 1);
+  });
+
+  test("a newer run that failed shows as failed, and the gate still waits", () => {
+    assert.deepEqual(seenIn(report, "oil-lamp"), ["failed", WAITS, "failed"]);
+  });
+
+  test("a newer check that did not pass is still counted as failed", () => {
+    const failed = countsIn(report).answers[1] ?? 0;
+    const changed = newestIs("gate", "failed");
+    assert.equal(countsIn(changed).answers[1], failed + 1);
+    assert.deepEqual(seenIn(changed, "lantern"), ["done", WAITS, "failed"]);
+  });
+
+  test("the step of the board counts the kept version as waiting, not as blocked", () => {
+    assert.deepEqual(countsIn(report), { waiting: 3, blocked: 0, running: 0, failed: 1, answers: [4, 1] });
+  });
+
+  test("an asset whose kept version waits is neither finished nor blocked", () => {
+    const finishedIn = (changed: StepsReport) => pathsOf(changed).answers.finished.shown.map(({ asset }) => asset);
+    assert.ok(!finishedIn(report).includes("lantern"));
+    const blocked = pathsOf(report).answers.blocked;
+    assert.deepEqual(pathsOf(newestIs("stage", "stopped")).answers.blocked, blocked);
+  });
+
+  test("the strip names the round that waits, so the page puts it on the kept version", () => {
+    const { strip } = boardOf(report).assets.find(({ asset }) => asset === "lantern") ?? {};
+    assert.deepEqual(strip, [{ step: PICTURE_STAGE, state: WAITS, round: "r2" }]);
   });
 });
 

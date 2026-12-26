@@ -1,3 +1,4 @@
+import { keptBy } from "../../core/src/current-version.ts";
 import type { Change, Changes, Program, RecordedPlace, ReleasedModel } from "../../core/src/version-changes.ts";
 import type { Fault, MadeWith, Why } from "../../core/src/version-line.ts";
 import { dayOf } from "../../core/src/runner/titles.ts";
@@ -104,14 +105,21 @@ function entryLines(entry: PlacedEntry): string[] {
   ];
 }
 
-export function assetLineText({ asset, current, versions, sheet }: AssetLine & { sheet: string }): string {
+export function assetLineText({
+  asset,
+  current,
+  kept_version,
+  versions,
+  sheet,
+}: AssetLine & { sheet: string }): string {
   if (!versions.length) return `${asset}: nothing has run for it yet`;
   const newest = versions.at(-1)?.version === current ? "the newest" : "the newest whose steps ended well";
+  const whyCurrent = kept_version ? `kept by ${keptBy(kept_version)}` : newest;
   return [
     joined(
       asset,
       `${versions.length} ${versions.length === 1 ? "version" : "versions"}`,
-      current === null ? "no version has a result" : `current: Version ${current} (${newest})`,
+      current === null ? "no version has a result" : `current: Version ${current} (${whyCurrent})`,
     ),
     ...versions.flatMap(entryLines),
     ...(current === null ? [] : [`Sheet of every version: ${sheet}`]),

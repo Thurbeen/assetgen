@@ -19,7 +19,7 @@
 `thurcast asset add-model ASSET MODEL.glb --still RENDER.png [--picture PICTURE] [--kind KIND] [--made-with TEXT] [--licence TEXT]`
 
 - It copies the files, changes nothing in the source and rents nothing. The model becomes a 3D result of ASSET that waits for the person's review, and the answer gives the command that approves it.
-- `--still` is a render kept with the model; the lists show the preview Thurcast draws. `--picture` is the picture it was made from; without it, the newest picture ASSET has is linked. `--kind` is needed only when ASSET is not in the project yet.
+- `--still` is a render kept with the model; the lists show the preview Thurcast draws. `--picture` is the picture it was made from; without it, the picture of the current version of ASSET is linked. `--kind` is needed only when ASSET is not in the project yet.
 - `--made-with` and `--licence` record what made the model and its licence. Pass only what the person told you; without them the record says only that it was made outside.
 - The `.glb` must hold its textures and must not be packed with Draco, Meshopt or KTX2.
 - While a run works on the store, the answer says `queued` and gives the `batch run` command to use once that run is over.
@@ -32,7 +32,7 @@ Run your own tool on an asset (reduce a mesh, scale it, fit it, render a compari
 `thurcast step run lantern "Reduce to 6 000 triangles" --tool mesh-reduce@0.3.1 --from shape --set triangles=6000 -- mesh-reduce {in} {out}`
 
 - Never write a batch file with a stage named for one use, and never do a step outside and keep your own record of it.
-- `--tool` is the program and its version, as the record will show them. A program you changed needs a new version: the same step on the same files is refused. `--from STEP` gives the newest result of that step, in the folder `{in}/STEP/`. `--input FILE` (repeats) puts a file in `{in}`.
+- `--tool` is the program and its version, as the record will show them. A program you changed needs a new version: the same step on the same files is refused. `--from STEP` gives the result of that step in the current version, in the folder `{in}/STEP/`. `--input FILE` (repeats) puts a file in `{in}`.
 - The command runs with `{in}` and `{out}` replaced by its two folders. Every file it leaves in `{out}` is a result. It reads each `--set KEY=VALUE` as `THURCAST_SET_KEY`, with KEY and VALUE as you typed them. Name results with letters, digits, `.`, `_` and `-`. Give your scripts by their full path: the command runs in a folder of its own.
 - It runs on this machine's CPU, or with `--gpu` on its GPU, and never rents. `--title TEXT` is the title of the batch, made from the step and the asset when left out. `--kind` is needed only when ASSET is not in the project yet.
 - The result waits for the person's review, and the answer gives the command that approves it. While a run works on the store, or the GPU is in use, the answer says `queued` and gives the `batch run` command.

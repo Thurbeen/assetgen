@@ -239,19 +239,22 @@ export const QueueEntry = Type.Object(
 
 export const RunnerEvent = Type.Object(
   {
-    type: Type.String({ pattern: `^(${NAME}|${FORMER_NAME}|${FORMER_EVENT_NAME})\\.(stage|batch|rental)\\.[a-z-]+$` }),
+    type: Type.String({
+      pattern: `^(${NAME}|${FORMER_NAME}|${FORMER_EVENT_NAME})\\.(stage|batch|rental|asset)\\.[a-z-]+$`,
+    }),
     subject: Type.String({
       description:
-        "<asset>/<stage> for a stage event, the batch name for a batch event, the instance name for a rental event, <batch>/<worker> for a refused rental",
+        "<asset>/<stage> for a stage event, the batch name for a batch event, the instance name for a rental event, the asset for an asset event, <batch>/<worker> for a refused rental",
     }),
     key: Type.String({ description: "unique to the event" }),
-    correlation: Type.String({ description: "the batch name" }),
+    correlation: Type.String({ description: "the batch name, or the asset for an asset event" }),
     data: FreeForm,
   },
   {
     ...closed,
     title: "Runner event",
-    description: "a thurcast.stage.*, thurcast.batch.* or thurcast.rental.* event the runner publishes",
+    description:
+      "a thurcast.stage.*, thurcast.batch.* or thurcast.rental.* event the runner publishes, or thurcast.asset.current when a person changes the current version of an asset",
   },
 );
 

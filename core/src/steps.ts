@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { keptSteps, keptVersion } from "./current-version.ts";
 import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
 import { type Media, mediaOf } from "./media.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
@@ -36,6 +37,8 @@ import type { RentalWait } from "./rental/schema.ts";
 import { readWaits } from "./rental/waiting.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
 import { fileIn } from "./bulk.ts";
+import type { MadeSteps } from "./result-type.ts";
+import type { VersionStep } from "./versions.ts";
 import { readingManifestsOnce } from "./store.ts";
 import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
 
@@ -71,6 +74,7 @@ export type Step = {
   needs?: string[];
   state: StepState;
   notAsked?: NotAsked;
+  askedAsKept?: true;
   detail: string;
   round?: string;
   job_key?: string;
@@ -127,6 +131,37 @@ const fileAt = (asset: string, path: string, sha256: string, name = fileWithinRo
   sha256,
   media: mediaOf(path),
 });
+
+function recordedStep(
+  asset: string,
+  { stage, record }: VersionStep,
+  steps: VersionStep[],
+): MadeSteps["runs"][number]["steps"][number] {
+  const paths = new Map(
+    steps.flatMap((step) => Object.entries(step.record.outputs).map(([path, sha256]) => [sha256, path])),
+  );
+  return {
+    kind: "stage",
+    stage,
+    inputs: Object.entries(record.inputs).flatMap(([, sha256]) => {
+      const path = paths.get(sha256);
+      return path === undefined ? [] : [fileAt(asset, path, sha256)];
+    }),
+    outputs: Object.entries(record.outputs).map(([path, sha256]) => fileAt(asset, path, sha256)),
+  };
+}
+
+export function stepsOfCurrent(store: string, asset: AssetSteps): MadeSteps {
+  const kept = keptSteps(store, asset.id);
+  if (!kept) return asset;
+  const reported = asset.runs.flatMap((run) => run.steps).filter(({ kind }) => kind === "stage");
+  const steps = kept.map(
+    (step) =>
+      reported.find(({ stage, round }) => stage === step.stage && round === step.round) ??
+      recordedStep(asset.id, step, kept),
+  );
+  return { ...(asset.previews ? { previews: asset.previews } : {}), runs: [{ steps }] };
+}
 
 function previewRoundsOf(asset: string, manifest: Manifest | undefined): PreviewRound[] {
   return Object.entries(manifest?.rounds ?? {})
@@ -425,9 +460,14 @@ function checksOfTheStepsBetween(versions: AssetVersion[], model: StepOfRound): 
     );
 }
 
-function markWhatReviewAsks({ id, runs }: AssetSteps, manifest: Manifest, undecided: UndecidedSteps) {
+function markWhatReviewAsks(
+  { id, runs }: AssetSteps,
+  manifest: Manifest,
+  undecided: UndecidedSteps,
+  kept: number | undefined,
+) {
   const versions = versionsOf(manifest);
-  const { asks, asksNothing } = whatReviewAsks(id, versions, undecided);
+  const { asks, asksNothing } = whatReviewAsks(id, versions, undecided, kept);
   for (const waiting of undecided.waiting) {
     const isIt = isSameStep(waiting);
     const isForQa = waiting.gate === "qa";
@@ -441,6 +481,7 @@ function markWhatReviewAsks({ id, runs }: AssetSteps, manifest: Manifest, undeci
     for (const step of gates) {
       if ((step.gate === "qa") !== isForQa && (isForQa || hasAGateOfItsOwn)) continue;
       if (!isForQa && (step.gate !== "owner" || step.state === "done")) Object.assign(step, ASKS_A_PERSON);
+      if (!isForQa && asks.some((item) => item.asKept && isIt(item))) step.askedAsKept = true;
       step.checks = [...checksBefore, ...step.checks];
       if (!notAsked) continue;
       const { version, by, why, next, because } = notAsked;
@@ -546,7 +587,12 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     const manifest = manifests.get(asset.id);
     if (manifest) {
       const planned = plannedFor(asset.id);
-      markWhatReviewAsks(asset, manifest, undecidedIn(manifest, planned, decisions));
+      markWhatReviewAsks(
+        asset,
+        manifest,
+        undecidedIn(manifest, planned, decisions),
+        keptVersion(store, asset.id)?.version,
+      );
       sayWhatOnlyItsChecksDecided(asset, modelsOnlyChecked(manifest, planned));
     }
     const previews = previewRoundsOf(asset.id, manifests.get(asset.id));

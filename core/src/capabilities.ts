@@ -358,6 +358,18 @@ export const CAPABILITIES: Capability[] = [
     limit:
       "it reads that asset's manifest, the queue and the reviews, and hashes no file: store verify checks the files",
   }),
+  entry(
+    "assets.current",
+    "assets",
+    "Keep an older version of an asset as the current one, or follow the newest again",
+    {
+      file: "_pipeline/current.json",
+      commands: ["asset current ASSET N", "asset current ASSET --newest"],
+      routes: ["POST /api/asset-current"],
+      limit:
+        "it is the person's decision, recorded by the command once the person said so in a chat; the route is for a person; it approves, deletes and runs nothing",
+    },
+  ),
   entry("assets.compare", "assets", "Compare two versions of an asset step by step, with one sheet of their pictures", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",
@@ -581,6 +593,7 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export const POST_BODIES: Record<string, string> = {
+  "POST /api/asset-current": '{"asset":"ASSET","version?":1,"newest?":true}',
   "POST /api/regenerate":
     '{"mode":"agent|new-seed|settings","assets":["ASSET"],"comment":"TEXT","from?":"STEP","version?":1,"settings?":{"STEP":{"KEY":"VALUE"}}}',
   "POST /api/regenerate/dismiss": '{"id":"ID"}',

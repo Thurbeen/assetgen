@@ -16,7 +16,7 @@ type Call = Parameters<Command["run"]>[0];
 
 const NOT_A_PERSON = "only a person types this, in a terminal of their own";
 
-function refuseUnlessTyped({ env }: Scope, session: string | undefined) {
+export function refuseUnlessTyped({ env }: Scope, session: string | undefined, hint = "") {
   const sign = env.FLEET_TASK
     ? `it runs inside Fleet Task ${env.FLEET_TASK}`
     : session
@@ -24,7 +24,7 @@ function refuseUnlessTyped({ env }: Scope, session: string | undefined) {
       : !process.stdin.isTTY || !process.stdout.isTTY
         ? "its input or output is not a terminal"
         : undefined;
-  if (sign) throw new Refused(403, `${NOT_A_PERSON}: ${sign}; nothing changed`);
+  if (sign) throw new Refused(403, `${NOT_A_PERSON}: ${sign}; nothing changed${hint}`);
 }
 
 async function typedAgain(what: string, word: string) {

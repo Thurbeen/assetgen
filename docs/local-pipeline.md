@@ -75,7 +75,7 @@ Every command line call counts as an agent's, as a call from outside the dashboa
 | --- | --- |
 | `thurcast sheet previews [ASSET...] [--round ROUND]` | A row per asset and a numbered cell per design, from its newest preview round or from `ROUND`. Without `ASSET`, every asset that has one. |
 | `thurcast sheet compare ASSET ROUND ROUND` | Two preview rounds of one asset side by side, a row per design. |
-| `thurcast sheet asset ASSET` | The newest picture of each stage and view of one asset after its previews, with its round; a stage sent back for a redo shows its last picture until the new one is drawn. Turntable frames and mattes are left out. |
+| `thurcast sheet asset ASSET` | The newest picture of each stage and view of one asset, or those of the [version a person keeps](pipeline.md#the-current-version), after its previews, with its round; a stage sent back for a redo shows its last picture until the new one is drawn. Turntable frames and mattes are left out. |
 | `thurcast sheet versions ASSET` | Every version of one asset, oldest first, with its number, its state and the preview of its furthest result; a version that made nothing keeps its place and reads `no result`. |
 
 A sheet is at most 2048 px wide, four cells to a row. More than 8000 px of height is refused, with a command that asks for less. The file goes in `~/.cache/thurcast/sheets` (under `$XDG_CACHE_HOME` when it is set), which keeps the newest 50; the store is never written.

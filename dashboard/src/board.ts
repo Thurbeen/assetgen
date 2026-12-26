@@ -1,9 +1,10 @@
 import { boardOf } from "../../core/src/board.ts";
+import { keptVersion } from "../../core/src/current-version.ts";
 import { fileIn } from "../../core/src/bulk.ts";
 import { clipsOfModel } from "../../core/src/model-clips.ts";
 import { modelOf, type ResultType, typesOf } from "../../core/src/result-type.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
-import type { AssetSteps } from "../../core/src/steps.ts";
+import { type AssetSteps, stepsOfCurrent } from "../../core/src/steps.ts";
 import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
 import { modelsInStore } from "./model-previews.ts";
@@ -15,7 +16,7 @@ export const board = (config: Config) => readingManifestsOnce(() => readBoard(co
 export function currentModels(config: Config) {
   const { previewOf, currentModelOf } = modelsInStore(config, readQueue(config.store));
   return (asset: AssetSteps) => {
-    const found = modelOf(asset, currentModelOf(asset.id));
+    const found = modelOf(stepsOfCurrent(config.store, asset), currentModelOf(asset.id));
     return found && { ...found, preview: previewOf(found.model) };
   };
 }
@@ -36,8 +37,9 @@ function readBoard(config: Config) {
       return {
         ...row,
         url: runUrl(row.asset, row.batch),
-        types: asset ? typesOf(asset) : (["2d"] satisfies ResultType[]),
+        types: asset ? typesOf(stepsOfCurrent(config.store, asset)) : (["2d"] satisfies ResultType[]),
         ...(picture ? { picture } : {}),
+        ...(keptVersion(config.store, row.asset) ? { kept: true } : {}),
         ...(model
           ? {
               model: {

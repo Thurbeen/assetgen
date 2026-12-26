@@ -580,3 +580,43 @@ describe("the versions of an asset as one line", () => {
     assert.ok(took < 1000, `the line took ${Math.round(took)} ms`);
   });
 });
+
+describe("a version a person keeps comes before the newest one that ended well", () => {
+  const kept = { version: 1, kept_by: "owner", kept_at: "2026-11-09T10:00:00.000Z", was: 3 };
+  const rounds: Record<string, Round> = {
+    r1: { day: 1, version: 1, steps: { shape: { files: ["model.glb"] }, texture: { state: "failed" } } },
+    r2: { day: 2, version: 2, steps: { shape: { files: ["model.glb"] } } },
+    r3: { day: 3, version: 3, steps: { shape: { files: ["model.glb"] } } },
+  };
+
+  test("it is current with its model, also when a step of it failed", () => {
+    const manifest = manifestOf(rounds);
+    const line = versionLine(manifest, [], undefined, kept);
+    assert.equal(line.versions[0]?.state, "failed");
+    assert.deepEqual([versionLine(manifest, []).current, currentModel(manifest)], [3, "lantern/shape/r3/model.glb"]);
+    assert.deepEqual(
+      [line.current, currentModel(manifest, versionsOf(manifest), kept)],
+      [1, "lantern/shape/r1/model.glb"],
+    );
+  });
+
+  test("a kept version with only a picture shows no model of another one", () => {
+    const pictured = manifestOf({ ...rounds, r1: { day: 1, version: 1, steps: { picture: { files: ["a.png"] } } } });
+    assert.equal(currentModel(pictured, versionsOf(pictured), kept), null);
+  });
+
+  test("a kept version shows the model it takes over from an earlier one", () => {
+    const taken = manifestOf({
+      r1: { day: 1, version: 1, steps: { shape: { files: ["model.glb"] } } },
+      r2: { day: 2, version: 2, steps: { check: { files: ["view.png"], from: ["shape/r1/model.glb"] } } },
+      r3: { day: 3, version: 3, steps: { shape: { files: ["model.glb"] } } },
+    });
+    const versions = versionsOf(taken);
+    const holders = versions.filter(({ steps }) => steps.some((step) => step.kept && step.stage === "shape"));
+    assert.deepEqual(
+      holders.map(({ number }) => number),
+      [2],
+    );
+    assert.equal(currentModel(taken, versions, { ...kept, version: 2 }), "lantern/shape/r1/model.glb");
+  });
+});

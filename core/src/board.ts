@@ -2,6 +2,7 @@ import type { AssetSteps, StepsReport } from "./steps.ts";
 import {
   flow,
   type GraphEdge,
+  keptRunThatWaits,
   latestRun,
   needsOf,
   type NodeState,
@@ -12,7 +13,7 @@ import {
 } from "./workflow-graph.ts";
 import { type AssetPosition, positionsOf } from "./workflow.ts";
 
-export type StripStep = { step: string; state: NodeState; reason?: string };
+export type StripStep = { step: string; state: NodeState; reason?: string; round?: string };
 
 export type BoardRow = {
   asset: string;
@@ -56,6 +57,7 @@ function stepNamesInNeedsOrder({ runs }: AssetSteps): string[] {
   return ordered;
 }
 
+const SHOWN_BEFORE_A_WAIT = new Set<NodeState>(["failed", "running"]);
 const NEEDS_A_REASON = new Set<NodeState>(["blocked", "failed"]);
 
 function stripStep(asset: AssetSteps, name: string): StripStep[] {
@@ -66,6 +68,11 @@ function stripStep(asset: AssetSteps, name: string): StripStep[] {
     .map((step) => ({ state: stepChip(run, step), reason: step.error ?? stepReason(run, step) }));
   const first = STATE_ORDER.flatMap((state) => steps.find((step) => step.state === state) ?? [])[0];
   if (!first) return [];
+  const kept = keptRunThatWaits(asset, name);
+  if (kept && !SHOWN_BEFORE_A_WAIT.has(first.state)) {
+    const round = kept.steps.find(({ stage }) => stage === name)?.round ?? kept.round;
+    return [{ step: name, state: "waiting-for-you", round }];
+  }
   return [{ step: name, state: first.state, ...(NEEDS_A_REASON.has(first.state) ? { reason: first.reason } : {}) }];
 }
 

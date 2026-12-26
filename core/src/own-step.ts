@@ -6,7 +6,7 @@ import { parseBatch } from "./documents.ts";
 import { bytesOf, copied, keepCopies, type Pinned, pinsOf } from "./pinned-copies.ts";
 import { own } from "./runner/files.ts";
 import { jobKey } from "./runner/key.ts";
-import { batchToRerun, newestProduced, type RerunSource } from "./runner/local.ts";
+import { batchToRerun, producedToStartFrom, type RerunSource } from "./runner/local.ts";
 import { assertAssetName } from "./runner/names.ts";
 import { fileWithinRound, isProduced, loadManifest } from "./runner/plan.ts";
 import { assertRunnerStore, nextBatchName, readQueue, Refusal } from "./runner/queue.ts";
@@ -91,7 +91,7 @@ function assertRunsFromAnyFolder([program = "", ...rest]: string[]) {
 function resultsOf(store: string, asset: string, step: string): Record<string, Pinned> {
   const isAStage = Object.values(loadManifest(store, asset)?.rounds ?? {}).some(({ stages }) => own(stages, step));
   const stage = isAStage ? step : slugOf(step) || step;
-  const { record } = newestProduced(store, { asset, stage });
+  const { record } = producedToStartFrom(store, { asset, stage });
   return Object.fromEntries(
     Object.entries(record.outputs).map(([file, sha256]) => [
       `${stage}/${fileWithinRound(file)}`,

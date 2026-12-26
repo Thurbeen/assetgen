@@ -12,13 +12,14 @@ export type NotAsked = {
   by: number;
   why:
     | `replaced by Version ${number}`
+    | `asked after Version ${number}, which you keep`
     | `covered by the 3D approval of Version ${number}`
     | `a later picture of Version ${number} is the one to decide`
     | typeof NOT_CONTINUED;
 } & Partial<Record<"next" | "because", string>>;
 export type Continuation = { next: string } | { because: string };
 export const isNotContinued = ({ why }: Pick<NotAsked, "why">) => why === NOT_CONTINUED;
-export type ReviewItem = StepOfRound & { version: number | null; group: ResultType; gate?: "qa" };
+export type ReviewItem = StepOfRound & { version: number | null; group: ResultType; gate?: "qa"; asKept?: true };
 export type ReviewAsks = { asks: ReviewItem[]; asksNothing: (ReviewItem & NotAsked)[] };
 
 export const isSameStep = (a: StepOfRound) => (b: StepOfRound) => a.round === b.round && a.stage === b.stage;
@@ -51,7 +52,50 @@ export type UndecidedSteps = {
 
 const isDecided = ({ record }: VersionStep) => record.state === "approved" || record.state === "redo";
 
+const replacedBy = (by: number) => ({ by, why: `replaced by Version ${by}` as const });
+const askedAfter = (by: number) => ({ by, why: `asked after Version ${by}, which you keep` as const });
+
+function keptFirst(found: ReviewAsks, askedIfNewest: ReviewItem[], kept: AssetVersion): ReviewAsks {
+  const isKept = (item: ReviewItem) => kept.steps.some(isSameStep(item));
+  const replaced = found.asksNothing.filter(({ by, why }) => why === replacedBy(by).why);
+  const stillOpen = [...found.asks, ...replaced];
+  const first = askedIfNewest.filter((item) => item.gate !== "qa" && isKept(item) && stillOpen.some(isSameStep(item)));
+  const isFirst = (item: ReviewItem) => item.gate !== "qa" && first.some(isSameStep(item));
+  const groups = new Set(first.map(({ group }) => group));
+  const isAfter = (item: ReviewItem): item is ReviewItem & { version: number } =>
+    item.gate !== "qa" && item.version !== null && !isFirst(item) && groups.has(item.group);
+  const after = found.asks.filter(isAfter);
+  const nextOf = (group: ResultType) =>
+    Math.max(...after.filter((item) => item.group === group).map(({ version }) => version));
+  return {
+    asks: [
+      ...first.map((item) => ({ ...item, asKept: true as const })),
+      ...found.asks.filter((item) => !isFirst(item) && !isAfter(item)),
+    ],
+    asksNothing: [
+      ...found.asksNothing.filter((item) => !isFirst(item)),
+      ...after.map((item) => {
+        const next = nextOf(item.group);
+        return { ...item, ...(item.version === next ? askedAfter(kept.number) : replacedBy(next)) };
+      }),
+    ],
+  };
+}
+
 export function whatReviewAsks(
+  asset: string,
+  versions: AssetVersion[],
+  undecided: UndecidedSteps,
+  keptNumber?: number,
+): ReviewAsks {
+  const found = whatTheNewestAsks(asset, versions, undecided);
+  const kept = versions.find(({ number }) => number === keptNumber);
+  if (!kept) return found;
+  const upToKept = versions.filter(({ number }) => number <= kept.number);
+  return keptFirst(found, whatTheNewestAsks(asset, upToKept, undecided).asks, kept);
+}
+
+function whatTheNewestAsks(
   asset: string,
   versions: AssetVersion[],
   { waiting, settled, approvedIn3d, chosen = [] }: UndecidedSteps,
@@ -85,8 +129,7 @@ export function whatReviewAsks(
     const covering = gate === "qa" ? undefined : coveredBy(step);
     if (covering !== undefined)
       found.asksNothing.push({ ...item, by: covering, why: `covered by the 3D approval of Version ${covering}` });
-    else if (newest && !newest.steps.some(isIt))
-      found.asksNothing.push({ ...item, by: newest.number, why: `replaced by Version ${newest.number}` });
+    else if (newest && !newest.steps.some(isIt)) found.asksNothing.push({ ...item, ...replacedBy(newest.number) });
     else if (goesOn) found.asksNothing.push({ ...item, by: own.number, why: NOT_CONTINUED, ...goesOn });
     else if (isAnEarlierPicture)
       found.asksNothing.push({

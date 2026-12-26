@@ -213,7 +213,7 @@ async function dismissAsked(scope: Scope, who: string, body: unknown) {
 
 type PersonAct = (scope: Scope, who: string, body: unknown) => Promise<unknown>;
 
-const byAPerson =
+export const byAPerson =
   (action: string, act: PersonAct) => async (scope: Scope, control: AccessControl, who: string, body: unknown) => {
     const { agentTask } = scope;
     const record = (code: number) => audit(control, who, action, agentTask ? [agentTask] : [], code);

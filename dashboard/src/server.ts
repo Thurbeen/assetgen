@@ -31,6 +31,7 @@ import { detect, saveProgress } from "./onboarding.ts";
 import { decideOnce } from "./decision-once.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
+import { currentOnThePage } from "./asset-current.ts";
 import { dismissOnThePage, regenerateOnThePage } from "./regenerate.ts";
 import { findings, Refused, recordDecision } from "./review.ts";
 import { settingsAction } from "./settings.ts";
@@ -632,6 +633,10 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (req.method === "POST" && path === "/api/regenerate/dismiss")
         return await personRoute("Withdraw", controlOf(config), req, res, (control, who, body) =>
           dismissOnThePage(scope, control, who, body),
+        );
+      if (req.method === "POST" && path === "/api/asset-current")
+        return await personRoute("Make current", controlOf(config), req, res, (control, who, body) =>
+          currentOnThePage(scope, control, who, body),
         );
       const route = `${req.method} ${path}`;
       if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);

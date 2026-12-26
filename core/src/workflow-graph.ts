@@ -115,15 +115,23 @@ export function stepReason(run: Run, step: Step): string {
   return run.steps.find((other) => other.state === "stopped")?.detail ?? run.stop ?? "batch stopped";
 }
 
+export const keptRunThatWaits = ({ runs }: Pick<AssetSteps, "runs">, stage: string) =>
+  runs.find((run) => gateSteps(run, stage).some((gate) => gate.askedAsKept));
+
 export const latestRun = (asset: AssetSteps, stage: string) =>
   asset.runs.find((run) => stageStep(run, stage)?.state === "running") ??
   asset.runs.findLast((run) => stageStep(run, stage));
 
-function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: string) => Step | undefined) {
+function placed(
+  assets: AssetSteps[],
+  stages: string[],
+  pick: (run: Run, stage: string) => Step | undefined,
+  runOf = latestRun,
+) {
   return assets
     .flatMap((asset) =>
       stages.flatMap((stage) => {
-        const run = latestRun(asset, stage);
+        const run = runOf(asset, stage);
         const step = run && pick(run, stage);
         return run && step && (!step.notAsked || isNotContinued(step.notAsked)) ? [{ asset, run, step }] : [];
       }),
@@ -287,6 +295,7 @@ export function workflowGraph(report: StepsReport, spec: WorkflowSpec): Workflow
           report.assets,
           finals.filter((stage) => used.includes(stage)),
           (run, stage) => gateSteps(run, stage).find((step) => step.gate === "owner"),
+          (asset, stage) => keptRunThatWaits(asset, stage) ?? latestRun(asset, stage),
         ),
       ),
     });

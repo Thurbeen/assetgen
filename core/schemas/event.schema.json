@@ -6,11 +6,11 @@
   "properties": {
     "type": {
       "type": "string",
-      "pattern": "^(thurcast|assetsmith|assetgen)\\.(stage|batch|rental)\\.[a-z-]+$"
+      "pattern": "^(thurcast|assetsmith|assetgen)\\.(stage|batch|rental|asset)\\.[a-z-]+$"
     },
     "subject": {
       "type": "string",
-      "description": "<asset>/<stage> for a stage event, the batch name for a batch event, the instance name for a rental event, <batch>/<worker> for a refused rental"
+      "description": "<asset>/<stage> for a stage event, the batch name for a batch event, the instance name for a rental event, the asset for an asset event, <batch>/<worker> for a refused rental"
     },
     "key": {
       "type": "string",
@@ -18,7 +18,7 @@
     },
     "correlation": {
       "type": "string",
-      "description": "the batch name"
+      "description": "the batch name, or the asset for an asset event"
     },
     "data": {
       "type": "object",
@@ -27,5 +27,5 @@
   },
   "additionalProperties": false,
   "title": "Runner event",
-  "description": "a thurcast.stage.*, thurcast.batch.* or thurcast.rental.* event the runner publishes"
+  "description": "a thurcast.stage.*, thurcast.batch.* or thurcast.rental.* event the runner publishes, or thurcast.asset.current when a person changes the current version of an asset"
 }

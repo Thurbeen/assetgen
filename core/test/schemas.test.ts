@@ -32,6 +32,7 @@ test("every document of the contract has a schema with an id and a title", () =>
     "batch-manifest",
     "common",
     "coverage",
+    "current",
     "dense-params",
     "direction",
     "event",

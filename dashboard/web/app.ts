@@ -28,6 +28,7 @@ import {
   type Station,
   stationsOf,
   type StepFacts,
+  type StripStep,
   stepLine,
   type VersionHeading,
   versionEntry,
@@ -377,10 +378,11 @@ type AssetBoard = {
     stage: string | null;
     state: ChipState;
     detail: string;
-    strip: { step: string; state: ChipState; reason?: string }[];
+    strip: StripStep[];
     next?: string;
     types: ResultType[];
     picture?: string;
+    kept?: true;
     model?: { model: string; preview: ModelPreview; made_from?: string; animations: string[] };
   }[];
 };
@@ -2337,7 +2339,7 @@ function assetTile(t: Tile): string {
   const row = boardRow(t.asset);
   const type = shownType();
   const preview = type === "3d" ? row?.model?.preview : undefined;
-  const path = t.image ?? row?.picture;
+  const path = (row?.kept ? row.picture : t.image) ?? row?.picture;
   const picture =
     type === "3d"
       ? modelPicture(preview, icon("prop"))
@@ -4981,7 +4983,7 @@ function pickHistory(asset: string, picks: PastPick[], busy: boolean): string {
   const items = picks
     .map(
       (pick, index) =>
-        `<li data-pick="${esc(pick.round)}/${pick.design}">${esc(named(pick))}${index === 0 ? " · current" : ""}${isCurrent(pick) ? "" : ` <button class="btn" data-action="step-pick" data-round="${esc(pick.round)}" data-design="${pick.design}" ${busy ? "disabled" : ""}>Restore</button>`}</li>`,
+        `<li data-pick="${esc(pick.round)}/${pick.design}">${esc(named(pick))}${index === 0 ? " · leads" : ""}${isCurrent(pick) ? "" : ` <button class="btn" data-action="step-pick" data-round="${esc(pick.round)}" data-design="${pick.design}" ${busy ? "disabled" : ""}>Restore</button>`}</li>`,
     )
     .join("");
   const warning = current.started.length
@@ -5411,7 +5413,7 @@ function pictureOf(asset: string): string | undefined {
 function pic(asset: string, path = pictureOf(asset), width: 160 | 320 = 160): string {
   return `<span class="pic" title="${esc(asset)}">${
     path
-      ? `<img loading="lazy" decoding="async" src="${small(path, width)}" alt="${esc(asset)}">`
+      ? `<img loading="lazy" decoding="async" src="${path.endsWith(".png") ? small(path, width) : fileUrl(path)}" alt="${esc(asset)}">`
       : `<span class="pic-blank" role="img" aria-label="${esc(asset)}">${firstLetter(asset)}</span>`
   }</span>`;
 }
