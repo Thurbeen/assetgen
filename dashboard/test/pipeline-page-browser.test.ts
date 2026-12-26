@@ -127,7 +127,10 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
       await browser.evaluate(
         `document.querySelector('.station[data-assets]:not([data-assets="0"]) [data-action="stage-pick"]').click()`,
       );
-      await browser.until(`document.querySelector('.stage-panel')`, "the stage panel");
+      await browser.until(
+        `document.querySelector('.stage-panel .stage-here .pic img')`,
+        "the pictures of the stage panel",
+      );
       const panel = await browser.evaluate<{
         top: number;
         answers: string[];
