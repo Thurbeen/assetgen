@@ -4,6 +4,7 @@ import { own } from "./files.ts";
 import { isProduced, loadManifest } from "./plan.ts";
 import { appendReviews, isTheSameEntry, type NotedReview, overwrittenIn, readReviews } from "./review-log.ts";
 import { designsIn, PREVIEW_STAGE } from "../designs.ts";
+import { endOf } from "../versions.ts";
 import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "../seeds.ts";
 import { whatChangedOnDisk } from "../files-as-made.ts";
 import { withReviewsLocked } from "./reviews-lock.ts";
@@ -50,7 +51,20 @@ function theSameDecision(store: string, { at: _at, ...asked }: NotedReview): Not
   const last = readReviews(store).findLast(({ asset, stage }) => asset === asked.asset && stage === asked.stage);
   if (!last) return undefined;
   const { at: _lastAt, ...leading } = last;
-  return isDeepStrictEqual(leading, asked) ? last : undefined;
+  return isDeepStrictEqual(leading, asked) && !isAnythingOpenSince(store, last) ? last : undefined;
+}
+
+const ENDED_BADLY = new Set(["failed", "produced", "stopped"]);
+
+function isAnythingOpenSince(store: string, { asset, at }: NotedReview): boolean {
+  const isSince = (time: string | undefined) => time !== undefined && Date.parse(time) >= Date.parse(at);
+  const records = Object.values(loadManifest(store, asset)?.rounds ?? {}).flatMap(({ stages }) =>
+    Object.values(stages),
+  );
+  return (
+    records.some((record) => ENDED_BADLY.has(record.state) && isSince(endOf(record))) ||
+    readReviews(store).some((entry) => entry.asset === asset && entry.decision === "redo" && isSince(entry.at))
+  );
 }
 
 const isAnApproval = (entry: NotedReview) => entry.decision === "approved" && !isAnAgentsChoice(entry);

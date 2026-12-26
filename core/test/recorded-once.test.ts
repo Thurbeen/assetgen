@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,8 +11,8 @@ process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "recorded-once-"));
 
 function drawnStore() {
   const world = makeWorld();
-  const picture = stage("concept", { gate: "owner", params: { files: ["one.png"] } });
-  const { code, stderr } = addBatch(world, batch(world, "b1", ["lantern"], [picture]));
+  const drawn = (name: string) => stage(name, { gate: "owner", params: { files: ["one.png"] } });
+  const { code, stderr } = addBatch(world, batch(world, "b1", ["lantern"], [drawn("concept"), drawn("final")]));
   assert.equal(code, 0, stderr);
   cli(world, "run");
   return world.store;
@@ -49,4 +49,39 @@ test("a decision that says something new, or comes after another one, is an entr
   ];
   for (const [nth, more] of asked.entries()) recordReview(store, decided(more), minute(nth));
   assert.equal(readReviews(store).length, asked.length);
+});
+
+test("the same approval is recorded again when something was asked again or ended badly since", () => {
+  type Change = (store: string) => void;
+  const endedOn =
+    (state: string, times: object): Change =>
+    (store) => {
+      const path = join(store, "lantern", "manifest.json");
+      const manifest = JSON.parse(readFileSync(path, "utf8"));
+      Object.assign(manifest.rounds.r1.stages.final, { state, ...times });
+      writeFileSync(path, JSON.stringify(manifest));
+    };
+  const ran = (nth: number) => ({ run: { started_at: minute(0).toISOString(), ended_at: minute(nth).toISOString() } });
+  const redoOfTheFinal: Change = (store) =>
+    recordReview(store, decided({ stage: "final", decision: "redo", comment: "taller" }), minute(2));
+  const changes: [string, Change, number][] = [
+    ["nothing", () => {}, 1],
+    ["another step approved", (store) => recordReview(store, decided({ stage: "final" }), minute(2)), 1],
+    ["a redo of another step", redoOfTheFinal, 2],
+    ["another step failed since", endedOn("failed", ran(3)), 2],
+    ["another step stopped since", endedOn("stopped", { stop: { at: minute(3).toISOString(), reason: "slow" } }), 2],
+    ["another step had failed before", endedOn("failed", ran(0)), 1],
+    ["another step went well since", endedOn("checked", ran(3)), 1],
+  ];
+  const approvals = changes.map(([what, change]) => {
+    const store = drawnStore();
+    recordReview(store, decided(), minute(1));
+    change(store);
+    recordReview(store, decided(), minute(4));
+    return [what, readReviews(store).filter(({ stage }) => stage === "concept").length];
+  });
+  assert.deepEqual(
+    approvals,
+    changes.map(([what, , entries]) => [what, entries]),
+  );
 });

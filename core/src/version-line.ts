@@ -11,7 +11,7 @@ import { isSameStep, type NotAsked, type ReviewAsks, type ReviewItem } from "./r
 import { clipped } from "./setting-differences.ts";
 import { type Changes, changesBetween, modelReported, SHORT_REVISION } from "./version-changes.ts";
 import { isAPicture } from "./two-decisions.ts";
-import { type AssetVersion, lastOfEachStage, totalsOf, type VersionStep, versionsOf } from "./versions.ts";
+import { type AssetVersion, endOf, lastOfEachStage, totalsOf, type VersionStep, versionsOf } from "./versions.ts";
 
 export const NOT_A_VIEW = /^turntable_\d+\.|\.matte\.png$/;
 
@@ -325,8 +325,6 @@ function resultAPersonApproved(reading: Reading, own: VersionStep[]) {
   return { review, later: own.slice(own.indexOf(result) + 1), settles };
 }
 
-const endOf = ({ record: { stop, run } }: VersionStep) => stop?.at ?? run?.ended_at ?? run?.started_at;
-
 function stateSinceAPersonApproved(reading: Reading, own: VersionStep[]): VersionState | undefined {
   const approved = resultAPersonApproved(reading, own);
   if (!approved || own.some(({ record }) => ["running", "queued"].includes(record.state))) return undefined;
@@ -335,7 +333,7 @@ function stateSinceAPersonApproved(reading: Reading, own: VersionStep[]): Versio
   if (own.some((step) => asks.some(isSameStep(step)))) return undefined;
   if (later.some((step) => asksNothing.some(isSameStep(step)))) return undefined;
   const isStillOpen = (step: VersionStep) => {
-    const at = step.record.state === "redo" ? lastReviewOf(reading, step)?.at : endOf(step);
+    const at = step.record.state === "redo" ? lastReviewOf(reading, step)?.at : endOf(step.record);
     const isSinceTheApproval = at !== undefined && Date.parse(at) >= Date.parse(review.at);
     return later.includes(step) || !settles(step) || isSinceTheApproval;
   };
