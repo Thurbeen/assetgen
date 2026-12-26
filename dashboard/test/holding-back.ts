@@ -7,7 +7,12 @@ export async function holdingBack(
   held: Set<string>,
   asked: string[],
   streams: Set<ServerResponse>,
-): Promise<{ front: Server; base: string; release: (path: string) => void }> {
+): Promise<{
+  front: Server;
+  base: string;
+  release: (path: string) => void;
+  isHolding: (path: string) => boolean;
+}> {
   let waiting: { path: string; answer: () => void }[] = [];
   const release = (path: string) => {
     held.delete(path);
@@ -37,5 +42,6 @@ export async function holdingBack(
   });
   front.listen(0, "127.0.0.1");
   await once(front, "listening");
-  return { front, release, base: `http://127.0.0.1:${(front.address() as AddressInfo).port}` };
+  const isHolding = (path: string) => waiting.some((one) => one.path === path);
+  return { front, release, isHolding, base: `http://127.0.0.1:${(front.address() as AddressInfo).port}` };
 }
