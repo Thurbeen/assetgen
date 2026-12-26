@@ -26,13 +26,13 @@ function replacementOf({ asset, run, step }: Row, assets: Assets, kinds: Map<str
     .filter((other) => other.batch !== run.batch)
     .flatMap((other) => stagesOf(other).map((made) => ({ batch: other.batch, made })))
     .filter(({ made }) => isMade(made) && made.ended_at !== undefined && made.ended_at > failedAt);
-  const missing = stagesOf(run).filter(({ state }) => state !== "done");
+  const missing = stagesOf(run).filter((each) => each === failed || each.state !== "done");
   const isMadeSince = (stage: string) => {
     const kind = kinds.get(stage);
     const wanted = missing.filter((each) => kinds.get(each.stage) === kind).length;
     return kind !== undefined && since.filter(({ made }) => kindMade(made) === kind).length >= wanted;
   };
-  if (![step, ...missing].every(({ stage }) => isMadeSince(stage))) return undefined;
+  if (!missing.every(({ stage }) => isMadeSince(stage))) return undefined;
   return since.findLast(({ made }) => kindMade(made) === kinds.get(step.stage))?.batch;
 }
 

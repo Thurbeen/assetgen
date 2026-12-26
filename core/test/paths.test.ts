@@ -286,6 +286,26 @@ describe("a batch that a newer one replaced", () => {
     assert.equal(replacementIn(world, "old"), undefined, "one model does not stand for two steps");
   });
 
+  test("is not one whose check failed before a step that nothing has made since", () => {
+    const world = makeWorld();
+    const whole = { sculpt: MODEL, rig: MODEL };
+    queue(world, "old", [asset("mug", whole), asset("fan", whole)], ["sculpt", "rig"]);
+    run(world, "old");
+    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
+    run(world, "meshes");
+    const report = stepsReport(world.store);
+    const old = report.assets.find(({ id }) => id === "mug")?.runs.find(({ batch }) => batch === "old");
+    const [sculpt, rig] = (old?.steps ?? []).filter(({ kind }) => kind === "stage");
+    assert.ok(old && sculpt && rig);
+    rig.state = "queued";
+    old.steps.push({ ...sculpt, id: "check", kind: "gate", gate: "checks", state: "failed", outputs: [] });
+    const line = pathsOf(report)
+      .paths.flatMap(({ batches }) => batches)
+      .find(({ name }) => name === "old");
+    assert.equal(line?.failed, 1);
+    assert.equal(line?.replaced_by, undefined, "one mesh does not stand for the model and its rig");
+  });
+
   test("is not one with a job of another asset still to run", () => {
     const world = makeWorld();
     const fan = asset("fan", { sketch: PICTURE });
