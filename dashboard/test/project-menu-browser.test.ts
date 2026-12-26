@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
+import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { emptyProject } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -55,5 +55,24 @@ describe("the project menu keeps what the click did when the page redraws right 
       };
       assert.equal(await clickThenRedraw("Renamed"), true);
       assert.equal(await clickThenRedraw("Again"), false);
+    });
+
+  for (const [how, close] of [
+    ["Escape", () => browser.key("Escape")],
+    ["a click outside", () => browser.evaluate("document.querySelector('main').click()")],
+  ] as const)
+    test(`${how} closes it while its projects are still being read`, async () => {
+      await browser.viewport(VIEWPORTS[0] as Viewport);
+      await browser.open(`${base}/p/demo/activity`, `${MENU} && window.lastUpdate`);
+      await sleep(500);
+      await browser.evaluate(`{
+        const read = window.fetch;
+        window.fetch = (...request) => String(request[0]).endsWith("/api/start") ? new Promise(() => {}) : read(...request);
+      }`);
+      await browser.evaluate(`${MENU}.querySelector("summary").click()`);
+      await sleep(100);
+      assert.equal(await browser.evaluate(`${MENU}.open`), true);
+      await close();
+      await browser.until(`!${MENU}.open`, "the menu to close", 2000);
     });
 });

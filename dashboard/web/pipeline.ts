@@ -101,6 +101,17 @@ let base = "";
 let notify: (message: string, tone?: string) => void = () => {};
 let rerender: () => void = () => {};
 
+export function rememberPipelineFold(fold: HTMLDetailsElement, isOpen: boolean) {
+  const key = fold.classList.contains("pl-advanced") ? "pl-advanced" : fold.dataset.openKey;
+  if (!key) return;
+  if (isOpen) return void editor.open.add(key);
+  editor.open.delete(key);
+  const all = fold.dataset.openAll;
+  if (!all || !editor.open.delete(all)) return;
+  for (const other of document.querySelectorAll<HTMLDetailsElement>(`details[data-open-all="${all}"][open]`))
+    if (other !== fold && other.dataset.openKey) editor.open.add(other.dataset.openKey);
+}
+
 export function initPipeline(options: {
   base: string;
   toast: (message: string, tone?: string) => void;
@@ -109,22 +120,6 @@ export function initPipeline(options: {
   base = options.base;
   notify = options.toast;
   rerender = options.render;
-  document.addEventListener(
-    "toggle",
-    (event) => {
-      const details = event.target;
-      if (!(details instanceof HTMLDetailsElement)) return;
-      const key = details.classList.contains("pl-advanced") ? "pl-advanced" : details.dataset.openKey;
-      if (!key) return;
-      if (details.open) return void editor.open.add(key);
-      editor.open.delete(key);
-      const all = details.dataset.openAll;
-      if (!all || !editor.open.delete(all)) return;
-      for (const other of document.querySelectorAll<HTMLDetailsElement>(`details[data-open-all="${all}"][open]`))
-        if (other.dataset.openKey) editor.open.add(other.dataset.openKey);
-    },
-    true,
-  );
   document.addEventListener("pointerdown", startDrag);
   document.addEventListener("pointermove", moveDrag);
   document.addEventListener("pointerup", endDrag);

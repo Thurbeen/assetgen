@@ -20,6 +20,7 @@ import {
   RTX_4090,
   rentalWorld,
   rentedBatch,
+  sayTheMachinesEndedAnHourAgo,
   startProvider,
   writeSettings,
 } from "../../core/test/rental/support.ts";
@@ -473,4 +474,36 @@ describe("thurcast status keeps what the provider answered", () => {
       await runner.exited;
     }
   });
+});
+
+test("a step whose rented machine is deleted is not running, also while another batch runs", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider));
+  const config = join(tempDir("status-cut-short"), "dashboard.json");
+  writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
+  const at = { world, config };
+  const isRunning = (name: string) => statusOf(at).running.some((each) => each.batch === name);
+  addBatch(world, rentedBatch("cut", ["anvil"], { sleep_ms: 60_000 }));
+  const first = cliStart(world, "run");
+  await until(() => isRunning("cut"), "the rented step to run");
+  first.child.kill("SIGKILL");
+  await first.exited;
+  assert.equal(coreCli(world, "rentals", "watchdog").code, 0);
+  sayTheMachinesEndedAnHourAgo(world);
+
+  const release = join(tempDir("status-cut-short"), "go");
+  addBatch(world, batch(world, "other", ["barrel"], [stage("concept", { params: { hold_until_file: release } })]));
+  const second = cliStart(world, "run", "--batch", "other");
+  try {
+    await until(() => isRunning("other"), "the other batch to run");
+    assert.equal(isRunning("cut"), false);
+    const { standing, reason, next } = standingOf(statusOf(at), "cut") ?? {};
+    assert.equal(standing, "ready to start");
+    assert.match(reason ?? "", /^stopped, not finished: its rented machine is deleted; another run is working/);
+    assert.equal(next, "thurcast batch run cut");
+  } finally {
+    writeFileSync(release, "");
+    await second.exited;
+  }
 });

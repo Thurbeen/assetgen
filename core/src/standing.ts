@@ -46,6 +46,7 @@ export type NextStep =
 export type BatchRow = BatchStanding & {
   step?: NextStep;
   later?: string;
+  cut_short?: string;
   refusal?: RefusedStart;
   failedCheck?: { asset: string; stage: string; count: number };
 };
@@ -259,6 +260,12 @@ function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Sta
     return runnerWorks
       ? { standing: "running" }
       : { standing: "ready to start", reason: "its runner ended while it ran", next: startOf(name), step: "start" };
+  const cutShort = batch.find(({ step }) => step.cut_short)?.step.cut_short;
+  if (cutShort) {
+    const start = startNow(name, runnerWorks);
+    const reason = [cutShort, start.reason].filter(Boolean).join("; ");
+    return { ...start, standing: "ready to start", next: startOf(name), reason, cut_short: cutShort };
+  }
   const failed = batch.filter((row) => isFailed(rows, row));
   if (failed.length) return failedStand(name, rows, failed, runnerWorks);
   if (waiting.some((each) => each.batch === name)) return { standing: "waiting for you", step: "review" };

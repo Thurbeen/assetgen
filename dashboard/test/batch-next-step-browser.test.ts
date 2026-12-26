@@ -9,6 +9,7 @@ import {
   type RentalSettings,
   rentalWorld,
   rentedBatch,
+  sayTheMachinesEndedAnHourAgo,
   startProvider,
   writeSettings,
 } from "../../core/test/rental/support.ts";
@@ -249,6 +250,28 @@ test("a machine that starts is shown as running, and one that ended before its f
   const text = await browser.evaluate<string>(textOf(ROW));
   assert.match(text, /cost \$\d+\.\d\d/);
   assert.doesNotMatch(text, /Nothing was charged|did not rent out/);
+});
+
+test("a batch cut short says why also while another run works", { skip }, async (t) => {
+  const { world, browser, open } = await activity(t, { never_finish: true });
+  const first = cliStart(world, "run");
+  await open();
+  await browser.until(`${ROW}.dataset.standing === "running"`, "the rented step to run");
+  first.child.kill("SIGKILL");
+  await first.exited;
+  assert.equal(cli(world, "rentals", "watchdog").code, 0);
+  sayTheMachinesEndedAnHourAgo(world);
+  const release = join(tempDir("other"), "go");
+  addBatch(world, batch(world, "other", ["bell"], [stage("train", { params: { hold_until_file: release } })]));
+  const second = cliStart(world, "run", "--batch", "other");
+  try {
+    await browser.until(`${rowOf("other")}?.dataset.standing === "running"`, "the other batch to run");
+    const text = await browser.evaluate<string>(textOf(ROW));
+    assert.match(text, /ready to start.*its rented machine is deleted.*It starts with the next run/s);
+  } finally {
+    writeFileSync(release, "");
+    await second.exited;
+  }
 });
 
 test("each row offers only a step that can work", { skip }, async (t) => {

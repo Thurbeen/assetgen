@@ -97,9 +97,10 @@ export function home(input: HomeInput) {
   ];
 
   const stopped = stagesOf(sound.filter(({ step }) => step.state === "stopped")).map((group): HomeItem => {
-    const reason = (group[0] as Located).step.detail.replace(/^stopped: ?/, "");
+    const { detail, cut_short: cutShort } = (group[0] as Located).step;
+    const reason = detail.replace(/^stopped: ?/, "");
     return {
-      text: `${subject(group)}: stopped by you${reason ? ` (${reason})` : ""}`,
+      text: `${subject(group)}: ${cutShort ?? `stopped by you${reason ? ` (${reason})` : ""}`}`,
       who: "you",
       action: runsLink,
     };

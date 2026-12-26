@@ -63,6 +63,7 @@ import {
   type Stage,
   editedVersion,
   stageEdit,
+  rememberPipelineFold,
 } from "./pipeline.ts";
 import { choose, controlled, forgetSecret } from "./ask.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
@@ -560,6 +561,7 @@ type BatchStanding = {
   reason?: string;
   step?: "release" | "start" | "stop waiting" | "review" | "limits" | "keys" | "rental settings" | "rerun" | "machine";
   later?: string;
+  cut_short?: string;
   refusal?: RefusedStart;
   failedCheck?: { asset: string; stage: string; count: number };
 };
@@ -1278,6 +1280,12 @@ function toggleSwitcher(open: boolean) {
     );
 }
 
+function closeSwitcher() {
+  state.switcherOpen = false;
+  document.querySelector("#bar .switcher")?.removeAttribute("open");
+  render();
+}
+
 function titleCounts(): string {
   const counts = state.summary?.counts;
   const parts = [
@@ -1480,17 +1488,9 @@ function leaveComment(left: string, box?: HTMLTextAreaElement) {
   }
   const [asset, round] = left.split("|");
   const wasSent = state.pending?.asset === asset && state.pending.round === round;
-  if (wasSent || !reviewing()) return;
-  const shown = box?.dataset.belongsTo ?? "";
   const written = state.drafts[left];
-  if (box && written?.text && openAsset() === asset && !state.drafts[shown]?.text) {
-    state.drafts[shown] = written;
-    delete state.drafts[left];
-    box.value = written.text;
-    toast(`${asset} has a new version. Look at it, then click your comment to send or change it.`, "error");
-    return;
-  }
-  const kept = written?.text ? " Your comment was not sent. It is kept with that image." : "";
+  if (wasSent || !written || !reviewing()) return;
+  const kept = written.text ? " Your comment was not sent. It is kept with that image." : "";
   const next = box ? " Click the comment box to write about the image shown now." : "";
   if (kept || next) toast(`The page moved on from ${asset}.${kept}${next}`, "error");
 }
@@ -1534,8 +1534,9 @@ function patch(region: HTMLElement, html: string) {
   if (commented && again instanceof HTMLTextAreaElement && again.dataset.belongsTo !== commented) {
     leaveComment(commented, again);
   } else if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
-    again.value = typed.value;
-    again.readOnly = typed.readOnly;
+    const wasTakenOver = Boolean(commented && again.value && again.value !== typed.value);
+    if (!commented) again.value = typed.value;
+    again.readOnly = typed.readOnly || wasTakenOver;
     again.focus({ preventScroll: true });
     if (typed.caret !== null) again.setSelectionRange(typed.caret, typed.end);
   } else again.focus({ preventScroll: true });
@@ -1546,11 +1547,11 @@ function refreshAgo() {
     el.textContent = state.lastUpdate ? ago(state.lastUpdate) : "…";
 }
 
-let aButtonIsPressed = false;
+let aControlIsPressed = false;
 let redrawWaitsForTheRelease = false;
 
 function releaseThePress() {
-  aButtonIsPressed = false;
+  aControlIsPressed = false;
   if (redrawWaitsForTheRelease) setTimeout(render);
 }
 
@@ -1558,17 +1559,16 @@ document.addEventListener(
   "pointerdown",
   (event) => {
     releaseThePress();
-    aButtonIsPressed =
-      event.button === 0 && route() === "inbox" && Boolean((event.target as Element).closest?.("button"));
+    aControlIsPressed = event.button === 0 && Boolean((event.target as Element).closest?.("button, a, summary"));
   },
   true,
 );
-for (const released of ["pointerup", "pointercancel", "keydown"])
+for (const released of ["pointerup", "pointercancel", "dragend", "contextmenu", "keydown"])
   window.addEventListener(released, releaseThePress, true);
 window.addEventListener("blur", releaseThePress);
 
 function render() {
-  if (aButtonIsPressed) {
+  if (aControlIsPressed) {
     redrawWaitsForTheRelease = true;
     return;
   }
@@ -2042,6 +2042,24 @@ function draft() {
   return state.drafts[key];
 }
 
+const onItsWay = new Set<string>();
+const isRigPoseRound = (round: string) => round.startsWith("rig-pose:");
+
+function takeOverComment(item: ReviewItem) {
+  const shown = reviewKey(item);
+  if (state.drafts[shown]?.text.trim()) return;
+  const pending = state.pending && `${state.pending.asset}|${state.pending.round}`;
+  const earlier = Object.keys(state.drafts).findLast((key) => {
+    const [asset, round] = key.split("|");
+    const isSameImage = asset === item.asset && isRigPoseRound(round) === isRigPoseRound(item.round);
+    return isSameImage && key !== shown && key !== pending && !onItsWay.has(key) && state.drafts[key].text.trim();
+  });
+  if (!earlier) return;
+  state.drafts[shown] = state.drafts[earlier];
+  delete state.drafts[earlier];
+  toast(`${item.asset} has a new version. Look at it, then click your comment to send or change it.`, "error");
+}
+
 const keepComment = (box: HTMLTextAreaElement) => {
   state.drafts[box.dataset.belongsTo ?? ""] = { text: box.value };
 };
@@ -2177,6 +2195,7 @@ function reviewView(): string {
   if (!item) {
     return `${header}${banner}${caughtUp(qaBacklog(state.review))}`;
   }
+  takeOverComment(item);
   const views = Object.keys(item.views);
   if (!views.includes(state.reviewView)) state.reviewView = views[0];
   const shown = item.views[state.reviewView];
@@ -2222,7 +2241,7 @@ function reviewView(): string {
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
       ${approvedViews.length ? `<p class="meta" id="reopen-rule">Only the views you tag with @ are redrawn: the other approved views stay as they are. A comment with no tag reopens every view.</p>` : ""}
-      <textarea id="comment-text" data-belongs-to="${esc(reviewKey(item))}" ${approvedViews.length ? `aria-describedby="reopen-rule" ` : ""}enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">${esc(draft().text)}</textarea>
+      <textarea id="comment-text" data-belongs-to="${esc(reviewKey(item))}" ${approvedViews.length ? `aria-describedby="reopen-rule" ` : ""}enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">\n${esc(draft().text)}</textarea>
       <div class="tag-menu" id="tag-menu" hidden></div>
       <div class="tag-help" id="tag-help"></div>
       <button class="btn reject block" data-action="comment">${icon("comment")} Send comment <kbd>Ctrl ↵</kbd></button>
@@ -2941,6 +2960,8 @@ function toast(message: string, tone = "", action?: ToastAction, lastsMs = actio
 }
 
 async function commit(pending: Pending) {
+  const decided = `${pending.asset}|${pending.round}`;
+  onItsWay.add(decided);
   let recorded = false;
   try {
     const res = await post(`${BASE}/api/decisions`, {
@@ -2958,10 +2979,15 @@ async function commit(pending: Pending) {
   } catch {
     toast(`Not recorded: ${pending.asset} could not reach the dashboard. Try again.`, "error");
   }
-  const decided = `${pending.asset}|${pending.round}`;
-  const hasMore = pending.body.decision === "comment" && state.drafts[decided]?.text.trim() !== pending.body.text;
+  onItsWay.delete(decided);
+  const written = state.drafts[decided]?.text.trim();
   if (!recorded) showAsset(pending.asset, pending.round);
-  else if (!hasMore) delete state.drafts[decided];
+  else if (written === pending.body.text) delete state.drafts[decided];
+  else if (written && pending.body.decision === "approve")
+    toast(
+      `${pending.asset} is approved. Your comment on it was not sent.${isRigPoseRound(pending.round) ? "" : " It is kept on the page of the asset."}`,
+      "error",
+    );
   if (state.pending === pending) state.pending = undefined;
   try {
     state.review = await getJson<Review>("/api/review");
@@ -3609,15 +3635,6 @@ function trapFocus(event: KeyboardEvent) {
   }
 }
 
-document.addEventListener(
-  "toggle",
-  (event) => {
-    if (event.target instanceof HTMLDetailsElement && event.target.classList.contains("provenance"))
-      state.provenanceOpen = event.target.open;
-  },
-  true,
-);
-
 const openRowMenus = () => [...document.querySelectorAll<HTMLDetailsElement>("details.row-menu[open]")];
 
 function closeRowMenusOutside(target: Node) {
@@ -3638,8 +3655,7 @@ document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   closeRowMenusOutside(target);
   if (state.switcherOpen && !target.closest(".switcher")) {
-    toggleSwitcher(false);
-    render();
+    closeSwitcher();
   }
   const nav = target.closest<HTMLAnchorElement>("a[data-nav]");
   if (nav && !event.metaKey && !event.ctrlKey) {
@@ -3949,8 +3965,7 @@ document.addEventListener("keydown", (event) => {
     (event.target instanceof HTMLInputElement && !event.target.closest(".mv-moment")) ||
     event.target instanceof HTMLSelectElement;
   if (state.switcherOpen && event.key === "Escape") {
-    toggleSwitcher(false);
-    render();
+    closeSwitcher();
     document.querySelector<HTMLElement>("#bar .switcher summary")?.focus();
     return;
   }
@@ -4121,7 +4136,9 @@ function rememberFold(fold: HTMLDetailsElement, isOpen: boolean) {
   if (name === "fullAnswer") state.fullAnswersOpen[isOpen ? "add" : "delete"](batch);
   if (name === "styleEditOpen") state.styleEditOpen = isOpen;
   if (keepOpen) state.openFolds[isOpen ? "add" : "delete"](keepOpen);
+  if (fold.matches(".provenance")) state.provenanceOpen = isOpen;
   if (fold.matches(".switcher") && isOpen !== state.switcherOpen) toggleSwitcher(isOpen);
+  rememberPipelineFold(fold, isOpen);
 }
 
 document.addEventListener(
@@ -5344,6 +5361,7 @@ function batchText(batch: BatchStanding, wait: RentalWait | undefined): string {
   if (standing === "failed") return failedText(batch);
   if (step === "release")
     return `<p>Nothing starts until you release it.${reason ? ` <span class="note">${esc(reason)}</span>` : ""}</p>`;
+  if (batch.cut_short) return `<p>${esc(batch.cut_short)}</p>`;
   const isExplainedBelow = standing === "ready to start" && batch.later !== undefined;
   return reason && !isExplainedBelow ? `<p>${esc(reason)}</p>` : "";
 }
