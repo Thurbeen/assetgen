@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { failureOf, isStillMade, lightEnough, makeStill, stillFolder, whyNothingCanDraw } from "../src/model-still.ts";
+import { failureOf, lightEnough, makeStill, stillFolder, stillOf, whyNothingCanDraw } from "../src/model-still.ts";
+import { sha256Of } from "../src/references/library.ts";
+import { cube, scratchFolder, writeGlb, writePng } from "./mesh/shapes.ts";
 import { tempDir } from "./runner/support.ts";
 
 const STARTED_AT_FIELD = 19;
@@ -72,11 +74,51 @@ test("a still or a failure of an older maker is not used, and is removed when th
   for (const file of older) writeFileSync(file, JSON.stringify({ why: "an older reason", model: "" }));
   const notAStill = join(folder, "notes.png");
   writeFileSync(notAStill, "");
-  assert.equal(isStillMade(model.sha256), false);
+  assert.equal(
+    stillOf(model.sha256, () => model.file),
+    undefined,
+  );
   blenderThat("exit 3");
   assert.match((await makeStill(model)) ?? "", /^Blender could not draw the model: /);
   assert.deepEqual(older.filter(existsSync), []);
   assert.ok(existsSync(notAStill));
+});
+
+test("only the still of a model with a glow texture is drawn again after the look of glow changed", async () => {
+  const folder = stillFolder();
+  mkdirSync(folder, { recursive: true });
+  const png = readFileSync(writePng(scratchFolder(), "texture", 4, 4, () => [90, 90, 90, 255]));
+  const modelWith = async (name: string, textures: object) => {
+    const file = await writeGlb(scratchFolder(), name, [{ ...cube(), baseColourPng: png, ...textures }]);
+    const sha256 = sha256Of(readFileSync(file));
+    const earlier = join(folder, `${sha256}.look-2.png`);
+    writeFileSync(earlier, "an earlier still");
+    return { sha256, file, earlier };
+  };
+  const anvil = await modelWith("anvil", {});
+  const lantern = await modelWith("lantern", { glowPng: png });
+  blenderThat(`dir=$(dirname "$(for last; do :; done; echo "$last")"); echo drawn >>"${cache}/log"
+echo new >"$dir/out/still.png"
+echo '{"version":2,"job_key":"${lantern.sha256}","status":"ok","outputs":{},"metrics":{},"model_revision":null,"tool_versions":{}}' >"$dir/result.json"`);
+
+  assert.deepEqual(
+    stillOf(anvil.sha256, () => anvil.file),
+    { made: anvil.earlier, maker: "look-2" },
+  );
+  assert.equal(
+    stillOf(lantern.sha256, () => lantern.file),
+    undefined,
+  );
+  for (const { sha256, file } of [anvil, lantern, lantern]) assert.equal(await makeStill({ sha256, file }), undefined);
+  assert.equal(readFileSync(join(cache, "log"), "utf8"), "drawn\n");
+  const still = stillOf(lantern.sha256, () => lantern.file);
+  assert.equal(readFileSync(still?.made ?? "", "utf8"), "new\n");
+  assert.equal(existsSync(lantern.earlier), false);
+  rmSync(lantern.file);
+  assert.deepEqual(
+    stillOf(lantern.sha256, () => undefined),
+    still,
+  );
 });
 
 test("a mesh too large to draw gives way to the lighter model beside it, or says its size", () => {

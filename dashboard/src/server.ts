@@ -41,7 +41,6 @@ import { bulkReviewsWritten } from "./bulk-review.ts";
 import { smallPicture, storedPicture, pictureTag, versionOf } from "./small-pictures.ts";
 import { drawingOf, PREVIEW_WIDTH, previewsInStore, recordedModel } from "./model-previews.ts";
 import { putInLine } from "./still-line.ts";
-import { isStillMade } from "../../core/src/model-still.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { askReport, askText, startOfEveryProject, storeWritten, type Told } from "./reports.ts";
 import type { ReportName } from "./report-answers.ts";
@@ -212,7 +211,7 @@ function tellOfStill(config: Config, model: string) {
   const open = [...liveStreams].filter(([, project]) => project === config.id);
   if (!open.length) return;
   const recorded = recordedModel(config, model);
-  const needsItsSource = !recorded || !isStillMade(recorded.sha256);
+  const needsItsSource = !recorded || !("made" in drawingOf(config, model, recorded));
   const preview = previewsInStore(config, needsItsSource ? readQueue(config.store) : [])(model);
   for (const [res] of open) res.write(`event: still\ndata: ${JSON.stringify({ model, preview })}\n\n`);
 }

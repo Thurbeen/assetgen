@@ -6,6 +6,7 @@ import type { Job } from "./documents.ts";
 import { lock } from "./runner/lock.ts";
 import type { Worker } from "./runner/schema.ts";
 import { JOB_FILE, runOnWorker, stopLeftWorker, WorkerToldToStop } from "./runner/transport.ts";
+import { gltfIn } from "./stamp.ts";
 import { blenderWorker, findBlender, STAGE_OF_OPERATION } from "./workers/blender/index.ts";
 
 export type ModelFile = { sha256: string; file: string };
@@ -17,14 +18,15 @@ const LONGEST_MINUTES = 15;
 const LONGEST_REASON = 160;
 const LOWEST_PRIORITY = ["/usr/bin/nice", "-n", "19"];
 const STILL = "still.png";
-export const STILL_MAKER = "look-2";
+const STILL_MAKER = "look-2";
+const GLOW_STILL_MAKER = "look-2-glow";
 const LOCK_NAME = `${NAME}-model-still`;
 const SHA256 = /^[0-9a-f]{64}$/;
 const STILL_OF_THE_FIRST_MAKER = /^[0-9a-f]{64}\.(png|json)$/;
 
 export const stillFolder = () => join(cacheRoot(), "model-stills");
 const jobFolders = () => join(cacheRoot(), "model-still-jobs");
-export const stillFile = (sha256: string) => join(stillFolder(), `${sha256}.${STILL_MAKER}.png`);
+const stillFile = (sha256: string, maker: string) => join(stillFolder(), `${sha256}.${maker}.png`);
 const failureFile = (sha256: string) => join(stillFolder(), `${sha256}.${STILL_MAKER}.json`);
 
 const markOf = (file: string): string | undefined => {
@@ -32,7 +34,29 @@ const markOf = (file: string): string | undefined => {
   return found && [found.ino, found.size, found.mtimeNs].join("-");
 };
 
-export const isStillMade = (sha256: string) => existsSync(stillFile(sha256));
+const glowOfModel = new Map<string, boolean>();
+
+type FileToDraw = () => string | undefined;
+
+function hasGlowTexture(sha256: string, fileToDraw: FileToDraw): boolean {
+  const known = glowOfModel.get(sha256);
+  if (known !== undefined) return known;
+  const file = fileToDraw();
+  const gltf = file && (gltfIn(file) as { materials?: { emissiveTexture?: unknown }[] } | undefined);
+  if (!gltf) return false;
+  const found = (gltf.materials ?? []).some(({ emissiveTexture }) => emissiveTexture !== undefined);
+  glowOfModel.set(sha256, found);
+  return found;
+}
+
+export type Still = { made: string; maker: string };
+
+export function stillOf(sha256: string, fileToDraw: FileToDraw): Still | undefined {
+  const plain = { made: stillFile(sha256, STILL_MAKER), maker: STILL_MAKER };
+  if (existsSync(plain.made) && !hasGlowTexture(sha256, fileToDraw)) return plain;
+  const glowing = { made: stillFile(sha256, GLOW_STILL_MAKER), maker: GLOW_STILL_MAKER };
+  return existsSync(glowing.made) ? glowing : undefined;
+}
 
 export function failureOf({ sha256, file }: ModelFile): string | undefined {
   try {
@@ -138,7 +162,9 @@ async function draw({ sha256, file }: ModelFile): Promise<void> {
       signal,
     });
     if (status !== "ok") throw new Error(error);
-    await keepInFolder(stillFile(sha256), (temporary) => rename(join(dir, job.output_dir, STILL), temporary));
+    const maker = hasGlowTexture(sha256, () => file) ? GLOW_STILL_MAKER : STILL_MAKER;
+    await keepInFolder(stillFile(sha256, maker), (temporary) => rename(join(dir, job.output_dir, STILL), temporary));
+    if (maker === GLOW_STILL_MAKER) await rm(stillFile(sha256, STILL_MAKER), { force: true });
   } catch (error) {
     throw limit.aborted ? new Error(`it took longer than ${LONGEST_MINUTES} minutes`) : error;
   } finally {
@@ -156,7 +182,7 @@ export async function makeStill(model: ModelFile): Promise<string | undefined> {
   if (!SHA256.test(model.sha256)) return "the record of the model holds no hash of its file";
   const held = await lock(LOCK_NAME, "a still of a 3D model");
   try {
-    if (isStillMade(model.sha256)) return undefined;
+    if (stillOf(model.sha256, () => model.file)) return undefined;
     const known = failureOf(model) ?? whyNothingCanDraw();
     if (known) return known;
     const mark = markOf(model.file);

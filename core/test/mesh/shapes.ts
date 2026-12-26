@@ -17,6 +17,8 @@ export type Shape = {
   withoutIndices?: boolean;
   material?: string;
   baseColourPng?: Uint8Array;
+  glowPng?: Uint8Array;
+  glowFactor?: Point;
   vertexColour?: Point;
 };
 
@@ -172,6 +174,12 @@ export async function writeGlb(
       material.setBaseColorTexture(
         document.createTexture(materialName).setImage(shape.baseColourPng).setMimeType("image/png"),
       );
+    if (shape.glowPng)
+      material
+        .setEmissiveFactor(shape.glowFactor ?? [1, 1, 1])
+        .setEmissiveTexture(
+          document.createTexture(`${materialName}-glow`).setImage(shape.glowPng).setMimeType("image/png"),
+        );
     const corners = shape.withoutIndices ? shape.triangles.flat() : null;
     const positions = corners ? corners.map((corner) => shape.positions[corner] ?? [0, 0, 0]) : shape.positions;
     const uvs = corners && shape.uvs ? corners.map((corner) => shape.uvs?.[corner] ?? [0, 0]) : shape.uvs;

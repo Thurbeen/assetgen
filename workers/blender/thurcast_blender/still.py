@@ -5,6 +5,7 @@ import numpy
 from mathutils import Matrix, Vector
 
 from . import render, scene
+from .glow import show_colour_and_glow
 from .jobs import JobFolder, Metrics, OperationFailure
 
 type Colour = tuple[float, float, float]
@@ -106,6 +107,7 @@ def run(job: JobFolder) -> Metrics:
     if has_only_vertex_colours(parts):
         scene.current().display.shading.color_type = "VERTEX"
     scene.current().view_settings.gamma = LIFT_OF_DARK_TONES
+    show_colour_and_glow(parts)
     turn = camera_turn()
     light_as_the_viewer_does(turn)
     camera_on(parts, turn)
