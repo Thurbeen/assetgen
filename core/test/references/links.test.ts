@@ -126,3 +126,15 @@ test("a group is not proposed when two links together name exactly its ideas", a
   assert.equal(rowsFor(store, "rope-coil").length, 2);
   assert.deepEqual((await proposeFromIdeas(store, PROJECT, AGENT)).added, []);
 });
+
+test("a group is not proposed when the list and a link together name exactly its ideas", async () => {
+  const { store } = makeWorld();
+  const ready = { group: "Lights", state: "ready", by: PERSON } as const;
+  const written = await addReference(store, { ...ready, title: "Glow", note: "Warm glow" });
+  const drawn = await addReference(store, { ...ready, title: "Glass", bytes: await flatPng("#207040") });
+  const [row] = (await proposeAssets(store, PROJECT, [lantern([written.id])], PERSON)).added;
+  assert.ok(row);
+  await createProposed(store, PROJECT, row);
+  await linkToIdeasOfPictures(store, [{ asset: "lantern", sha256s: [drawn.picture?.sha256 ?? ""] }], AGENT);
+  assert.deepEqual((await proposeFromIdeas(store, PROJECT, AGENT)).added, []);
+});

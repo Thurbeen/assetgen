@@ -15,7 +15,7 @@ const ideasOf = (proposals: Proposal[], asset: string) =>
 
 export const ideasByLinkedAsset = (proposals: Proposal[]): string[][] => {
   const links = proposals.filter(isOnlyALink);
-  return [...new Set(links.map(({ name }) => name))].map((asset) => [...new Set(ideasOf(links, asset))]);
+  return [...new Set(links.map(({ name }) => name))].map((asset) => [...new Set(ideasOf(proposals, asset))]);
 };
 
 export type Linked = { asset: string; entries: string[] };
