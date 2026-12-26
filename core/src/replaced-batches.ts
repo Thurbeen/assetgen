@@ -106,14 +106,14 @@ function judgeRun(
     since === undefined ? runs.indexOf(other) > at : (ended_at ?? "") > since;
   const others = runs.filter(({ batch }) => batch !== run.batch);
   const own = new Set(pathsOfRun(run));
-  const models = others.flatMap((other) =>
+  const modelsOfOthers = others.flatMap((other) =>
     stagesOf(other)
-      .filter((step) => isModel(step) && isAccepted(other, step) && isAfter(step, other))
-      .filter(({ outputs }) => outputs.every(({ path }) => !own.has(path)))
+      .filter((step) => isModel(step) && step.outputs.every(({ path }) => !own.has(path)))
       .map((step) => ({ batch: other.batch, step, run: other })),
   );
-  const modelsNotKnownToBeEarlier = others.flatMap((other) =>
-    stagesOf(other).filter((step) => isModel(step) && (isAfter(step, other) || step.ended_at === undefined)),
+  const models = modelsOfOthers.filter(({ step, run: other }) => isAccepted(other, step) && isAfter(step, other));
+  const modelsNotKnownToBeEarlier = modelsOfOthers.filter(
+    ({ step, run: other }) => step.ended_at === undefined || isAfter(step, other),
   );
   const finished = others.filter((other) => !other.stop && finishedAfter(other, runs, isAfter, store));
   const used = new Set<Step>();
@@ -162,8 +162,8 @@ function judgeRun(
     const unused = models.filter(({ step }) => !used.has(step));
     const placeInItsBatch = left.length === stagesOf(run).length ? left.indexOf(missing) : undefined;
     const alike = unused.filter(({ step, run: other }) => stagesOf(other).indexOf(step) === placeInItsBatch);
-    const newest = alike.at(-1) ?? unused.at(-1);
-    if (!newest || makesNoModel(missing.stage))
+    const newestUnused = alike.at(-1) ?? unused.at(-1);
+    if (!newestUnused || makesNoModel(missing.stage))
       return {
         asset,
         missing,
@@ -172,9 +172,11 @@ function judgeRun(
       };
     const takesTheCurrent = meets(picturesTaken(missing), drawn.current);
     const takesOnlyTheCurrent = takesTheCurrent && !takesAnOlderPicture(missing, drawn);
-    const onlyOtherVersionsCameLater = modelsNotKnownToBeEarlier.every((step) =>
-      comesOnlyFromOtherVersions(step, runs, drawn),
+    const maybeOfThisVersion = modelsNotKnownToBeEarlier.filter(
+      ({ step }) => !comesOnlyFromOtherVersions(step, runs, drawn),
     );
+    const isNamed = !takesOnlyTheCurrent || maybeOfThisVersion.some(({ step }) => step === newestUnused.step);
+    const newest = isNamed ? newestUnused : (maybeOfThisVersion.at(-1) ?? newestUnused);
     const comparedPictures = (): PicturesCompared => {
       const [own, pictures] = [picturesTaken(missing), picturesTaken(newest.step)];
       if (!pictures.length || !own.length) return "unknown";
@@ -185,7 +187,7 @@ function judgeRun(
     return {
       asset,
       missing,
-      ...(isARedoAskedForSince(missing) || (takesOnlyTheCurrent && onlyOtherVersionsCameLater)
+      ...(isARedoAskedForSince(missing) || (takesOnlyTheCurrent && !maybeOfThisVersion.length)
         ? { outcome: "to make", isOfferedInAnyCase: true }
         : { outcome: "in doubt" }),
       later: { batch: newest.batch, step: newest.step },

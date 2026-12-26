@@ -443,6 +443,77 @@ describe("beside a covered job, what a run would start and what a person asked a
     covered(world);
     refusesOld(world, /made by newer/);
   });
+
+  test("not a step that needs a covered job and an output that is not there", () => {
+    const world = makeWorld();
+    const lacking = stage("rig", {
+      needs: ["trim", "sculpt"],
+      takes: { trim: ["other.glb"] },
+      params: { files: ["r.glb"] },
+    });
+    make(world, "old", ["lantern"], [trim("checks"), failsFirst("sculpt"), lacking]);
+    covered(world);
+    refusesOld(world, /made by newer/);
+  });
+
+  test("not a step that needs a covered job and pins no shape try of its winner", () => {
+    const world = makeWorld();
+    const winner = stage("winner", { params: { files: ["w.glb"] } });
+    make(world, "old", ["lantern"], [winner, failsFirst("sculpt"), rig("winner", "sculpt")]);
+    covered(world);
+    refusesOld(world, /made by newer/);
+  });
+});
+
+describe("a job of the current picture beside a later model of an older one", () => {
+  const paint = (world: World, name: string) => {
+    const drawn = pinned("paint", {}, { files: ["paint.png"], text: name, draws_from: ["text"] });
+    make(world, name, drawn, [stage("paint", { gate: "owner" })]);
+    approve(world, "lantern", name, "paint");
+    return outputOf(world, name, "paint");
+  };
+  const jobsOf = (older: Pins[string], current: Pins[string], note = "first") => [
+    {
+      id: "lantern",
+      kind: "prop",
+      params: {
+        sculpt: { files: ["a.glb"], fail: "no luck", note },
+        hull: { files: ["h.glb"] },
+        mesh: { files: ["b.glb"] },
+      },
+      inputs: {
+        sculpt: { "picture.png": current },
+        hull: { "picture.png": current },
+        mesh: { "picture.png": older },
+      },
+    },
+  ];
+
+  test("stays on offer when a later batch shares a model that its own batch made", () => {
+    const world = makeWorld();
+    const [older, current] = [paint(world, "art"), paint(world, "art-2")];
+    make(world, "old", jobsOf(older, current), [stage("sculpt"), stage("hull")]);
+    make(world, "old-2", jobsOf(older, current, "second"), [stage("sculpt"), stage("hull")]);
+    make(world, "newer", jobsOf(older, current), [stage("hull"), stage("mesh")]);
+    assert.equal(stepsReport(world.store).made_again.old, undefined);
+  });
+
+  test("is in doubt once a model of the current picture that was sent back is made again, and the text names it", () => {
+    const world = makeWorld();
+    const [older, current] = [paint(world, "art"), paint(world, "art-2")];
+    make(world, "old", jobsOf(older, current), [stage("sculpt")]);
+    make(world, "back", pinned("cast", { "picture.png": current }, { files: ["c.glb"] }), [
+      stage("cast", { gate: "owner" }),
+    ]);
+    approve(world, "lantern", "back", "cast", "redo");
+    assert.equal(stepsReport(world.store).made_again.old, undefined, "nobody made it");
+    run(world, "back");
+    make(world, "newer", jobsOf(older, current), [stage("mesh")]);
+    refusesOld(world, /may have made/);
+    const said = JSON.stringify(stepsReport(world.store).maybe_made?.old);
+    assert.match(said, /cast of back/);
+    assert.match(said, /it was made from the same picture/);
+  });
 });
 
 test("a job that takes the current picture and an older one is in doubt, and the text does not deny the current one", () => {

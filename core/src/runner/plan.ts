@@ -433,7 +433,8 @@ function planAsset(
     }
     const pins = Object.entries(own(spec.inputs ?? {}, definition.stage) ?? {});
     for (const [name, pinned] of pins) inputs.push({ name, file: pinned.file, sha256: pinned.sha256 });
-    blockedBy ??= unpinnedTryOf(definition, spec.id, pins, plans.get(WINNER_STAGE));
+    const unpinnedTry = unpinnedTryOf(definition, spec.id, pins, plans.get(WINNER_STAGE));
+    blockedBy ??= unpinnedTry;
     const params = { ...definition.params, ...own(spec.params, definition.stage) };
     const adapter = typeof params.adapter === "string" ? keptAdapter(store, params.adapter) : null;
     if (adapter) inputs.push({ name: adapterInputName(adapter.loop), file: adapter.file, sha256: adapter.sha256 });
@@ -441,7 +442,10 @@ function planAsset(
       placed ??= placedSteps(manifest);
       const refused = redoneStep(placed, definition.stage, decisions);
       const noRunAloneStartsIt =
-        blockedByFailure || isBehindAGate || stalePinOf(store, spec.id, pins, hashOf) !== undefined;
+        blockedByFailure ||
+        isBehindAGate ||
+        unpinnedTry !== undefined ||
+        stalePinOf(store, spec.id, pins, hashOf) !== undefined;
       plans.set(definition.stage, {
         ...at,
         kind: "waiting",
