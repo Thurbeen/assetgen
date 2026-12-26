@@ -103,14 +103,10 @@ export const withItsOwnRecords = (manifest: Manifest): Manifest => ({
   })),
 });
 
-export function loadManifests(
-  store: string,
-  entries: QueueEntry[],
-  isWanted: (asset: string) => boolean = () => true,
-): Manifests {
+export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
   const manifests: Manifests = new Map();
   const named = new Set(entries.flatMap((entry) => entry.batch.assets.map((asset) => asset.id)));
-  for (const id of [...named].filter(isWanted)) {
+  for (const id of named) {
     const manifest = loadManifest(store, id);
     if (manifest) manifests.set(id, withItsOwnRecords(manifest));
   }

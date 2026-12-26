@@ -299,9 +299,10 @@ export const askedOfAPerson = (store: string, assets?: string[]): AskedOfAPerson
 function readAskedOfAPerson(store: string, only: Set<string> | undefined): AskedOfAPerson[] {
   const isAsked = (asset: string) => only === undefined || only.has(asset);
   const entries = readQueue(store).filter(({ batch }) => batch.assets.some(({ id }) => isAsked(id)));
-  const manifests = loadManifests(store, entries, isAsked);
+  const manifests = loadManifests(store, entries);
   const { decisions } = applyReviews(store, manifests, readReviews(store));
-  return [...manifests.values()].flatMap((manifest) => {
+  const asked = [...manifests.values()].filter(({ id }) => isAsked(id));
+  return asked.flatMap((manifest) => {
     const { id: asset, kind } = manifest;
     const ofTheAsset = entries.filter(({ batch }) => batch.assets.some(({ id }) => id === asset));
     const undecided = undecidedSteps(store, manifest, decisions, ofTheAsset);

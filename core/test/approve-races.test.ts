@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { approveListed, listToApprove, undoApprovals } from "../src/approve-list.ts";
+import { keepVersion } from "../src/current-version.ts";
+import { recordUnlessMoved } from "../src/runner/reviews-lock.ts";
 import { writeJsonAtomic } from "../src/runner/files.ts";
 import { readReviews } from "../src/runner/plan.ts";
 import { addBatch, batch, cli, makeWorld, stage, type World } from "./runner/support.ts";
@@ -80,4 +82,22 @@ test("an undo keeps an approval that an adapter round was queued with meanwhile"
     [withdrawn, kept.map(({ reason }) => reason)],
     [[], ["the adapter round style-1 was queued with it"]],
   );
+});
+
+test("a list is read again when a version was kept meanwhile", () => {
+  const world = makeWorld();
+  add(world, "b1", [picture("owner"), model()]);
+  cli(world, "run");
+  add(world, "b2", [stage("game", { gate: "owner", params: { files: ["other.glb"] } })]);
+  cli(world, "run");
+  const keepTheFirst = () => keepVersion(world.store, "lantern", { version: 1, was: 2, kept_by: BY, session: "chat" });
+  const { approved } = justBeforeLock(1, keepTheFirst, approveAll(world));
+  assert.deepEqual([approved, approvedOnFile(world)], [[], []]);
+});
+
+test("a store that keeps changing is named as the reason, not another decision", () => {
+  const { store } = makeWorld();
+  let changes = 0;
+  const change = () => writeJsonAtomic(join(store, "_pipeline", "adapters.json"), { changes: ++changes });
+  assert.throws(() => recordUnlessMoved(store, change, () => {}), /the store kept changing while it was read/);
 });

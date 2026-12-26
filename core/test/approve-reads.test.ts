@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fs, { mkdtempSync } from "node:fs";
+import fs, { mkdtempSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -76,4 +76,18 @@ test("an asset that is not approved is read once, not again before the approval 
   const { result, reads } = manifestReads(() => approveListed(store, { assets: [] }, listed, SAID, () => {}));
   assert.equal(result.approved.length, 2);
   assert.equal(reads.get("anvil-0"), 1);
+});
+
+test("a broken asset of the same batch stops the approval with its own error, one of another batch does not", () => {
+  const store = storeWith([names("lantern", 2), names("anvil", 1)]);
+  const { listed } = listToApprove(store, { assets: ["lantern-0"] }, () => {});
+  const breakManifest = (asset: string) => writeFileSync(join(store, asset, "manifest.json"), "{");
+  breakManifest("anvil-0");
+  assert.equal(listToApprove(store, { assets: ["lantern-0"] }, () => {}).approves.length, 1);
+  breakManifest("lantern-1");
+  assert.throws(() => listToApprove(store, { assets: ["lantern-0"] }, () => {}), /lantern-1.*is not JSON/s);
+  assert.throws(
+    () => approveListed(store, { assets: ["lantern-0"] }, listed, SAID, () => {}),
+    /lantern-1.*is not JSON/s,
+  );
 });
