@@ -306,6 +306,7 @@ export function undoApprovals(store: string, call: string, by: string): Undone {
           not_recorded: overwritten([...notFinished, ...lost]),
         };
       },
+      notes.map(({ asset }) => asset),
     );
   try {
     return undoTheRest();

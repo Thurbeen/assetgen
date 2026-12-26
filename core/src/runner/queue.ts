@@ -159,7 +159,7 @@ function carryOverWhenPossible(store: string): void {
   }
 }
 
-const queueFiles = (store: string): string[] =>
+export const queueFiles = (store: string): string[] =>
   existsSync(queueDir(store))
     ? readdirSync(queueDir(store))
         .filter((file) => file.endsWith(".json"))
