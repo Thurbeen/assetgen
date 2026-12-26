@@ -2992,6 +2992,14 @@ async function commit(pending: Pending) {
   render();
 }
 
+const isUnanswered = (item: ReviewItem) =>
+  onItsWay.has(reviewKey(item)) ||
+  [...state.writing].some(({ images }) =>
+    images.some(
+      ({ item: sent }) => sent.stage === IMAGE_REVIEW_STAGE && reviewKey(item) === `${sent.asset}|${sent.round}`,
+    ),
+  );
+
 function flushPending() {
   const pending = state.pending;
   if (!pending || onItsWay.has(`${pending.asset}|${pending.round}`)) return;
@@ -3028,10 +3036,6 @@ function decide(kind: "approve" | "comment") {
   const item = currentItem();
   if (onScreen.decides !== (item && reviewKey(item))) return refuseWhatIsNotShown();
   if (!item) return;
-  if (onItsWay.has(reviewKey(item))) {
-    toast(`Your decision on ${item.asset} is still being recorded. Wait for it, then decide again.`, "error");
-    return;
-  }
   const settled = (state.review?.approved ?? []).some((i) => i.asset === item.asset && i.round === item.round);
   if (kind === "approve" && (settled || (state.pending?.asset === item.asset && state.pending.round === item.round)))
     return;
@@ -3061,6 +3065,11 @@ function decide(kind: "approve" | "comment") {
     body.text = text;
   }
   flushPending();
+  void writeHeld();
+  if (isUnanswered(item)) {
+    toast(`Your decision on ${item.asset} is still being recorded. Wait for it, then decide again.`, "error");
+    return;
+  }
   const pending: Pending = {
     click: newClick(),
     asset: item.asset,

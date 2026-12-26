@@ -914,6 +914,45 @@ describe("thurcast dashboard in a browser", {
     assert.equal(new Set(clicks.filter(Boolean)).size, 2, "each decision has an id of its own");
   });
 
+  const comment = async (text: string) => {
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type(text);
+    await browser.key("Enter", 2);
+  };
+  const sentSoFar = () => browser.evaluate<{ groups?: { assets: string[] }[] }[]>("window.sent");
+
+  test("a second comment in a row is refused, and stays in the box, until the first is answered", async () => {
+    await at(desktop, "/review/all?asset=rusted_gate");
+    await browser.until(COMMENT_BOX, "the comment box");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate("window.holdsDecisions = true");
+    await comment("a wider base");
+    await comment(" and a latch");
+    assert.match(await browser.evaluate<string>(TOASTS), /rusted_gate is still being recorded/);
+    await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+    assert.equal((await sentSoFar()).length, 1);
+    assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a wider base and a latch");
+  });
+
+  test("an image decided on the Review page takes no comment on its asset page until that is answered", async () => {
+    const approve = "[data-action=inbox-approve-images]";
+    await at(desktop, "/review");
+    await browser.until(`document.querySelector('${approve}:not(:disabled)')`, "an image to approve");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate(`window.holdsDecisions = true; document.querySelector('${approve}').click()`);
+    await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+    const [asset] = (await sentSoFar())[0]?.groups?.[0]?.assets ?? [];
+    await browser.evaluate(`{
+      history.pushState(null, "", location.pathname.replace(/review.*/, "assets?filter=all&asset=${asset}"));
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }`);
+    await browser.until(COMMENT_BOX, "the page of the asset");
+    await comment("a wider base");
+    await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+    assert.equal((await sentSoFar()).length, 1);
+    assert.match(await browser.evaluate<string>(TOASTS), new RegExp(`${asset} is still being recorded`));
+  });
+
   for (const when of ["before", "after"])
     test(`text typed ${when} an approval is kept, and said to be not sent`, async () => {
       const type = async () => {
