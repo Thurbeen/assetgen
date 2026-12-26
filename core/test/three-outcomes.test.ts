@@ -274,6 +274,56 @@ const FOUND_BY_REVIEWS: Case[] = [
     outcome: "in doubt",
   },
   {
+    shape: "a covered job, while a run would start nothing",
+    runs: [old([failed("sculpt", CURRENT)]), run("newer", [model("newer", "sculpt", CURRENT)])],
+    known: { wouldStart: () => false },
+    outcome: "made again",
+  },
+  {
+    shape: "a model of another version, and one of the current picture that the store cannot date",
+    runs: [
+      old([failed("sculpt", CURRENT)]),
+      later(OLDER),
+      run("undated", [model("undated", "mesh", CURRENT, { ended_at: undefined } as object)]),
+    ],
+    outcome: "in doubt",
+  },
+  {
+    shape: "a model of another version, and one of the current picture that was sent back",
+    runs: [
+      old([failed("sculpt", CURRENT)]),
+      later(OLDER),
+      run("sent-back", [model("sent-back", "mesh", CURRENT, { refused: true } as object)]),
+    ],
+    outcome: "in doubt",
+  },
+  {
+    shape: "a model of another version, and an earlier one of the current picture",
+    runs: [
+      run("earlier", [model("earlier", "mesh", CURRENT, { ended_at: "2025-12-30" })]),
+      old([failed("sculpt", CURRENT)]),
+      later(OLDER),
+    ],
+    outcome: "offered",
+    exception: "only other versions came later",
+  },
+  {
+    shape: "a mesh that was made from another version and, with the same content, from the current picture",
+    runs: [
+      ...[OLDER, CURRENT].map((picture) =>
+        run(`cast-${picture}`, [
+          model(`cast-${picture}`, "block", picture, {
+            ended_at: "2025-12-30",
+            outputs: [fileAt(`cast-${picture}/block.glb`, "one cast", "model")],
+          }),
+        ]),
+      ),
+      old([failed("sculpt", CURRENT)]),
+      later(NONE, { inputs: [fileAt("cast.glb", "one cast", "model")] }),
+    ],
+    outcome: "in doubt",
+  },
+  {
     shape: "a redo asked for since",
     runs: [old([failed("sculpt", CURRENT, { asks_redo: true })]), run("newer", [model("newer", "sculpt", CURRENT)])],
     outcome: "offered",

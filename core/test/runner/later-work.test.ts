@@ -37,6 +37,7 @@ import {
 type Assets = Parameters<typeof batch>[2];
 type Stages = Parameters<typeof batch>[3];
 type Pins = Record<string, { file: string; sha256: string }>;
+const NO_FILE = { file: "", sha256: "" };
 
 const queue = (world: World, name: string, assets: Assets, stages: Stages, more = {}) =>
   assert.equal(addBatch(world, batch(world, name, assets, stages, { round: name, ...more })).code, 0);
@@ -392,4 +393,69 @@ describe("beside a covered job, what a run would start and what a person asked a
     covered(world);
     refusesOld(world, /made by newer/);
   });
+
+  const failsFirst = (step: string, more = {}) => stage(step, { params: TRIES, ...more });
+  const rig = (...needs: string[]) => stage("rig", { needs, params: { files: ["r.glb"] } });
+  const trim = (gate: "qa" | "owner" | "checks") => stage("trim", { gate, params: { files: ["t.glb"] } });
+
+  for (const gate of ["qa", "owner"] as const)
+    test(`not a step that needs a covered job and one that waits for its ${gate} gate`, () => {
+      const world = makeWorld();
+      make(world, "old", ["lantern"], [trim(gate), failsFirst("sculpt"), rig("trim", "sculpt")]);
+      covered(world);
+      refusesOld(world, /made by newer/);
+    });
+
+  test("not a step that needs a covered job and one whose check did not pass", () => {
+    const world = makeWorld();
+    make(world, "old", ["lantern"], [trim("checks"), failsFirst("sculpt"), rig("trim", "sculpt")]);
+    const path = join(world.store, "lantern", "manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    const check = { name: "faces", value: 9, limit: 5, passed: false, message: "too many faces" };
+    Object.assign(manifest.rounds.old.stages.trim, { state: "produced", checks: [check] });
+    writeFileSync(path, JSON.stringify(manifest));
+    covered(world);
+    refusesOld(world, /made by newer/);
+  });
+
+  test("not a step that needs a covered job and one that a run cannot reach", () => {
+    const world = makeWorld();
+    const stages = [
+      concept,
+      stage("trim", { needs: ["concept"], params: { files: ["t.glb"] } }),
+      failsFirst("sculpt"),
+      rig("trim", "sculpt"),
+    ];
+    make(world, "old", ["lantern"], stages);
+    covered(world);
+    refusesOld(world, /made by newer/);
+  });
+
+  test("not a step behind a covered job whose given file changed", () => {
+    const world = makeWorld();
+    make(world, "first", ["lantern"], [stage("zero")]);
+    const path = join(world.store, "lantern", "given.png");
+    writeFileSync(path, "given");
+    const given = { file: "given.png", sha256: createHash("sha256").update("given").digest("hex") };
+    const lantern = [{ id: "lantern", kind: "prop", params: {}, inputs: { rig: { "picture.png": given } } }];
+    make(world, "old", lantern, [failsFirst("sculpt"), rig("sculpt")]);
+    writeFileSync(path, "changed");
+    covered(world);
+    refusesOld(world, /made by newer/);
+  });
+});
+
+test("a job that takes the current picture and an older one is in doubt, and the text does not deny the current one", () => {
+  const world = makeWorld();
+  const [oldest = NO_FILE, second = NO_FILE, current = NO_FILE] = ["art", "art-2", "art-3"].map((name) => {
+    const drawn = pinned("paint", {}, { files: ["paint.png"], text: name, draws_from: ["text"] });
+    make(world, name, drawn, [stage("paint", { gate: "owner" })]);
+    approve(world, "lantern", name, "paint");
+    return outputOf(world, name, "paint");
+  });
+  const both = { "front.png": current, "style.png": oldest };
+  make(world, "old", pinned("sculpt", both, { files: ["a.glb"], fail_in_round: "old" }), [stage("sculpt")]);
+  make(world, "newer", pinned("mesh", { "picture.png": second }, { files: ["b.glb"] }), [stage("mesh")]);
+  refusesOld(world, /newer may have made/);
+  assert.match(JSON.stringify(stepsReport(world.store).maybe_made?.old), /the missing one takes the current picture/);
 });
