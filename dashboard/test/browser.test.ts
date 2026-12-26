@@ -931,6 +931,9 @@ describe("thurcast dashboard in a browser", {
     const toasts = await browser.evaluate<string>(TOASTS);
     assert.match(toasts, /rusted_gate is still being recorded/);
     assert.doesNotMatch(toasts, /Undo/, "a comment that was sent cannot be undone");
+    await browser.evaluate(`${COMMENT_BOX}.blur()`);
+    await browser.key("u");
+    assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /Undone/);
     await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
     assert.equal((await sentSoFar()).length, 1);
     assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a wider base and a latch");

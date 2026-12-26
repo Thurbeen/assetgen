@@ -3099,7 +3099,7 @@ function decide(kind: "approve" | "comment") {
 
 function undo() {
   const pending = state.pending;
-  if (!pending) return;
+  if (!pending || onItsWay.has(`${pending.asset}|${pending.round}`)) return;
   clearTimeout(pending.timer);
   state.pending = undefined;
   showAsset(pending.asset, pending.round);
