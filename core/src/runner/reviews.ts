@@ -36,7 +36,8 @@ export const recordReview = (...given: Parameters<typeof judgedReview>): NotedRe
     const { outputs } = judgedReview(store, request, at, { ...how, filesAreChecked: true });
     if (!isDeepStrictEqual(outputs, judged.outputs))
       throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
-    const recorded = how?.choosesOne ? theSameChoice(store, judged) : undefined;
+    const canRunAgain = judged.decision === "redo" && !how?.choosesOne;
+    const recorded = canRunAgain ? undefined : theSameDecision(store, judged);
     if (recorded) return { entry: recorded, ...queueRoundsAfter(store, recorded, at) };
     const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
@@ -45,7 +46,7 @@ export const recordReview = (...given: Parameters<typeof judgedReview>): NotedRe
   return { ...entry, ...notQueued, ...(isAnApproval(entry) ? copyItsImages(store, entry) : {}) };
 };
 
-function theSameChoice(store: string, { at: _at, ...asked }: NotedReview): NotedReview | undefined {
+function theSameDecision(store: string, { at: _at, ...asked }: NotedReview): NotedReview | undefined {
   const last = readReviews(store).findLast(({ asset, stage }) => asset === asked.asset && stage === asked.stage);
   if (!last) return undefined;
   const { at: _lastAt, ...leading } = last;
