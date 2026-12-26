@@ -937,6 +937,47 @@ describe("thurcast dashboard in a browser", {
     assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a wider base and a latch");
   });
 
+  test("a refused second comment with the words of the first stays in the box when the first is recorded", async () => {
+    await at(desktop, "/review/all?asset=rusted_gate");
+    await browser.until(COMMENT_BOX, "the comment box");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await comment("a wider base");
+    await browser.evaluate(`{
+      const answer = window.fetch;
+      window.fetch = (url, options) =>
+        options?.method === "POST"
+          ? new Promise((resolve) => { window.answerNow = () => resolve(answer(url, options)); })
+          : answer(url, options);
+    }`);
+    await comment("");
+    assert.match(await browser.evaluate<string>(TOASTS), /rusted_gate is still being recorded/);
+    await browser.evaluate("window.answerNow()");
+    await browser.until("window.sent.length", "the first comment to be recorded");
+    await sleep(500);
+    assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a wider base");
+  });
+
+  test("a decision of the Review page that gets no answer can be tried again under its id", async () => {
+    await at(desktop, "/review");
+    const approve = "[data-action=inbox-approve-images]";
+    await browser.until(`document.querySelector('${approve}:not(:disabled)')`, "an image to approve");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate(`{
+      const later = window.setTimeout;
+      window.setTimeout = (run, ms, ...more) => later(run, ms === 30000 ? 300 : ms, ...more);
+      window.holdsDecisions = true;
+      document.querySelector('${approve}').click();
+      window.dispatchEvent(new Event("pagehide"));
+    }`);
+    await browser.until(`/has not answered/.test(${TOASTS})`, "the message");
+    await browser.evaluate(
+      "[...document.querySelectorAll('.toast button')].find((button) => /Try again/.test(button.textContent)).click()",
+    );
+    const clicks = await browser.evaluate<string[]>("window.sent.map(({ click }) => click)");
+    assert.equal(clicks.length, 2);
+    assert.equal(new Set(clicks).size, 1);
+  });
+
   test("an image decided on the Review page takes no comment on its asset page until that is answered", async () => {
     const approve = "[data-action=inbox-approve-images]";
     await at(desktop, "/review");

@@ -106,6 +106,7 @@ import {
   stepPercent,
   withPercent,
 } from "./states.ts";
+import { untilAnswered } from "./decision-answer.ts";
 import { forgetReads, readShared, post } from "./requests.ts";
 
 type Counts = {
@@ -664,7 +665,7 @@ const state = {
   assetDetails: undefined as boolean | undefined,
   reviewIndex: 0,
   reviewKey: undefined as string | undefined,
-  drafts: {} as Record<string, { text: string }>,
+  drafts: {} as Record<string, { text: string; refused?: boolean }>,
   reviewView: "front",
   inboxAt: undefined as string | undefined,
   inboxView: 0,
@@ -1991,6 +1992,7 @@ function draft() {
 }
 
 const onItsWay = new Set<string>();
+const sendAgainFor = new Map<string, () => void>();
 const isRigPoseRound = (round: string) => round.startsWith("rig-pose:");
 
 function takeOverComment(item: ReviewItem) {
@@ -2183,6 +2185,7 @@ function reviewView(): string {
       ${rigPose ? rigPoseRulesPanel(item.rules) : rulesPanel(item.rules)}
       ${provenancePanel(shown.path)}
       ${views.some((v) => item.views[v].new) ? `<div class="meta">${views.filter((v) => item.views[v].new).length} new since the approval: the approved views stay as they are</div>` : ""}
+      ${unansweredNote(item)}
       <div class="dock">
         <button class="btn approve block${recording && state.pending?.body.decision === "approve" ? " stamped" : ""}" data-action="approve" ${settled || recording || conceptFirst ? "disabled" : ""}>${icon("approve")} ${recording ? "Recording" : settled ? "Approved" : "Approve"} <kbd>A</kbd></button>
         <button class="btn reject block only-touch" data-action="focus-comment">${icon("comment")} Comment</button>
@@ -2879,30 +2882,65 @@ function toast(message: string, tone = "", action?: ToastAction, lastsMs = actio
 
 const newClick = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+function sendDecision<Answer>(what: string, images: string[], send: () => Promise<Answer>): Promise<Answer> {
+  let bar: HTMLElement | undefined;
+  const forget = () => {
+    bar?.remove();
+    for (const image of images) sendAgainFor.delete(image);
+  };
+  return untilAnswered(send, (sendAgain) => {
+    const again = () => {
+      forget();
+      sendAgain();
+      render();
+    };
+    forget();
+    for (const image of images) sendAgainFor.set(image, again);
+    bar = toast(
+      `The dashboard has not answered your decision on ${what}. ${MAY_BE_RECORDED}`,
+      "error",
+      { label: "Try again", icon: "send", run: again },
+      Number.POSITIVE_INFINITY,
+    );
+    render();
+  }).finally(forget);
+}
+
+const MAY_BE_RECORDED = "It may be recorded or not. Try again: it is recorded only once.";
+
+const unansweredNote = (item: ReviewItem) =>
+  sendAgainFor.has(reviewKey(item))
+    ? `<div class="unanswered"><p class="problem">The dashboard has not answered your decision on this image. ${MAY_BE_RECORDED}</p><button class="btn block" data-action="send-again">${icon("send")} Try again</button></div>`
+    : "";
+
 async function commit(pending: Pending) {
   const decided = `${pending.asset}|${pending.round}`;
   onItsWay.add(decided);
   pending.bar?.remove();
   let recorded = false;
-  try {
-    const res = await post(`${BASE}/api/decisions`, {
+  const res = await sendDecision(pending.asset, [decided], () =>
+    post(`${BASE}/api/decisions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Decision-Id": pending.click },
       body: JSON.stringify(pending.body),
       keepalive: true,
-    });
-    if (!res.ok) {
-      const { error } = (await res.json().catch(() => ({ error: res.statusText }))) as { error: string };
-      toast(`Not recorded: ${error}`, "error");
-    } else {
-      recorded = true;
-    }
-  } catch {
-    toast(`Not recorded: ${pending.asset} could not reach the dashboard. Try again.`, "error");
+    }),
+  );
+  if (!res.ok) {
+    const { error } = (await res.json().catch(() => ({ error: res.statusText }))) as { error: string };
+    toast(`Not recorded: ${error}`, "error");
+  } else {
+    recorded = true;
   }
   onItsWay.delete(decided);
-  const written = state.drafts[decided]?.text.trim();
+  const draft = state.drafts[decided];
+  const written = draft?.text.trim();
   if (!recorded) showAsset(pending.asset, pending.round);
+  else if (draft?.refused && written === pending.body.text)
+    toast(
+      `Your first comment on ${pending.asset} is recorded. The second one has the same words and was not sent. It is kept in its box.`,
+      "error",
+    );
   else if (written === pending.body.text) delete state.drafts[decided];
   else if (written && pending.body.decision === "approve")
     toast(
@@ -2993,9 +3031,11 @@ function decide(kind: "approve" | "comment") {
   flushPending();
   void writeHeld();
   if (isUnanswered(item)) {
+    if (kind === "comment") draft().refused = true;
     toast(`Your decision on ${item.asset} is still being recorded. Wait for it, then decide again.`, "error");
     return;
   }
+  if (kind === "comment") draft().refused = false;
   const pending: Pending = {
     click: newClick(),
     asset: item.asset,
@@ -3226,12 +3266,19 @@ async function sendHeld({ click, images, comment }: Held): Promise<NotRecorded[]
   const allFailed = (error: string): NotRecorded[] =>
     images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
   try {
-    const res = await post(`${BASE}/api/stage-reviews/bulk`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Decision-Id": click },
-      body: bulkBody(images, comment),
-      keepalive: survivesLeaving(),
-    });
+    const reviewed = images.filter(({ item }) => item.stage === IMAGE_REVIEW_STAGE);
+    const res = await sendDecision(
+      images.length === 1 ? images[0].item.asset : imageCount(images.length),
+      reviewed.map(({ item }) => `${item.asset}|${item.round}`),
+      () =>
+        post(`${BASE}/api/stage-reviews/bulk`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Decision-Id": click },
+          body: bulkBody(images, comment),
+          keepalive: survivesLeaving(),
+        }).catch(() => undefined),
+    );
+    if (!res) throw new Error("no connection");
     const answer = (await res.json().catch(() => ({}))) as { failed?: NotRecorded[]; error?: string };
     return res.ok && answer.failed ? answer.failed : allFailed(answer.error ?? `the dashboard answered ${res.status}`);
   } catch {
@@ -3454,11 +3501,14 @@ async function redoDecided(key: string) {
   void writeHeld();
   state.asking = true;
   try {
-    const res = await post(`${BASE}/api/stage-reviews`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Decision-Id": newClick() },
-      body: JSON.stringify({ asset, round, stage, decision: "redo", comment, seen }),
-    });
+    const click = newClick();
+    const res = await sendDecision(asset, [], () =>
+      post(`${BASE}/api/stage-reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Decision-Id": click },
+        body: JSON.stringify({ asset, round, stage, decision: "redo", comment, seen }),
+      }),
+    );
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
   } catch (error) {
@@ -3667,6 +3717,8 @@ document.addEventListener("click", (event) => {
       return decide("approve");
     case "comment":
       return decide("comment");
+    case "send-again":
+      return sendAgainFor.get(onScreen.decides ?? "")?.();
     case "focus-comment":
       return document.getElementById("comment-text")?.focus();
     case "prev-view":
@@ -6566,18 +6618,22 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
   state.stepSending = key;
   render();
   try {
-    const res = await post(`${BASE}/api/designs/pick`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Decision-Id": newClick() },
-      body: JSON.stringify({
-        asset,
-        round,
-        design,
-        seen: clicked?.dataset.seen ? [clicked.dataset.seen] : undefined,
-        replace: Boolean(holder.querySelector("[data-pick-warning]")),
-        restore: Boolean(clicked?.closest("[data-pick-history]")),
-      }),
+    const click = newClick();
+    const body = JSON.stringify({
+      asset,
+      round,
+      design,
+      seen: clicked?.dataset.seen ? [clicked.dataset.seen] : undefined,
+      replace: Boolean(holder.querySelector("[data-pick-warning]")),
+      restore: Boolean(clicked?.closest("[data-pick-history]")),
     });
+    const res = await sendDecision(asset, [], () =>
+      post(`${BASE}/api/designs/pick`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Decision-Id": click },
+        body,
+      }),
+    );
     const answer = (await res.json().catch(() => ({}))) as { error?: string; waiting?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
     forgetNotes(key);

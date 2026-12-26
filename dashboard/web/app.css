@@ -7424,6 +7424,10 @@ a.line-step:hover b {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+.unanswered {
+  display: grid;
+  gap: 8px;
+}
 .blocked-why {
   margin: 0;
   padding-left: 18px;

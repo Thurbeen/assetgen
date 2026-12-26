@@ -362,6 +362,8 @@ The latest entry for an asset and round decides. A comment is written first with
 
 The page sends each decision with an id made at the click, in the `Decision-Id` header. A repeat of that id gets the first answer and records nothing. Two clicks are two decisions, also with the same words.
 
+A decision with no answer after 30 seconds, or whose connection broke, may be recorded or not. The page then says so, in a message that names the image and beside the image on its own page. **Try again** sends the same decision with the same id, so it is recorded once. An answer that comes late still counts.
+
 Two equal redos of a stage that both wait give one job. A redo asked after the first has run gives a new one.
 
 ## Run it as a service
