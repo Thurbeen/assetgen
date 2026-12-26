@@ -7,7 +7,6 @@ import {
   type PathStep,
   pathsOf,
 } from "../../core/src/paths.ts";
-import { pipelineOf } from "../../core/src/pipeline.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
 import { type GrantState, grantState } from "../../core/src/rental/allowance.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
@@ -34,7 +33,7 @@ import {
   type Waiting,
 } from "./standing.ts";
 import { newestPicture } from "./review.ts";
-import { reportOf, steps } from "./steps.ts";
+import { steps, withGivenNames } from "./steps.ts";
 
 export type RunningStage = {
   batch: string;
@@ -333,9 +332,8 @@ export function withPicture(config: Config, asset: PathAsset): PathAsset {
 }
 
 export function batchPaths(config: Config): PathsReport {
-  const report = reportOf(config);
-  const { pipeline } = pipelineOf(config.store, config.project);
-  return pathsOf(report, pipeline, {
+  const report = withGivenNames(config);
+  return pathsOf(report, {
     runnerWorks: isHeld(runnerLockName(config.store)),
     held: heldIn(report, config.store),
   });
@@ -393,13 +391,12 @@ function batchLine({
   )}`;
 }
 
-const pathLinesOf = ({ label, steps, batches, approval, next }: BatchPath): string[] => [
+const pathLinesOf = ({ label, steps, batches, approval }: BatchPath): string[] => [
   label,
   ...(approval === "none asked" ? [`  ${NO_APPROVAL}`] : []),
   ...(steps.length ? ["  steps", ...steps.map(stepLine)] : []),
   "  batches",
   ...batches.map(batchLine),
-  ...(next ? [`  next in the pipeline: ${next.step}`] : []),
 ];
 
 export const pathLines = ({ paths: found }: PathsReport): string =>

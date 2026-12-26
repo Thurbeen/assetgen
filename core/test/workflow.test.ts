@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { stepsReport } from "../src/steps.ts";
-import { ceilingWarning, DEFAULT_WORKFLOW, workflowOf, workflowReport, workflowSpec } from "../src/workflow.ts";
+import { ceilingWarning, DEFAULT_WORKFLOW, workflowOf, workflowReport } from "../src/workflow.ts";
 import { workflowGraph } from "../src/workflow-graph.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
@@ -125,15 +125,6 @@ test("a store that is not a runner store has every lane planned and no asset", (
   assert.ok(report.lanes.every((lane) => !lane.built));
 });
 
-test("lane names and gates come from the project config, the rest from the defaults", () => {
-  const spec = workflowSpec({ lanes: [{ id: "draw", label: "Drawing", place: "home", stages: ["concept"] }] });
-  assert.deepEqual(
-    spec.lanes.map((lane) => lane.id),
-    ["draw"],
-  );
-  assert.deepEqual(spec.gates, DEFAULT_WORKFLOW.gates);
-});
-
 test("a gate that waits in an earlier batch still holds the asset, whatever its later batch did", () => {
   const world = makeWorld();
   const first = batch(world, "b1", ["vase"], [stage("preview", { gate: "owner", params: { files: ["design.png"] } })]);
@@ -170,9 +161,9 @@ test("a picked design waits for a rental at the project's first stage after the 
     ],
   };
   const report = stepsReport(world.store);
-  const vase = workflowOf(report, workflowSpec(configured)).assets.find((a) => a.asset === "vase");
+  const vase = workflowOf(report, { ...DEFAULT_WORKFLOW, ...configured }).assets.find((a) => a.asset === "vase");
   assert.deepEqual([vase?.status, vase?.lane], ["waits-on-rental", "drawing"]);
-  const sketch = workflowGraph(report, workflowSpec(configured)).nodes.find((n) => n.id === "sketch");
+  const sketch = workflowGraph(report, { ...DEFAULT_WORKFLOW, ...configured }).nodes.find((n) => n.id === "sketch");
   assert.deepEqual([sketch?.counts.blocked, sketch?.blocked], [1, ["rentals off"]]);
 });
 
@@ -193,7 +184,7 @@ test("a picked design waits at the stage after the previews even when both share
       { id: "drawing", label: "Drawing", place: "rented" as const, stages: ["turnaround"] },
     ],
   };
-  const nodes = workflowGraph(stepsReport(world.store), workflowSpec(configured)).nodes;
+  const nodes = workflowGraph(stepsReport(world.store), { ...DEFAULT_WORKFLOW, ...configured }).nodes;
   assert.deepEqual(
     ["brief", "preview", "sketch"].map((id) => nodes.find((n) => n.id === id)?.counts.blocked),
     [0, 0, 1],

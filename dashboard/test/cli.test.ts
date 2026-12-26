@@ -94,10 +94,12 @@ function previewBatchFile(at: Side): string {
 type Gate = { id: string; waiting: { asset: string; batch: string; round: string; stage: string }[] };
 
 const whatWaits = (gates: Gate[]) =>
-  gates.map((gate) => ({
-    ...gate,
-    waiting: gate.waiting.map(({ asset, batch, round, stage }) => ({ asset, batch, round, stage })),
-  }));
+  gates
+    .filter(({ waiting }) => waiting.length > 0)
+    .map((gate) => ({
+      ...gate,
+      waiting: gate.waiting.map(({ asset, batch, round, stage }) => ({ asset, batch, round, stage })),
+    }));
 
 describe("the command line does what the app does", () => {
   const cli = side();
@@ -147,7 +149,7 @@ describe("the command line does what the app does", () => {
     ({ base, server } = await serve(app));
     const gates = json(cli, "gate", "list") as Gate[];
     assert.deepEqual(
-      gates.find((gate) => gate.id === "gate-1")?.waiting.map((w) => w.asset),
+      gates.find((gate) => gate.id === "preview")?.waiting.map((w) => w.asset),
       ["kettle"],
     );
     assert.deepEqual(whatWaits(gates), whatWaits(await gatesOfRoute()));

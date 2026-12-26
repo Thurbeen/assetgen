@@ -240,12 +240,12 @@
               "id": {
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9_-]*$",
-                "description": "unique in the pipeline; the board's stage id"
+                "description": "unique in the pipeline"
               },
               "label": {
                 "type": "string",
                 "minLength": 1,
-                "description": "the name every surface shows"
+                "description": "the name it was given"
               },
               "kind": {
                 "enum": ["run", "gate", "agent"],
@@ -300,12 +300,12 @@
               },
               "decides": {
                 "enum": ["owner", "editor", "agent"],
-                "description": "the decider the page editor shows for a gate; every gate is the person's"
+                "description": "ignored: every gate is the person's"
               },
               "reviews": {
                 "type": "string",
                 "minLength": 1,
-                "description": "what a gate's decider reviews"
+                "description": "ignored: what a gate reviewed"
               },
               "input": {
                 "type": "string",
@@ -350,7 +350,7 @@
               },
               "board": {
                 "type": "boolean",
-                "description": "false hides its column; the asset strips still count it"
+                "description": "ignored: whether it had a column"
               },
               "optional": {
                 "type": "boolean",
@@ -359,7 +359,7 @@
             },
             "additionalProperties": false
           },
-          "description": "the board's columns, left to right"
+          "description": "the stages an earlier release saved, in order"
         }
       },
       "additionalProperties": false,
@@ -407,7 +407,7 @@
             },
             "additionalProperties": false
           },
-          "description": "ignored by every run; the page columns, instead of the default ones"
+          "description": "ignored; kept so that an older project file is still read"
         },
         "models": {
           "type": "object",
@@ -452,11 +452,11 @@
             },
             "additionalProperties": false
           },
-          "description": "ignored by every run; the page gates, instead of the default ones"
+          "description": "ignored; kept so that an older project file is still read"
         }
       },
       "additionalProperties": false,
-      "description": "the stages and user gates of a project without `pipeline`, which become its recipe"
+      "description": "the image models a project draws with; its lanes and gates are ignored"
     }
   },
   "additionalProperties": false,

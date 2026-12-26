@@ -417,14 +417,17 @@ describe("every step of every run, through the dashboard", () => {
     assert.deepEqual(
       workflow.assets.map((a) => [a.asset, a.lane, a.stage, a.status]),
       [
-        ["lantern", "batch-a", "views", "failed"],
-        ["crate", "batch-a", "concept", "failed"],
-        ["barrel", "batch-a", "concept", "queued"],
+        ["lantern", "views", "views", "failed"],
+        ["crate", "concept", "concept", "failed"],
+        ["barrel", "concept", "concept", "queued"],
       ],
     );
     assert.deepEqual(
-      workflow.lanes.filter((l) => l.built).map((l) => l.id),
-      ["batch-a"],
+      workflow.lanes
+        .filter((l) => l.built)
+        .map((l) => l.id)
+        .sort(),
+      ["concept", "views"],
     );
     assert.deepEqual(snapshot(), before);
   });

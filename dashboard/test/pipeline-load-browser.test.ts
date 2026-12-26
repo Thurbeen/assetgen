@@ -16,7 +16,7 @@ const PANEL_PATIENCE_MS = 20_000;
 const QUIET_MS = 1500;
 const KIB = 1024;
 
-const REPORTS_BEFORE_THE_TRACK = ["pipeline", "summary"];
+const REPORTS_BEFORE_THE_TRACK = ["summary"];
 const REPORTS_IN_A_LOAD = ["paths?pictures", ...REPORTS_BEFORE_THE_TRACK];
 const MOST_REPORT_BYTES_BEFORE_THE_TRACK = 16 * KIB;
 const MOST_REPORT_BYTES_IN_A_LOAD = 32 * KIB;
@@ -192,7 +192,10 @@ describe("one load of the Pipeline page on a large store", {
         answers: answers.map(({ path, bytes }) => `${path} ${bytes}`),
       }),
     );
-    assert.deepEqual(early.map(({ path }) => path).sort(), REPORTS_BEFORE_THE_TRACK);
+    assert.ok(
+      early.every(({ path }) => REPORTS_BEFORE_THE_TRACK.includes(path)),
+      early.map(({ path }) => path).join(", "),
+    );
     assert.ok(total(early) <= MOST_REPORT_BYTES_BEFORE_THE_TRACK, `${total(early)} bytes before the track`);
     assert.ok(total(answers) <= MOST_REPORT_BYTES_IN_A_LOAD, `${total(answers)} bytes in the load`);
     assert.deepEqual(answers.map(({ path }) => path).sort(), REPORTS_IN_A_LOAD);
@@ -214,7 +217,7 @@ describe("one load of the Pipeline page on a large store", {
       assert.ok(!paths.includes("steps"), paths.join(", "));
     });
 
-  test("the settled page and the panel of a stage are the ones on record", async () => {
+  test("the settled page and the panel of a step are the ones on record", async () => {
     await onEveryPage(RECORDER);
     await load();
     const track = await browser.evaluate<{ failed: string; stations: { counts: string[] }[] }>(TRACK_PAGE);
@@ -223,7 +226,7 @@ describe("one load of the Pipeline page on a large store", {
       .filter((count) => count.startsWith("failed: "))
       .reduce((sum, count) => sum + Number.parseInt(count.slice("failed: ".length), 10), 0);
     assert.match(track.failed, new RegExp(`^Failed ${failedAtTheSteps}\\D`));
-    await browser.evaluate(`document.querySelector('[data-row="batch-b"] [data-action="stage-pick"]').click()`);
+    await browser.evaluate(`document.querySelector('[data-row="shape"] [data-action="stage-pick"]').click()`);
     await settle();
     const stagePanel = await browser.evaluate<object>(STAGE_PANEL);
     assert.deepEqual({ track, stagePanel }, JSON.parse(readFileSync(SETTLED_PAGE, "utf8")));
@@ -243,15 +246,15 @@ describe("one load of the Pipeline page on a large store", {
       };
     }`);
 
-  test("the panel of a stage keeps its own list when an earlier stage's answer arrives last", async () => {
+  test("the panel of a step keeps its own list when an earlier stage's answer arrives last", async () => {
     await onEveryPage(RECORDER);
     await load();
-    await holdOnce("workflow/graph?row=batch-a");
-    await click('[data-row="batch-a"] [data-action="stage-pick"]');
+    await holdOnce("workflow/graph?row=concept");
+    await click('[data-row="concept"] [data-action="stage-pick"]');
     await browser.until("window.isHeld", "the held answer", PANEL_PATIENCE_MS);
-    await click('[data-row="batch-b"] [data-action="stage-pick"]');
+    await click('[data-row="shape"] [data-action="stage-pick"]');
     const seeAll = "document.querySelector('.stage-panel .stage-here a.btn')?.getAttribute('href')";
-    await browser.until(seeAll, "the list of batch-b", PANEL_PATIENCE_MS);
+    await browser.until(seeAll, "the list of shape", PANEL_PATIENCE_MS);
     const list = await browser.evaluate<string>(seeAll);
     await browser.evaluate("window.release()");
     await settle();

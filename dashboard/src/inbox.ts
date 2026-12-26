@@ -1,9 +1,9 @@
 import { isAnAgentsChoice } from "../../core/src/decided-by.ts";
 import { designFile, pickedBy } from "../../core/src/designs.ts";
 import type { Review } from "../../core/src/documents.ts";
-import { pipelineOf } from "../../core/src/pipeline.ts";
+import { recordedSteps } from "../../core/src/recorded-steps.ts";
 import { type ResultType, typeOfStage } from "../../core/src/result-type.ts";
-import { loadManifest, readReviews } from "../../core/src/runner/plan.ts";
+import { loadManifest, readReviews, reviewedAsset } from "../../core/src/runner/plan.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { mediaOf } from "../../core/src/steps.ts";
 import { readingManifestsOnce } from "../../core/src/store.ts";
@@ -14,8 +14,10 @@ import { type PictureFile, widestOf } from "./picture-size.ts";
 import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
-import type { NotAsked } from "../../core/src/review-asks.ts";
+import { undecidedSteps } from "../../core/src/asked-steps.ts";
+import { isSameStep, type NotAsked, whatReviewAsks } from "../../core/src/review-asks.ts";
 import { isLeftOut, waitsForAPerson, waitsInReview } from "../../core/src/undecided.ts";
+import { versionsOf } from "../../core/src/versions.ts";
 
 export type Modelled = { model?: string; preview?: ModelPreview };
 export type InboxItem = {
@@ -259,32 +261,40 @@ const failedImage = ({ asset, run, step }: Placed, modelled: ModelledFrom): Fail
   ...modelled(outputsOf(run.steps, step.stage)),
 });
 
+function asksAbout({ store }: Config, { runner }: Report): (failed: Placed) => boolean {
+  const entriesOf = Map.groupBy(
+    readQueue(store).flatMap((entry) => entry.batch.assets.map(({ id }) => ({ id, entry }))),
+    ({ id }) => id,
+  );
+  return ({ asset, run, step }) => {
+    const reviewed = runner ? reviewedAsset(store, asset) : undefined;
+    if (!reviewed) return true;
+    const { manifest, decisions } = reviewed;
+    const entries = (entriesOf.get(asset) ?? []).map(({ entry }) => entry);
+    const undecided = undecidedSteps(store, manifest, decisions, entries);
+    const failed = { round: step.round ?? run.round, stage: step.stage };
+    const waiting = [...undecided.waiting, failed];
+    return whatReviewAsks(asset, versionsOf(manifest), { ...undecided, waiting }).asks.some(isSameStep(failed));
+  };
+}
+
 type Inbox = { total: number; replaced: ReplacedItem[]; groups: InboxGroup[]; labels: Record<string, string> };
 
 export const inbox = (config: Config): Inbox => readingManifestsOnce(() => readInbox(config));
 
 function readInbox(config: Config): Inbox {
   const groups = new Map<string, InboxGroup>();
-  const stages = pipelineOf(config.store, config.project).pipeline.stages;
-  const gateAt = (stage: string) => stages.findIndex((s) => s.kind === "gate" && s.steps.includes(stage));
-  const groupOf = (stage: string, label: string) => {
-    const at = gateAt(stage);
-    const gate = stages[at];
-    const key = gate ? gate.id : stage;
-    const known = groups.get(key);
+  const report = steps(config);
+  const recorded = recordedSteps(report.assets);
+  const labels = new Map(recorded.map(({ name, label }) => [name, label]));
+  const groupOf = (stage: string, label = labels.get(stage) ?? stage) => {
+    const known = groups.get(stage);
     if (known) return known;
-    const group = {
-      stage,
-      label: gate?.label ?? label,
-      n: gate ? at + 1 : stages.length + 1,
-      items: [],
-      decided: [],
-      failed: [],
-    };
-    groups.set(key, group);
+    const at = recorded.findIndex(({ name }) => name === stage);
+    const group = { stage, label, n: (at < 0 ? recorded.length : at) + 1, items: [], decided: [], failed: [] };
+    groups.set(stage, group);
     return group;
   };
-  const report = steps(config);
   const decisions = new Set<string>();
   const modelled = modelledFrom(config);
   const forQa = new Set<string>();
@@ -318,7 +328,7 @@ function readInbox(config: Config): Inbox {
         const listed = isForQa ? forQa : decisions;
         if (listed.has(decision)) continue;
         listed.add(decision);
-        groupOf(gate.stage, gate.label).items.push(itemOf(asset, run, gate));
+        groupOf(gate.stage).items.push(itemOf(asset, run, gate));
       }
     }
   const review = reviewState(config);
@@ -343,17 +353,10 @@ function readInbox(config: Config): Inbox {
   }
   const rows = rowsOf(report);
   const failed = failedRows(rows);
-  const gateLabels = new Map(
-    rows.filter(({ step }) => isDecidedByAPerson(step)).map(({ step }) => [step.stage, step.label]),
-  );
-  const reported = new Set(rows.map(({ step }) => step.stage));
-  const isForAPerson = (stage: string) => gateAt(stage) >= 0 || gateLabels.has(stage) || !reported.has(stage);
-  for (const row of failed) {
-    const { stage } = row.step;
-    if (isForAPerson(stage)) groupOf(stage, gateLabels.get(stage) ?? stage).failed.push(failedImage(row, modelled));
-  }
-  const decided = decidedImages(config, report, failed, modelled).filter(({ stage }) => isForAPerson(stage));
-  for (const image of decided) groupOf(image.stage, gateLabels.get(image.stage) ?? image.stage).decided.push(image);
+  const wouldAsk = asksAbout(config, report);
+  for (const row of failed) if (wouldAsk(row)) groupOf(row.step.stage).failed.push(failedImage(row, modelled));
+  const decided = decidedImages(config, report, failed, modelled);
+  for (const image of decided) groupOf(image.stage).decided.push(image);
   const listed = new Set([...decisions, ...decided.map(({ asset, type }) => `${asset}|${type}`)]);
   for (const item of [...review.approved, ...review.commented, ...review.rigPose]) {
     if (listed.has(`${item.asset}|2d`)) continue;
@@ -365,9 +368,10 @@ function readInbox(config: Config): Inbox {
     group.decided.sort(newestFirst);
   }
   const sorted = [...groups.values()].sort((a, b) => a.n - b.n);
-  const labels = Object.fromEntries([
-    ...stages.flatMap((s) => (s.kind === "gate" ? s.steps.map((step) => [step, s.label] as const) : [])),
-    ...sorted.map((g) => [g.stage, g.label] as const),
-  ]);
-  return { total: decisions.size, replaced: lastRoundFirst([...replaced.values()]), groups: sorted, labels };
+  return {
+    total: decisions.size,
+    replaced: lastRoundFirst([...replaced.values()]),
+    groups: sorted,
+    labels: Object.fromEntries([...labels, ...sorted.map((group) => [group.stage, group.label] as const)]),
+  };
 }

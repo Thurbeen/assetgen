@@ -55,7 +55,7 @@ export const CAPABILITIES: Capability[] = [
     "pipeline",
     "See the paths the batches make: each step with its counts, and each batch with where it stands",
     {
-      pages: ["/pipeline", "/settings/pipeline", "/assets"],
+      pages: ["/pipeline", "/assets"],
       commands: ["board show"],
       routes: ["GET /api/paths", "GET /api/board", "GET /api/workflow/graph"],
     },
@@ -576,9 +576,6 @@ export const PAGE_PLUMBING: Plumbing[] = [
   { route: "GET /welcome", serves: "the first-run setup page" },
   { route: "POST /api/onboarding/progress", serves: "where the setup page stopped" },
   { route: "GET /api/home", serves: "the Pipeline page's start report" },
-  { route: "GET /api/pipeline", serves: "the columns of the Pipeline page" },
-  { route: "POST /api/pipeline", serves: "the page editor of those columns; no run reads them" },
-  { route: "POST /api/pipeline/check", serves: "the problems that editor shows before a save" },
   { route: "POST /api/stage-reviews/bulk", serves: "the decision a person holds on the Review page" },
   { route: "POST /api/stage-reviews/bulk/estimate", serves: "the cost of a redo of several images on the Review page" },
 ];

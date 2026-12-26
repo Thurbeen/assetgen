@@ -40,7 +40,7 @@ const stateIn = (world: World, name: string, laterMs = 0) =>
   statusReport(world.store, Date.now() + laterMs).batches.find((each) => each.name === name)?.assets[0]?.stages[0];
 
 const standingOf = (world: World, name: string, runnerWorks: boolean, laterMs = 0) =>
-  pathsOf(stepsReport(world.store, Date.now() + laterMs), undefined, { runnerWorks, held: new Set() })
+  pathsOf(stepsReport(world.store, Date.now() + laterMs), { runnerWorks, held: new Set() })
     .paths.flatMap(({ batches }) => batches)
     .find((each) => each.name === name);
 

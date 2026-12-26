@@ -55,9 +55,7 @@ describe("the For agents folds", {
   const panels: [string, string][] = [
     ["/review", "document.querySelector('.inbox-detail .pf-doors')"],
     ["/assets?asset=anvil&stage=concept", "document.querySelector('.pf-doors')"],
-    ["/pipeline?stage=previews", "document.querySelector('.stage-panel .pf-doors')"],
-    ["/settings/pipeline", "document.querySelector('.pf-doors')"],
-    ["/settings/compute", "document.querySelector('.pf-doors')"],
+    ["/pipeline?stage=concept", "document.querySelector('.stage-panel .pf-doors')"],
     ["/settings/rental", "document.querySelector('.pf-doors')"],
     ["/settings/projects", "document.querySelector('.pf-doors')"],
     ["/settings/access", "document.querySelector('.pf-doors')"],

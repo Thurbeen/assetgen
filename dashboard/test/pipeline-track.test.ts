@@ -73,7 +73,7 @@ test("a live update carries only the first line of a refusal and of an error", (
   assert.equal(countRefused([refused, refused, { standing: "failed" }]), 2);
 });
 
-test("the paths name the few assets the track draws, and a stage in full names them all", async () => {
+test("the paths name the few assets the track draws, and a step in full names them all", async () => {
   const pictures = await read<Paths & { answers: object }>("paths?pictures");
   const steps = stepsOf(pictures);
   assert.deepEqual(Object.keys(pictures.paths[0] ?? {}), ["steps"]);
@@ -82,7 +82,7 @@ test("the paths name the few assets the track draws, and a stage in full names t
     steps.get("concept")?.shown?.map(({ asset }) => asset),
     ["jug", "mug"],
   );
-  assert.deepEqual(await read("workflow/graph?row=batch-a"), { id: "batch-a", assets: ["jug", "mug"] });
+  assert.deepEqual(await read("workflow/graph?row=concept"), { id: "concept", assets: ["jug", "mug"] });
   assert.equal((await ask("workflow/graph?row=nowhere")).status, 404);
 });
 
@@ -111,7 +111,6 @@ async function firstUpdate() {
   }
   return JSON.parse(received.slice(received.indexOf("data: ") + "data: ".length, received.indexOf("\n\n"))) as {
     summary: { track: Track; next?: { asset: string } };
-    pipelineVersion: number;
   };
 }
 
@@ -123,17 +122,6 @@ async function write(path: string, body: object) {
   });
   assert.equal(sent.status, 200, await sent.text());
 }
-
-test("a page opened right after a pipeline is saved is not sent the rows of the version before it", async () => {
-  const before = await firstUpdate();
-  const { version, pipeline } = await read<{ version: number; pipeline: { stages: { id: string }[] } }>("pipeline");
-  const gate = pipeline.stages.findIndex(({ id }) => id === "gate-2");
-  const stages = pipeline.stages.toSpliced(gate, 2, ...pipeline.stages.slice(gate, gate + 2).reverse());
-  await write("pipeline", { base: version, pipeline: { ...pipeline, stages } });
-  const after = await firstUpdate();
-  assert.equal(after.pipelineVersion, before.pipelineVersion + 1);
-  assert.deepEqual(after.summary.track, (await read<typeof after.summary>("summary")).track);
-});
 
 test("a live update sent right after a review is not the one shared before it", async () => {
   const before = await firstUpdate();

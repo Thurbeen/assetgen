@@ -12,25 +12,23 @@ A pipeline saved by an earlier release, `_pipeline/pipeline.json`, used to fill 
 
 - **When:** the first time a command, the runner or the dashboard reads or adds to the queue of a store with a saved pipeline. A runner does it as it starts. While one works on the store, or when the store cannot be written, a read only shows the settings and writes nothing.
 - **What:** each batch in the queue that is not done gets the settings its saved stage would have filled, in its own file `_pipeline/queue/<name>.json`, only where the batch leaves them out. None of them is part of the job key, so no finished job runs again.
-- **Once:** `_pipeline/pipeline-carried-over.json` records it. A pipeline saved later, in Settings, changes no batch. While a run works on the store and the settings are not carried over yet, such a save is refused.
+- **Once:** `_pipeline/pipeline-carried-over.json` records it.
 - **Not carried over:** a batch that is done, and a batch made later, also one that a new approval at gate 1 or gate 2 makes again from its template. They run where the file or the template says, else locally: write `placement` in a template whose stages rent. A batch added while the carry-over waits for a run to end is placed locally too, and still takes the other saved settings.
 
-The way back: `pipeline.json` is left as it is, and the release before this one reads it again.
+The way back: nothing writes, changes or deletes `pipeline.json`, and the release before this one reads it again. The project config keys `pipeline`, `workflow.lanes` and `workflow.gates` are still accepted, and ignored.
 
-### What still shows it
-
-The columns of the Pipeline page and its editor in Settings still read a pipeline: the newest saved one, else the project config's `pipeline`, else one made from its `workflow`, else the default in `core/src/pipeline.ts`. No run reads it. The fields are in `core/src/schema/pipeline.ts`.
+The carry-over, `core/src/runner/carry-over.ts`, is the only reader of a saved pipeline. The stages editor in Settings is gone, and its old addresses open the Pipeline page, which says so.
 
 ## Icons
 
-The step kinds and the gate map to their icons in one table, `STAGE_ICONS` in `dashboard/web/icons.ts`; a new kind needs one line there and one in `STEP_KINDS`. The icons come from [Lucide](https://lucide.dev) (`lucide-static`, ISC licence, copied to `dist/icons.LICENSE.txt`). The build inlines only the icons it uses, and they draw in `currentColor`, so they take the state colour of what holds them.
+A step wears the icon of what it made, a picture or a 3D model, from `RESULT_ICONS` in `dashboard/web/icons.ts`, and a plain one when it has made neither. The icons come from [Lucide](https://lucide.dev) (`lucide-static`, ISC licence, copied to `dist/icons.LICENSE.txt`). The build inlines only the icons it uses, and they draw in `currentColor`, so they take the state colour of what holds them.
 
 ## What the commands print
 
 | Command | Prints |
 | --- | --- |
-| `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, and its batches in the words of `thurcast status`. A last line names the step that usually comes next. |
-| `thurcast gate list` | Each gate the pages name, then each other step that waits for a decision, under the step's own name. Every gate is the person's, also one that a saved pipeline gave to an agent. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, unless a newer version [replaced](#what-review-asks-for) it, and count each asset once for its pictures and once for its models, as the Review queue does. |
+| `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, and its batches in the words of `thurcast status`. |
+| `thurcast gate list` | Each step that waits for a decision, under the step's own name, first run first, and `no step waits for a decision` when none does. Every gate is the person's. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, unless a newer version [replaced](#what-review-asks-for) it, and count each asset once for its pictures and once for its models, as the Review queue does. |
 | `thurcast status` | `no approval asked` on the line of a batch when none of its steps has an owner gate (`"approval": "none asked"` in the JSON). |
 
 ```console
@@ -45,7 +43,7 @@ weave to dye (2 steps)
 
 ## Paths
 
-`pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. A path is named by its one step, or by its first and its last with their count: `weave to dye (2 steps)`. The columns of the saved pipeline only tell which step usually comes next; they name no step and hide no batch.
+`pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. A path is named by its one step, or by its first and its last with their count: `weave to dye (2 steps)`.
 
 A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, a job whose runner ended counts as running until the next run, and a job that failed stays failed when its batch is stopped, as in `thurcast status`. The line of the batch says who it really waits for. Review can ask about an older batch than the one a step counts: when the newer one failed or was stopped, the older picture still waits. Then the title line and "Your next decision" count that asset, and its step shows the newer job as failed or blocked. A step after a gate that a newer version replaced stays blocked on that approval, because a person can still approve the older version.
 
@@ -76,7 +74,7 @@ A ready step's `ahead` counts the jobs the runner starts before it, from the run
 
 ### Versions of an asset
 
-An asset is the steps that were really run for it, read from its manifest alone: no saved pipeline and no list of stages orders or names them. `core/src/versions.ts` groups them in versions and orders the steps of each one by their needs, joined by the sha256 of their inputs and outputs, then by the time they started.
+An asset is the steps that were really run for it, read from its manifest alone: no list of stages orders or names them. `core/src/versions.ts` groups them in versions and orders the steps of each one by their needs, joined by the sha256 of their inputs and outputs, then by the time they started.
 
 - The first steps are Version 1. A redo, or a rerun of a step that its starting version already has, starts the next version. Any other step joins the version that made its inputs, or the newest version when nothing in the asset made them. The steps of one batch that run again together are one version.
 - A step made from an earlier version's result keeps the steps before it: the new version lists them as kept, and they point at the records of the earlier one.
@@ -192,9 +190,9 @@ A project of the dashboard config can rename and reorder steps: `"steps": { "lab
 
 ### Where an asset stands
 
-`workflowReport` in `core/src/workflow.ts` places each asset in a stage of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces its stages or its gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
+`GET /p/<project>/api/workflow` places each asset at a step. Its steps are the ones the store recorded, first run first (`recordedSteps` in `core/src/recorded-steps.ts`), so an empty store has none. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
 
-`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. Before a batch exists the spec gives no `needs`, so a stage no run used yet is a planned node after the stage before it in pipeline order. That is why the graph of an empty store still has every stage and gate in order.
+`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. A step that no batch names is not in the graph, and the graph of an empty store is empty.
 
 ### Gate 2
 

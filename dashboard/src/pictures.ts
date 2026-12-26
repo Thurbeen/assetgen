@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
-import { pipelineOf } from "../../core/src/pipeline.ts";
+import { recordedSteps } from "../../core/src/recorded-steps.ts";
 import { type AssetSteps, inTheOrderTheyRan, type StepFile } from "../../core/src/steps.ts";
 import type { ROUTES } from "./api.ts";
 import type { Config } from "./config.ts";
@@ -8,7 +8,7 @@ import { IMAGE_REVIEW } from "./inbox.ts";
 import type { Waiting } from "./standing.ts";
 import type { Status } from "./status.ts";
 import { factsLine } from "./step-facts.ts";
-import { reportOf, type steps } from "./steps.ts";
+import { type steps, withGivenNames } from "./steps.ts";
 
 export const absolute = (config: Config, path: string) => resolve(fileIn(config.store, path));
 
@@ -130,28 +130,29 @@ function picturesWaiting(config: Config, assets: AssetSteps[], { asset, batch, s
 }
 
 export function gatesWaiting(config: Config, { waiting }: Pick<Status, "waiting">) {
-  const named = pipelineOf(config.store, config.project)
-    .pipeline.stages.filter(({ kind }) => kind === "gate")
-    .map(({ id, label, steps }) => ({ id, label, stages: steps }));
-  const gateOf = ({ stage = IMAGE_REVIEW }: Waiting) =>
-    named.find(({ stages }) => stages.includes(stage)) ?? { id: stage, label: stage, stages: [stage] };
-  const atSteps = waiting.filter(isAtAStep);
-  const gates = new Map([...named, ...atSteps.map(gateOf)].map((gate) => [gate.id, gate]));
-  const { assets } = atSteps.length ? reportOf(config) : { assets: [] };
-  return [...gates.values()].map((gate) => ({
-    ...gate,
-    waiting: atSteps
-      .filter((each) => gateOf(each).id === gate.id)
-      .map((each) => ({ ...each, pictures: picturesWaiting(config, assets, each) })),
+  const atSteps = Map.groupBy(waiting.filter(isAtAStep), ({ stage = IMAGE_REVIEW }) => stage);
+  const { assets } = atSteps.size ? withGivenNames(config) : { assets: [] };
+  const recorded = recordedSteps(assets);
+  const labels = new Map(recorded.map(({ name, label }) => [name, label]));
+  const inOrder = new Set([...recorded.map(({ name }) => name), ...atSteps.keys()]);
+  const waitingAt = [...inOrder].flatMap((stage) => {
+    const decisions = atSteps.get(stage);
+    return decisions ? [{ stage, decisions }] : [];
+  });
+  return waitingAt.map(({ stage, decisions }) => ({
+    id: stage,
+    label: labels.get(stage) ?? stage,
+    stages: [stage],
+    waiting: decisions.map((each) => ({ ...each, pictures: picturesWaiting(config, assets, each) })),
   }));
 }
 
 export const gateLines = (gates: ReturnType<typeof gatesWaiting>): string =>
   gates
     .flatMap(({ id, waiting }) => [
-      `${id}: ${waiting.map(({ asset }) => asset).join(", ") || "none waiting"}`,
+      `${id}: ${waiting.map(({ asset }) => asset).join(", ")}`,
       ...waiting.flatMap(({ asset, pictures }) =>
         pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
       ),
     ])
-    .join("\n");
+    .join("\n") || "no step waits for a decision";

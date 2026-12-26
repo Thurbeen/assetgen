@@ -30,7 +30,7 @@ node examples/tabletop/demo.ts /tmp/tabletop          # a new folder
 node dashboard/src/server.ts --config /tmp/tabletop/_pipeline/dashboard.json
 ```
 
-Then open <http://127.0.0.1:8780>: Ideas collects what the project should look like, Pipeline shows each stage, Review every decision waiting for you, Assets every asset, and Activity each step of the run.
+Then open <http://127.0.0.1:8780>: Ideas collects what the project should look like, Pipeline the steps that ran, Review every decision waiting for you, Assets every asset, and Activity each step of the run.
 
 To run the real models on an NVIDIA GPU (measured on an RTX 2080, 8 GB):
 

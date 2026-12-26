@@ -2,10 +2,10 @@
   "track": {
     "crumb": "Demo / 3 paths · 9 steps · 564 assets",
     "lead": "78 assets wait for you. 0 jobs are running.",
-    "tools": "Edit stagesStart a run",
+    "tools": "Start a run",
     "stations": [
       {
-        "id": "batch-a",
+        "id": "concept",
         "look": "stage-row station",
         "step": "concept",
         "jobs": 386,
@@ -33,7 +33,7 @@
         "more": "+257"
       },
       {
-        "id": "batch-a",
+        "id": "views",
         "look": "stage-row station",
         "step": "views",
         "jobs": 76,
@@ -49,7 +49,7 @@
         "more": "+73"
       },
       {
-        "id": "batch-b",
+        "id": "shape",
         "look": "stage-row station",
         "step": "shape",
         "jobs": 335,
@@ -61,7 +61,7 @@
         "more": "+332"
       },
       {
-        "id": "finish",
+        "id": "game",
         "look": "stage-row station",
         "step": "game",
         "jobs": 260,
@@ -77,7 +77,7 @@
         "more": "+257"
       },
       {
-        "id": "batch-b",
+        "id": "texture",
         "look": "stage-row station",
         "step": "texture",
         "jobs": 50,
@@ -89,7 +89,7 @@
         "more": "+47"
       },
       {
-        "id": "previews",
+        "id": "preview",
         "look": "stage-row station is-gate",
         "step": "preview",
         "jobs": 78,
@@ -133,7 +133,7 @@
         "more": "+47"
       }
     ],
-    "decision": "Your next decisionearly-hammer-312Gate 1: pick a design · round r1 Review 78",
+    "decision": "Your next decisionearly-hammer-312Preview · round r1 Review 78",
     "decisionPictures": [
       "early-hammer-312 /p/demo/thumb/early-hammer-312/preview/r1/concept-1.png?w=320",
       "early-hammer-312 1 /p/demo/thumb/early-hammer-312/preview/r1/concept-1.png?w=160",
@@ -149,18 +149,13 @@
     "blocked": "Blocked 172 assetsThey wait for a rerun or a fix before they move on.views: concept is not produced yetshape: cutout is checked, its gate needs approvedshape: the glaze is wrongand 2 moreSee them in Assets"
   },
   "stagePanel": {
-    "words": "Stage 6 of 7Batch B: shape and texture Close What it doesNot setImage3DTextureCutoutRetopologyBakeRigRuns the steps shape, winner, texture. Takes in approved views. Hands on textured mesh. Where it runsDefaultLocal GPURented GPULocal CPUAnyA rented GPU, started for the batch and deleted after. Nothing is rented while rentals are off. Who decidesNobody stops itAssets flow on by themselves. No gate follows this stage. Where it landsDefaultStoreBulkNo storage is set, so the runner's default holds the files. ABH335 here nowSee all Limits and routingtries defaultkeeps defaultat once defaulttimeout defaultcost cap noneon pass nexton fail runner defaultChange in Settings: Step kinds · Compute · Gates · Storage · Limits and routing For agents: file, command, routeFileCLIAPI Copythurcast board show --project 'demo' # see the paths the batches make: each step with its counts, and each batch with where it stands Nothing to save yet",
+    "words": "Step 4 of 6shape Close Where it ranthis machine ABH335 here nowSee all For agents: file, command, routeFileCLIAPI Copythurcast board show --project 'demo' # see the paths the batches make: each step with its counts, and each batch with where it stands thurcast batch rerun-params ASSET shape [ROUND] --project 'demo' # rerun a stage of an asset with changed params thurcast batch rerun ASSET shape [ROUND] --set KEY=VALUE --project 'demo' # rerun a stage of an asset with changed params",
     "pictures": ["amber-inkwell-440 no picture", "brass-inkwell-441 no picture", "hazel-flask-414 no picture"],
     "links": [
       "/p/demo/activity?run=amber-inkwell-440%7Ccracked-2",
       "/p/demo/activity?run=brass-inkwell-441%7Ccracked-2",
       "/p/demo/activity?run=hazel-flask-414%7Ccracked-1",
-      "/p/demo/assets?filter=all&assets=amber-inkwell-440%2Cbrass-inkwell-441%2Chazel-flask-414%2Civory-flask-415%2Cjolly-flask-416%2Cknotty-hammer-439%2Camber-bench-242%2Camber-candle-253%2Camber-flask-165%2Camber-globe-176%2Camber-globe-539%2Camber-hammer-187%2Camber-hammer-550%2Camber-inkwell-198%2Camber-inkwell-561%2Camber-jar-209%2Camber-kettle-220%2Camber-ladder-231%2Cbrass-bench-243%2Cbrass-candle-254%2Cbrass-flask-166%2Cbrass-globe-177%2Cbrass-globe-540%2Cbrass-hammer-188%2Cbrass-hammer-551%2Cbrass-inkwell-199%2Cbrass-inkwell-562%2Cbrass-jar-210%2Cbrass-kettle-221%2Cbrass-ladder-232%2Ccedar-bench-244%2Ccedar-candle-255%2Ccedar-easel-156%2Ccedar-flask-167%2Ccedar-globe-178%2Ccedar-globe-541%2Ccedar-hammer-189%2Ccedar-hammer-552%2Ccedar-inkwell-200%2Ccedar-inkwell-563%2Ccedar-jar-211%2Ccedar-kettle-222%2Ccedar-ladder-233%2Cdusty-bench-245%2Cdusty-candle-256%2Cdusty-easel-157%2Cdusty-flask-168%2Cdusty-globe-179%2Cdusty-globe-542%2Cdusty-hammer-190%2Cdusty-hammer-553%2Cdusty-inkwell-201%2Cdusty-jar-212%2Cdusty-kettle-223%2Cdusty-ladder-234%2Cearly-bench-246%2Cearly-candle-257%2Cearly-easel-158%2Cearly-flask-169%2Cearly-globe-180%2Cearly-globe-543%2Cearly-hammer-191%2Cearly-hammer-554%2Cearly-inkwell-202%2Cearly-jar-213%2Cearly-kettle-224%2Cearly-ladder-235%2Cfaded-bench-247%2Cfaded-candle-258%2Cfaded-easel-159%2Cfaded-flask-170%2Cfaded-globe-181%2Cfaded-globe-544%2Cfaded-hammer-192%2Cfaded-hammer-555%2Cfaded-inkwell-203%2Cfaded-jar-214%2Cfaded-kettle-225%2Cfaded-ladder-236%2Cglass-bench-248%2Cglass-candle-259%2Cglass-easel-160%2Cglass-flask-171%2Cglass-globe-182%2Cglass-globe-545%2Cglass-hammer-193%2Cglass-hammer-556%2Cglass-inkwell-204%2Cglass-jar-215%2Cglass-kettle-226%2Cglass-ladder-237%2Chazel-bench-249%2Chazel-easel-161%2Chazel-flask-172%2Chazel-globe-183%2Chazel-globe-546%2Chazel-hammer-194%2Chazel-hammer-557%2Chazel-inkwell-205%2Chazel-jar-216%2Chazel-kettle-227%2Chazel-ladder-238%2Civory-bench-250%2Civory-easel-162%2Civory-flask-173%2Civory-globe-184%2Civory-globe-547%2Civory-hammer-195%2Civory-hammer-558%2Civory-inkwell-206%2Civory-jar-217%2Civory-kettle-228%2Civory-ladder-239%2Cjolly-bench-251%2Cjolly-easel-163%2Cjolly-flask-174%2Cjolly-globe-185%2Cjolly-globe-548%2Cjolly-hammer-196%2Cjolly-hammer-559%2Cjolly-inkwell-207%2Cjolly-jar-218%2Cjolly-kettle-229%2Cjolly-ladder-240%2Cknotty-bench-252%2Cknotty-easel-164%2Cknotty-flask-175%2Cknotty-globe-186%2Cknotty-globe-549%2Cknotty-hammer-197%2Cknotty-hammer-560%2Cknotty-inkwell-208%2Cknotty-jar-219%2Cknotty-kettle-230%2Cknotty-ladder-241%2Camber-bench-000%2Camber-bench-121%2Camber-candle-011%2Camber-candle-132%2Camber-drum-022%2Camber-drum-143%2Camber-easel-033%2Camber-easel-154%2Camber-flask-044%2Camber-globe-055%2Camber-globe-418%2Camber-hammer-066%2Camber-hammer-429%2Camber-inkwell-077%2Camber-jar-088%2Camber-jar-451%2Camber-kettle-099%2Camber-kettle-462%2Camber-ladder-110%2Cbrass-bench-001%2Cbrass-bench-122%2Cbrass-candle-012%2Cbrass-candle-133%2Cbrass-drum-023%2Cbrass-drum-144%2Cbrass-easel-034%2Cbrass-easel-155%2Cbrass-flask-045%2Cbrass-globe-056%2Cbrass-globe-419%2Cbrass-hammer-067%2Cbrass-hammer-430%2Cbrass-inkwell-078%2Cbrass-jar-089%2Cbrass-jar-452%2Cbrass-kettle-100%2Cbrass-kettle-463%2Cbrass-ladder-111%2Ccedar-bench-002%2Ccedar-bench-123%2Ccedar-candle-013%2Ccedar-candle-134%2Ccedar-drum-024%2Ccedar-drum-145%2Ccedar-easel-035%2Ccedar-flask-046%2Ccedar-globe-057%2Ccedar-globe-420%2Ccedar-hammer-068%2Ccedar-hammer-431%2Ccedar-inkwell-079%2Ccedar-inkwell-442%2Ccedar-jar-090%2Ccedar-jar-453%2Ccedar-kettle-101%2Ccedar-ladder-112%2Cdusty-bench-003%2Cdusty-bench-124%2Cdusty-candle-014%2Cdusty-candle-135%2Cdusty-drum-025%2Cdusty-drum-146%2Cdusty-easel-036%2Cdusty-flask-047%2Cdusty-globe-058%2Cdusty-globe-421%2Cdusty-hammer-069%2Cdusty-hammer-432%2Cdusty-inkwell-080%2Cdusty-inkwell-443%2Cdusty-jar-091%2Cdusty-jar-454%2Cdusty-kettle-102%2Cdusty-ladder-113%2Cearly-bench-004%2Cearly-bench-125%2Cearly-candle-015%2Cearly-candle-136%2Cearly-drum-026%2Cearly-drum-147%2Cearly-easel-037%2Cearly-flask-048%2Cearly-globe-059%2Cearly-globe-422%2Cearly-hammer-070%2Cearly-hammer-433%2Cearly-inkwell-081%2Cearly-inkwell-444%2Cearly-jar-092%2Cearly-jar-455%2Cearly-kettle-103%2Cearly-ladder-114%2Cfaded-bench-005%2Cfaded-bench-126%2Cfaded-candle-016%2Cfaded-candle-137%2Cfaded-drum-027%2Cfaded-drum-148%2Cfaded-easel-038%2Cfaded-flask-049%2Cfaded-globe-060%2Cfaded-globe-423%2Cfaded-hammer-071%2Cfaded-hammer-434%2Cfaded-inkwell-082%2Cfaded-inkwell-445%2Cfaded-jar-093%2Cfaded-jar-456%2Cfaded-kettle-104%2Cfaded-ladder-115%2Cglass-bench-006%2Cglass-bench-127%2Cglass-candle-017%2Cglass-candle-138%2Cglass-drum-028%2Cglass-drum-149%2Cglass-easel-039%2Cglass-flask-050%2Cglass-globe-061%2Cglass-globe-424%2Cglass-hammer-072%2Cglass-hammer-435%2Cglass-inkwell-083%2Cglass-inkwell-446%2Cglass-jar-094%2Cglass-jar-457%2Cglass-kettle-105%2Cglass-ladder-116%2Chazel-bench-007%2Chazel-bench-128%2Chazel-candle-018%2Chazel-candle-139%2Chazel-drum-029%2Chazel-drum-150%2Chazel-easel-040%2Chazel-flask-051%2Chazel-globe-062%2Chazel-globe-425%2Chazel-hammer-073%2Chazel-hammer-436%2Chazel-inkwell-084%2Chazel-inkwell-447%2Chazel-jar-095%2Chazel-jar-458%2Chazel-kettle-106%2Chazel-ladder-117%2Civory-bench-008%2Civory-bench-129%2Civory-candle-019%2Civory-candle-140%2Civory-drum-030%2Civory-drum-151%2Civory-easel-041%2Civory-flask-052%2Civory-globe-063%2Civory-globe-426%2Civory-hammer-074%2Civory-hammer-437%2Civory-inkwell-085%2Civory-inkwell-448%2Civory-jar-096%2Civory-jar-459%2Civory-kettle-107%2Civory-ladder-118%2Cjolly-bench-009%2Cjolly-bench-130%2Cjolly-candle-020%2Cjolly-candle-141%2Cjolly-drum-031%2Cjolly-drum-152%2Cjolly-easel-042%2Cjolly-flask-053%2Cjolly-globe-064%2Cjolly-globe-427%2Cjolly-hammer-075%2Cjolly-hammer-438%2Cjolly-inkwell-086%2Cjolly-inkwell-449%2Cjolly-jar-097%2Cjolly-jar-460%2Cjolly-kettle-108%2Cjolly-ladder-119%2Cknotty-bench-010%2Cknotty-bench-131%2Cknotty-candle-021%2Cknotty-candle-142%2Cknotty-drum-032%2Cknotty-drum-153%2Cknotty-easel-043%2Cknotty-flask-054%2Cknotty-flask-417%2Cknotty-globe-065%2Cknotty-globe-428%2Cknotty-hammer-076%2Cknotty-inkwell-087%2Cknotty-inkwell-450%2Cknotty-jar-098%2Cknotty-jar-461%2Cknotty-kettle-109%2Cknotty-ladder-120",
-      "/p/demo/settings/pipeline?tab=fields#fields-step-kinds",
-      "/p/demo/settings/pipeline?tab=fields#fields-compute",
-      "/p/demo/settings/pipeline?tab=fields#fields-gates",
-      "/p/demo/settings/pipeline?tab=fields#fields-storage",
-      "/p/demo/settings/pipeline?tab=fields#fields-limits"
+      "/p/demo/assets?filter=all&assets=amber-inkwell-440%2Cbrass-inkwell-441%2Chazel-flask-414%2Civory-flask-415%2Cjolly-flask-416%2Cknotty-hammer-439%2Camber-bench-242%2Camber-candle-253%2Camber-flask-165%2Camber-globe-176%2Camber-globe-539%2Camber-hammer-187%2Camber-hammer-550%2Camber-inkwell-198%2Camber-inkwell-561%2Camber-jar-209%2Camber-kettle-220%2Camber-ladder-231%2Cbrass-bench-243%2Cbrass-candle-254%2Cbrass-flask-166%2Cbrass-globe-177%2Cbrass-globe-540%2Cbrass-hammer-188%2Cbrass-hammer-551%2Cbrass-inkwell-199%2Cbrass-inkwell-562%2Cbrass-jar-210%2Cbrass-kettle-221%2Cbrass-ladder-232%2Ccedar-bench-244%2Ccedar-candle-255%2Ccedar-easel-156%2Ccedar-flask-167%2Ccedar-globe-178%2Ccedar-globe-541%2Ccedar-hammer-189%2Ccedar-hammer-552%2Ccedar-inkwell-200%2Ccedar-inkwell-563%2Ccedar-jar-211%2Ccedar-kettle-222%2Ccedar-ladder-233%2Cdusty-bench-245%2Cdusty-candle-256%2Cdusty-easel-157%2Cdusty-flask-168%2Cdusty-globe-179%2Cdusty-globe-542%2Cdusty-hammer-190%2Cdusty-hammer-553%2Cdusty-inkwell-201%2Cdusty-jar-212%2Cdusty-kettle-223%2Cdusty-ladder-234%2Cearly-bench-246%2Cearly-candle-257%2Cearly-easel-158%2Cearly-flask-169%2Cearly-globe-180%2Cearly-globe-543%2Cearly-hammer-191%2Cearly-hammer-554%2Cearly-inkwell-202%2Cearly-jar-213%2Cearly-kettle-224%2Cearly-ladder-235%2Cfaded-bench-247%2Cfaded-candle-258%2Cfaded-easel-159%2Cfaded-flask-170%2Cfaded-globe-181%2Cfaded-globe-544%2Cfaded-hammer-192%2Cfaded-hammer-555%2Cfaded-inkwell-203%2Cfaded-jar-214%2Cfaded-kettle-225%2Cfaded-ladder-236%2Cglass-bench-248%2Cglass-candle-259%2Cglass-easel-160%2Cglass-flask-171%2Cglass-globe-182%2Cglass-globe-545%2Cglass-hammer-193%2Cglass-hammer-556%2Cglass-inkwell-204%2Cglass-jar-215%2Cglass-kettle-226%2Cglass-ladder-237%2Chazel-bench-249%2Chazel-easel-161%2Chazel-flask-172%2Chazel-globe-183%2Chazel-globe-546%2Chazel-hammer-194%2Chazel-hammer-557%2Chazel-inkwell-205%2Chazel-jar-216%2Chazel-kettle-227%2Chazel-ladder-238%2Civory-bench-250%2Civory-easel-162%2Civory-flask-173%2Civory-globe-184%2Civory-globe-547%2Civory-hammer-195%2Civory-hammer-558%2Civory-inkwell-206%2Civory-jar-217%2Civory-kettle-228%2Civory-ladder-239%2Cjolly-bench-251%2Cjolly-easel-163%2Cjolly-flask-174%2Cjolly-globe-185%2Cjolly-globe-548%2Cjolly-hammer-196%2Cjolly-hammer-559%2Cjolly-inkwell-207%2Cjolly-jar-218%2Cjolly-kettle-229%2Cjolly-ladder-240%2Cknotty-bench-252%2Cknotty-easel-164%2Cknotty-flask-175%2Cknotty-globe-186%2Cknotty-globe-549%2Cknotty-hammer-197%2Cknotty-hammer-560%2Cknotty-inkwell-208%2Cknotty-jar-219%2Cknotty-kettle-230%2Cknotty-ladder-241%2Camber-bench-000%2Camber-bench-121%2Camber-candle-011%2Camber-candle-132%2Camber-drum-022%2Camber-drum-143%2Camber-easel-033%2Camber-easel-154%2Camber-flask-044%2Camber-globe-055%2Camber-globe-418%2Camber-hammer-066%2Camber-hammer-429%2Camber-inkwell-077%2Camber-jar-088%2Camber-jar-451%2Camber-kettle-099%2Camber-kettle-462%2Camber-ladder-110%2Cbrass-bench-001%2Cbrass-bench-122%2Cbrass-candle-012%2Cbrass-candle-133%2Cbrass-drum-023%2Cbrass-drum-144%2Cbrass-easel-034%2Cbrass-easel-155%2Cbrass-flask-045%2Cbrass-globe-056%2Cbrass-globe-419%2Cbrass-hammer-067%2Cbrass-hammer-430%2Cbrass-inkwell-078%2Cbrass-jar-089%2Cbrass-jar-452%2Cbrass-kettle-100%2Cbrass-kettle-463%2Cbrass-ladder-111%2Ccedar-bench-002%2Ccedar-bench-123%2Ccedar-candle-013%2Ccedar-candle-134%2Ccedar-drum-024%2Ccedar-drum-145%2Ccedar-easel-035%2Ccedar-flask-046%2Ccedar-globe-057%2Ccedar-globe-420%2Ccedar-hammer-068%2Ccedar-hammer-431%2Ccedar-inkwell-079%2Ccedar-inkwell-442%2Ccedar-jar-090%2Ccedar-jar-453%2Ccedar-kettle-101%2Ccedar-ladder-112%2Cdusty-bench-003%2Cdusty-bench-124%2Cdusty-candle-014%2Cdusty-candle-135%2Cdusty-drum-025%2Cdusty-drum-146%2Cdusty-easel-036%2Cdusty-flask-047%2Cdusty-globe-058%2Cdusty-globe-421%2Cdusty-hammer-069%2Cdusty-hammer-432%2Cdusty-inkwell-080%2Cdusty-inkwell-443%2Cdusty-jar-091%2Cdusty-jar-454%2Cdusty-kettle-102%2Cdusty-ladder-113%2Cearly-bench-004%2Cearly-bench-125%2Cearly-candle-015%2Cearly-candle-136%2Cearly-drum-026%2Cearly-drum-147%2Cearly-easel-037%2Cearly-flask-048%2Cearly-globe-059%2Cearly-globe-422%2Cearly-hammer-070%2Cearly-hammer-433%2Cearly-inkwell-081%2Cearly-inkwell-444%2Cearly-jar-092%2Cearly-jar-455%2Cearly-kettle-103%2Cearly-ladder-114%2Cfaded-bench-005%2Cfaded-bench-126%2Cfaded-candle-016%2Cfaded-candle-137%2Cfaded-drum-027%2Cfaded-drum-148%2Cfaded-easel-038%2Cfaded-flask-049%2Cfaded-globe-060%2Cfaded-globe-423%2Cfaded-hammer-071%2Cfaded-hammer-434%2Cfaded-inkwell-082%2Cfaded-inkwell-445%2Cfaded-jar-093%2Cfaded-jar-456%2Cfaded-kettle-104%2Cfaded-ladder-115%2Cglass-bench-006%2Cglass-bench-127%2Cglass-candle-017%2Cglass-candle-138%2Cglass-drum-028%2Cglass-drum-149%2Cglass-easel-039%2Cglass-flask-050%2Cglass-globe-061%2Cglass-globe-424%2Cglass-hammer-072%2Cglass-hammer-435%2Cglass-inkwell-083%2Cglass-inkwell-446%2Cglass-jar-094%2Cglass-jar-457%2Cglass-kettle-105%2Cglass-ladder-116%2Chazel-bench-007%2Chazel-bench-128%2Chazel-candle-018%2Chazel-candle-139%2Chazel-drum-029%2Chazel-drum-150%2Chazel-easel-040%2Chazel-flask-051%2Chazel-globe-062%2Chazel-globe-425%2Chazel-hammer-073%2Chazel-hammer-436%2Chazel-inkwell-084%2Chazel-inkwell-447%2Chazel-jar-095%2Chazel-jar-458%2Chazel-kettle-106%2Chazel-ladder-117%2Civory-bench-008%2Civory-bench-129%2Civory-candle-019%2Civory-candle-140%2Civory-drum-030%2Civory-drum-151%2Civory-easel-041%2Civory-flask-052%2Civory-globe-063%2Civory-globe-426%2Civory-hammer-074%2Civory-hammer-437%2Civory-inkwell-085%2Civory-inkwell-448%2Civory-jar-096%2Civory-jar-459%2Civory-kettle-107%2Civory-ladder-118%2Cjolly-bench-009%2Cjolly-bench-130%2Cjolly-candle-020%2Cjolly-candle-141%2Cjolly-drum-031%2Cjolly-drum-152%2Cjolly-easel-042%2Cjolly-flask-053%2Cjolly-globe-064%2Cjolly-globe-427%2Cjolly-hammer-075%2Cjolly-hammer-438%2Cjolly-inkwell-086%2Cjolly-inkwell-449%2Cjolly-jar-097%2Cjolly-jar-460%2Cjolly-kettle-108%2Cjolly-ladder-119%2Cknotty-bench-010%2Cknotty-bench-131%2Cknotty-candle-021%2Cknotty-candle-142%2Cknotty-drum-032%2Cknotty-drum-153%2Cknotty-easel-043%2Cknotty-flask-054%2Cknotty-flask-417%2Cknotty-globe-065%2Cknotty-globe-428%2Cknotty-hammer-076%2Cknotty-inkwell-087%2Cknotty-inkwell-450%2Cknotty-jar-098%2Cknotty-jar-461%2Cknotty-kettle-109%2Cknotty-ladder-120"
     ]
   }
 }

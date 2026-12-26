@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } fro
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exportIcons, ICON_SIZES, MASTER, SMALL } from "../../brand/icons.ts";
-import { ICONS, STAGE_ICONS } from "../web/icons.ts";
+import { ICONS, RESULT_ICONS } from "../web/icons.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
@@ -12,7 +12,7 @@ const lucide = join(root, "node_modules", "lucide-static");
 mkdirSync(dist, { recursive: true });
 execFileSync(join(root, "node_modules", ".bin", "tsc"), ["-p", join(root, "tsconfig.web.json")], { stdio: "inherit" });
 
-const symbols = [...new Set([...Object.values(ICONS), ...Object.values(STAGE_ICONS)])].map((name) => {
+const symbols = [...new Set([...Object.values(ICONS), ...Object.values(RESULT_ICONS)])].map((name) => {
   const svg = readFileSync(join(lucide, "icons", `${name}.svg`), "utf8");
   const body = svg.slice(svg.indexOf(">", svg.indexOf("<svg")) + 1, svg.lastIndexOf("</svg>")).trim();
   return `<symbol id="${name}" viewBox="0 0 24 24">${body}</symbol>`;

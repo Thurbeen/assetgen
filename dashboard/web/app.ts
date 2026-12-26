@@ -45,26 +45,9 @@ import {
   initCapabilities,
   loadCapabilities,
 } from "./capabilities.ts";
-import { accountAsked, handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
+import { handleRentalAction, initRental, loadRental, rentalBody } from "./rental.ts";
 import { handleSettingsAction, initSettings, type SettingsState, storageErrorPanel } from "./settings.ts";
 import { type AppSettings, accessBody, projectsBody, styleBody } from "./settings-pages.ts";
-import {
-  CONCERNS,
-  type Concern,
-  fieldsBody,
-  fieldsColumnId,
-  handlePipelineAction,
-  handlePipelineChange,
-  initPipeline,
-  loadPipeline,
-  type PipelineState,
-  pipelineBody,
-  pipelineHead,
-  type Stage,
-  editedVersion,
-  stageEdit,
-  rememberPipelineFold,
-} from "./pipeline.ts";
 import { choose, controlled, forgetSecret } from "./ask.ts";
 import { combined, estimateNote, estimateText, type RunEstimate, usd } from "./estimate.ts";
 import {
@@ -102,10 +85,10 @@ import {
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage } from "./ideas.ts";
-import { ICONS, type IconKey, stageIcon } from "./icons.ts";
+import { ICONS, type IconKey, stepIcon } from "./icons.ts";
 import { type Modelled, type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
 import { showStill } from "./idea-assets.ts";
-import { NEXT_IN_RECIPE, shownStages } from "./labels.ts";
+import { NEXT_ON_OTHERS } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
 import { isTyping } from "./typing.ts";
@@ -150,13 +133,14 @@ type Summary = {
   assets: number;
   neverRun: number;
   reviewDigest?: string;
-  track: Track & { pipelineVersion: number };
+  track: Track;
   next: NextDecision | null;
 };
 type PathPlace = "local" | "cpu" | "rented";
 type PathAsset = Modelled & { asset: string; batch: string; state: ChipState; picture?: string };
 type TrackStep = {
   name: string;
+  makes?: ResultType;
   counts: Record<ChipState, number>;
   where: PathPlace[];
   ran: boolean;
@@ -178,7 +162,6 @@ type Problem = {
 };
 type Track = {
   paths: TrackPath[];
-  here: Record<string, number>;
   running: number;
   finished: number;
   blocked: number;
@@ -549,7 +532,6 @@ type BatchStanding = {
     | "on hold"
     | "ready to start"
     | "waiting for you"
-    | "waiting for an agent"
     | "waiting for a machine"
     | "running"
     | "refused"
@@ -648,7 +630,6 @@ const state = {
   settingsError: undefined as string | undefined,
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
-  stages: undefined as PipelineState | undefined,
   paths: undefined as PathPictures | undefined,
   wholeRow: undefined as { id: string; assets: string[] } | undefined,
   runFilter: "all" as RunFilter,
@@ -765,9 +746,7 @@ type Route =
   | "qa"
   | "machine"
   | "settings"
-  | "pipeline"
   | "rental"
-  | "fields"
   | AppPage;
 type AppPage = "projects" | "access" | "style";
 const APP_PAGES: Record<AppPage, { path: string; label: string }> = {
@@ -776,8 +755,6 @@ const APP_PAGES: Record<AppPage, { path: string; label: string }> = {
   style: { path: "/settings/style", label: "Style" },
 };
 const isAppPage = (r: Route): r is AppPage => Object.hasOwn(APP_PAGES, r);
-const inPipelineSettings = (r: Route) => r === "pipeline" || r === "fields";
-const editsPipeline = (r: Route) => r === "workflow" || inPipelineSettings(r);
 type Place = { label: string; path: string; icon: IconKey };
 const PLACES = {
   ideas: { label: "Ideas", path: "/ideas", icon: "ideas" },
@@ -801,8 +778,6 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
   qa: { place: "activity", query: ["tab", "qa"], tab: "Findings" },
   machine: { place: "activity", query: ["tab", "machine"], tab: "Machine and spend" },
   settings: { place: "settings" },
-  pipeline: { place: "settings" },
-  fields: { place: "settings", query: ["tab", "fields"] },
   rental: { place: "settings" },
   projects: { place: "settings" },
   access: { place: "settings" },
@@ -811,13 +786,7 @@ const PAGE: Record<Route, { place: PlaceId; query?: [string, string]; tab?: stri
 const ROUTES = Object.keys(PAGE) as Route[];
 const sectionPath = () => location.pathname.slice(BASE.length) || "/";
 const pathOf = (r: Route) =>
-  isAppPage(r)
-    ? APP_PAGES[r].path
-    : r === "pipeline" || r === "fields"
-      ? "/settings/pipeline"
-      : r === "rental"
-        ? "/settings/rental"
-        : PLACES[PAGE[r].place].path;
+  isAppPage(r) ? APP_PAGES[r].path : r === "rental" ? "/settings/rental" : PLACES[PAGE[r].place].path;
 function route(): Route {
   const path = sectionPath();
   const params = new URLSearchParams(location.search);
@@ -1006,24 +975,6 @@ async function loadFindings() {
   render();
 }
 
-let pipelineFromBoot: Promise<PipelineState> | undefined;
-
-async function loadTrackPage() {
-  const reading = pipelineFromBoot ?? getJson<PipelineState>("/api/pipeline");
-  pipelineFromBoot = undefined;
-  try {
-    const stages = await reading;
-    state.stages = stages;
-    await loadPipeline(editedVersion() !== stages.version, stages);
-    if (state.summary && state.summary.track.pipelineVersion !== stages.version) await loadSummary();
-    render();
-    await loadTrackDetails();
-  } catch (error) {
-    refreshWorkflowSoon();
-    throw error;
-  }
-}
-
 async function loadTrackDetails() {
   const summary = JSON.stringify(state.summary);
   mustReadTrackAgain = false;
@@ -1050,14 +1001,13 @@ function readTrackLater() {
 }
 
 async function loadWholeRow(id: string) {
-  if (!state.stages || !pickedStage(state.stages)) return;
+  if (!shownTrack()?.paths.some(({ steps }) => steps.some(({ name }) => name === id))) return;
   const row = await getJson<{ id: string; assets: string[] }>(`/api/workflow/graph?row=${encodeURIComponent(id)}`);
   if (filters().get("stage") === id) state.wholeRow = row;
 }
 
 async function loadPage(force: boolean) {
   const r = route();
-  if (r !== "workflow") pipelineFromBoot = undefined;
   void loadTimeline(force);
   void loadAssetVersions(force);
   const inspected = galleryAsset();
@@ -1078,22 +1028,16 @@ async function loadPage(force: boolean) {
     reviewIsShown && (force || !state.review) ? loadReview() : undefined,
     findingsAreShown && (force || !state.findings) ? loadFindings() : undefined,
   ]);
-  if (galleryAsset() !== null && (force || !state.steps || !state.stages))
-    await Promise.all([
-      getJson<StepsReport>("/api/steps").then(
-        (steps) => {
-          state.steps = steps;
-          state.stepsFailed = false;
-        },
-        () => {
-          state.stepsFailed = state.steps === undefined;
-        },
-      ),
-      getJson<PipelineState>("/api/pipeline").then(
-        (stages) => (state.stages = stages),
-        () => undefined,
-      ),
-    ]);
+  if (galleryAsset() !== null && (force || !state.steps))
+    await getJson<StepsReport>("/api/steps").then(
+      (steps) => {
+        state.steps = steps;
+        state.stepsFailed = false;
+      },
+      () => {
+        state.stepsFailed = state.steps === undefined;
+      },
+    );
   await listLoaded;
   if (r === "style" && (force || !state.board))
     void getJson<AssetBoard>("/api/board").then(
@@ -1111,8 +1055,12 @@ async function loadPage(force: boolean) {
     void loadCapabilities().then(redraw, () => undefined);
     await ideasLoaded;
   }
-  if (r === "inbox" || inPipelineSettings(r) || isAppPage(r)) await loadCapabilities().catch(() => undefined);
-  if (r === "workflow") await loadTrackPage();
+  if (r === "inbox" || isAppPage(r)) await loadCapabilities().catch(() => undefined);
+  if (r === "workflow")
+    await loadTrackDetails().catch((error) => {
+      refreshWorkflowSoon();
+      throw error;
+    });
   if (r === "inbox")
     [state.review, state.steps, state.workflow] = await Promise.all([
       getJson<Review>("/api/review"),
@@ -1135,8 +1083,7 @@ async function loadPage(force: boolean) {
           },
         )
       : undefined,
-    inPipelineSettings(r) ? loadPipeline(force) : undefined,
-    r === "rental" || r === "fields" ? loadRental(force).catch(() => undefined) : undefined,
+    r === "rental" ? loadRental(force).catch(() => undefined) : undefined,
   ]);
 }
 
@@ -1176,8 +1123,7 @@ function onRoute() {
 }
 
 const IMAGE_REVIEW_ROUTES: Route[] = ["review", "waiting", "approved", "all"];
-const routeLabel = (r: Route) =>
-  r === "fields" ? "All fields" : isAppPage(r) ? APP_PAGES[r].label : r === "rental" ? "GPU rental" : placeOf(r).label;
+const routeLabel = (r: Route) => (isAppPage(r) ? APP_PAGES[r].label : r === "rental" ? "GPU rental" : placeOf(r).label);
 
 const openAsset = () => (route() === "all" ? filters().get("asset") : null);
 const ASSET_ROUTES: Route[] = ["gallery", "waiting", "approved", "all"];
@@ -1588,22 +1534,20 @@ function render() {
     approved: galleryView,
     all: () => (openAsset() !== null ? reviewView() : galleryView()),
     gallery: galleryView,
-    settings: pipelineView,
-    pipeline: pipelineView,
-    fields: () => settingsShell("pipeline", fieldsBody(pipelineContext())),
+    settings: styleView,
     rental: () => settingsShell("rental", rentalBody(state.settings?.rental.canAct ?? false)),
     projects: () =>
       !state.settings && state.settingsError
         ? settingsShell("projects", storageErrorPanel(state.settingsError))
         : appSettingsView("projects", (s) =>
             projectsBody(s, {
-              current: pipelineContext().project ?? PROJECT_ID,
+              current: projectInAddress() ?? PROJECT_ID,
               opened: (fold) => state.openFolds.has(fold),
               mark: (id, name) => markOf({ id, name }),
               picture: projectPicture,
             }),
           ),
-    access: () => appSettingsView("access", (s) => accessBody(s, pipelineContext().project, ROUTE_PATH.rental)),
+    access: () => appSettingsView("access", (s) => accessBody(s, projectInAddress(), ROUTE_PATH.rental)),
     style: styleView,
   };
   const r = route();
@@ -2363,7 +2307,7 @@ function stageStrip(asset: string): string {
   const { strip, next } = row;
   const cells = [
     ...strip.map(({ step, state }) => ({ step, says: `${step} ${CHIP_LABEL[state]}`, look: `s-${state}`, state })),
-    ...(next ? [{ step: next, says: `${next} ${NEXT_IN_RECIPE}`, look: "is-next", state: undefined }] : []),
+    ...(next ? [{ step: next, says: `${next} ${NEXT_ON_OTHERS}`, look: "is-next", state: undefined }] : []),
   ];
   return `<span class="stage-strip" role="img" aria-label="${esc(cells.map(({ says }) => says).join(", ") || "no step yet")}">${cells
     .map(
@@ -2572,7 +2516,7 @@ function assetStages(asset: string): string {
 function assetAgents(asset: string): string {
   return doorsPanel(
     doorsOf(["assets.timeline", "assets.provenance", "pipeline.rerun", "pipeline.only"], {
-      project: pipelineContext().project,
+      project: projectInAddress(),
       fill: { ASSET: asset, STAGE: chosenStation(asset)?.stage },
     }),
     "The same asset for an agent",
@@ -2863,39 +2807,27 @@ function galleryAssetView(listed: string[]): string {
   });
 }
 
-const pipelineLink = () =>
-  `<a class="btn ghost" href="${ROUTE_PATH.pipeline}" data-nav>${icon("lanes")} Edit stages</a>`;
-
 type SettingsSection = { id: Route; label: string };
-const PROJECT_SECTIONS: SettingsSection[] = [
-  { id: "pipeline", label: "Pipeline" },
-  { id: "style", label: "Style" },
-];
+const PROJECT_SECTIONS: SettingsSection[] = [{ id: "style", label: "Style" }];
 const APP_SECTIONS: SettingsSection[] = [
   { id: "rental", label: "GPU rental" },
   { id: "projects", label: "Projects and storage" },
   { id: "access", label: "Access and limits" },
 ];
 const SETTINGS_ANCHOR_PAGE: Record<string, Route> = { compute: "rental", project: "projects" };
-const PIPELINE_TABS: SettingsSection[] = [
-  { id: "pipeline", label: "Stages" },
-  { id: "fields", label: "All fields" },
-];
+const EDITOR_ANCHORS = ["step-kinds", "gates", "storage", "limits"];
 
 function openSettingsPage() {
   const anchor = location.hash.slice(1);
-  if (!SETTINGS_ANCHOR_PAGE[anchor] && Object.hasOwn(CONCERNS, anchor)) {
-    hashToShow = fieldsColumnId(anchor as Concern);
-    history.replaceState(null, "", `${ROUTE_PATH.fields}#${hashToShow}`);
-    return;
-  }
-  history.replaceState(null, "", ROUTE_PATH[SETTINGS_ANCHOR_PAGE[anchor] ?? "pipeline"]);
+  const page = EDITOR_ANCHORS.includes(anchor)
+    ? routeHref("workflow", { gone: "stages" })
+    : ROUTE_PATH[SETTINGS_ANCHOR_PAGE[anchor] ?? "style"];
+  history.replaceState(null, "", page);
   hashToShow = "";
 }
 
 function settingsShell(here: Route, content: string): string {
   const project = state.summary?.project.name ?? "";
-  const shown = route();
   const links = (sections: SettingsSection[], current: Route) =>
     sections
       .map(
@@ -2904,42 +2836,23 @@ function settingsShell(here: Route, content: string): string {
       .join("");
   const nav = `<div data-scope="project"><h2 class="mono">This project${project ? ` · ${esc(project)}` : ""}</h2>${links(PROJECT_SECTIONS, here)}</div>
     <div data-scope="app"><h2 class="mono">All projects</h2>${links(APP_SECTIONS, here)}</div>`;
-  const head = shown === "fields" ? { summary: "", save: "" } : pipelineHead();
-  const tabs =
-    here === "pipeline"
-      ? `<div class="settings-page-head"><div class="settings-page-title"><h2>Pipeline</h2>${head.summary}</div><nav class="settings-tabs" aria-label="Pipeline views">${links(PIPELINE_TABS, shown === "fields" ? "fields" : "pipeline")}</nav>${head.save}</div>`
-      : "";
   return `<header class="settings-head"><p class="settings-crumb mono">${project ? `${esc(project)} / ` : ""}settings · ${esc(sectionPath())}</p><h1>Settings</h1></header>
-<div class="settings-shell"><nav class="settings-nav" aria-label="Settings pages">${nav}</nav><div class="settings-content">${tabs}${content}</div></div>`;
+<div class="settings-shell"><nav class="settings-nav" aria-label="Settings pages">${nav}</nav><div class="settings-content">${content}</div></div>`;
 }
 
-function pipelineContext() {
-  const project = BASE.startsWith("/p/") ? decodeURIComponent(BASE.slice(3)) : undefined;
-  const root = state.settings?.roots.find((r) => r.id === project) ?? state.settings?.roots[0];
-  return {
-    project,
-    rentals: state.settings?.rental.enabled,
-    store: root?.store,
-    bulk: root?.bulk ?? state.settings?.bulkRoot,
-    storageHref: ROUTE_PATH.projects,
-    rentalsHref: ROUTE_PATH.rental,
-    accountAsked,
-  };
-}
+const projectInAddress = () => (BASE.startsWith("/p/") ? decodeURIComponent(BASE.slice(3)) : undefined);
 
 const ideasView = () =>
   ideasPage(
     head,
     waitingFor("ideas", "Loading the ideas…"),
-    (capability) => doorsPanel(doorsOf([capability], { project: pipelineContext().project }), "The same for an agent"),
+    (capability) => doorsPanel(doorsOf([capability], { project: projectInAddress() }), "The same for an agent"),
     {
       direction: Boolean(state.summary?.counts.directionsWaiting),
       review: waitingForYou(),
       reviewHref: ROUTE_PATH.inbox,
     },
   );
-
-const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
 
 type ToastAction = { label: string; icon?: IconKey; key?: string; run: () => void };
 
@@ -3705,8 +3618,7 @@ document.addEventListener("click", (event) => {
     handleIdeasAction(action, target) ||
     handleRentalAction(action, target) ||
     handleRegenerateAction(action, target) ||
-    handleSettingsAction(action, target, state.settings) ||
-    handlePipelineAction(action, target)
+    handleSettingsAction(action, target, state.settings)
   )
     return;
   if (event.detail > 0 && target.closest(".rv-decide, .rv-film, .rv-source, [data-action=inbox-view]"))
@@ -3987,7 +3899,6 @@ document.addEventListener("input", (event) => {
 
 document.addEventListener("change", (event) => {
   const target = event.target as HTMLElement;
-  if (editsPipeline(route()) && handlePipelineChange(target)) return;
   const pair = target.matches("#compare-a, #compare-b") && pickedPair();
   if (pair) return navigate(hrefHere({ compare: pair }));
   if (target.id === "finding-kind" || target.id === "asset-kind")
@@ -4173,7 +4084,6 @@ function rememberFold(fold: HTMLDetailsElement, isOpen: boolean) {
   if (keepOpen) state.openFolds[isOpen ? "add" : "delete"](keepOpen);
   if (fold.matches(".provenance")) state.provenanceOpen = isOpen;
   if (fold.matches(".switcher") && isOpen !== state.switcherOpen) toggleSwitcher(isOpen);
-  rememberPipelineFold(fold, isOpen);
 }
 
 document.addEventListener(
@@ -4244,15 +4154,13 @@ function connect() {
   const source = new EventSource(`${BASE}/events`);
   liveSource = source;
   source.addEventListener("update", (event) => {
-    const { summary, monitor, device, pipelineVersion } = JSON.parse((event as MessageEvent).data) as {
+    const { summary, monitor, device } = JSON.parse((event as MessageEvent).data) as {
       summary: Summary;
       monitor: Monitor;
       device?: Device;
-      pipelineVersion: number;
     };
     mustReadTrackAgain ||=
       state.monitor !== undefined && JSON.stringify(state.monitor.latest) !== JSON.stringify(monitor.latest);
-    newestPipeline = pipelineVersion;
     state.device = device;
     const before = state.summary && whatIsCounted(state.summary);
     if (JSON.stringify(state.summary) !== JSON.stringify(summary)) forgetReads();
@@ -4331,12 +4239,8 @@ let workflowRetry: number | undefined;
 let workflowFetching = false;
 let trackShownFor: string | undefined;
 let mustReadTrackAgain = false;
-let newestPipeline: number | undefined;
 
-const pipelineIsBehind = () =>
-  !state.stages || (newestPipeline !== undefined && newestPipeline !== state.stages.version);
-const trackIsBehind = () =>
-  mustReadTrackAgain || pipelineIsBehind() || !state.paths || trackShownFor !== JSON.stringify(state.summary);
+const trackIsBehind = () => mustReadTrackAgain || !state.paths || trackShownFor !== JSON.stringify(state.summary);
 
 function refreshWorkflowSoon() {
   clearTimeout(workflowRetry);
@@ -4350,7 +4254,7 @@ async function refreshWorkflow() {
   if (document.hidden || isBusy) return refreshWorkflowSoon();
   workflowFetching = true;
   try {
-    await (pipelineIsBehind() ? loadTrackPage() : loadTrackDetails());
+    await loadTrackDetails();
   } catch {
     refreshWorkflowSoon();
   } finally {
@@ -4360,7 +4264,6 @@ async function refreshWorkflow() {
 
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initRental({ base: BASE, toast, refresh: render });
-initPipeline({ base: BASE, toast, render });
 initCapabilities({ base: BASE, toast, render });
 initNewAsset({
   base: BASE,
@@ -4449,10 +4352,6 @@ async function startWithTheGrid() {
 
 function start() {
   if (onGrid()) return startWithTheGrid();
-  if (route() === "workflow") {
-    pipelineFromBoot = getJson<PipelineState>("/api/pipeline");
-    pipelineFromBoot.catch(() => undefined);
-  }
   connect();
   return Promise.all([addIcons().catch(() => undefined), loadSummary()]).then(onRoute);
 }
@@ -4537,7 +4436,7 @@ const START_STATES: ChipState[] = ["waiting-for-you", "running", "queued", "bloc
 function projectState(p: Pick<StartProject, "id" | "assets" | "neverRun" | "states">): string {
   const command = (text: string) => `<code class="mono">${esc(text)}</code>`;
   if (p.assets === 0)
-    return `<p class="start-next">This project has no assets yet, so every stage is empty. <a data-nav href="${ROUTE_PATH.ideas}">Start on Ideas</a>: add what you have, confirm a direction, then create the first assets. Or list them in a batch file and run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
+    return `<p class="start-next">This project has no assets yet, so no step ran. <a data-nav href="${ROUTE_PATH.ideas}">Start on Ideas</a>: add what you have, confirm a direction, then create the first assets. Or list them in a batch file and run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
   if (p.neverRun === p.assets)
     return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`thurcast batch run --all --project ${p.id}`)} or from the board.</p>`;
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
@@ -4564,7 +4463,7 @@ function styleView(): string {
   return settingsShell(
     "style",
     styleBody({
-      project: pipelineContext().project,
+      project: projectInAddress(),
       profile: state.summary?.project.profile,
       direction: directionInSettings(`${BASE}/ideas`),
       colours: state.summary?.palette ? (pal?.colours ?? []).map((c) => ({ name: c.name, hex: safeHex(c.hex) })) : null,
@@ -5534,42 +5433,20 @@ const picturesOrTheirSpace = (assets: PathAsset[] | undefined, count: number) =>
 const shelf = (assets: PathAsset[] | undefined, count: number) =>
   `<span class="station-pics">${picturesOrTheirSpace(assets, count)}${count > PICTURES_SHOWN ? `<span class="more">+${count - PICTURES_SHOWN}</span>` : ""}</span>`;
 
-const recipeStageOf = (name: string, stages: Stage[]) =>
-  stages.find(({ kind, steps }) => kind !== "gate" && steps.includes(name));
-
-const STAGE_PLACE = { local: "local-gpu", cpu: "local-cpu", rented: "rented-gpu" } as const;
-
-function stageOfStep({ name, where: [place] }: TrackStep, stages: Stage[]): Stage {
-  return (
-    recipeStageOf(name, stages) ?? {
-      id: name,
-      label: name,
-      kind: "run",
-      steps: [name],
-      ...(place ? { place: STAGE_PLACE[place] } : {}),
-    }
-  );
-}
-
 const jobsAt = ({ counts }: TrackStep) => CHIP_ORDER.reduce((sum, chip) => sum + counts[chip], 0);
 
-function station(step: TrackStep, stages: Stage[]): string {
+function station(step: TrackStep): string {
   const { name, counts, percent, where, shown, blocked, silent_since: silentSince } = step;
-  const inRecipe = recipeStageOf(name, stages);
-  const stage = stageOfStep(step, stages);
   const meta = placesText(where);
   const states = CHIP_ORDER.filter((chip) => counts[chip] > 0);
-  const tag = inRecipe ? "button" : "div";
-  const door = inRecipe
-    ? ` type="button" data-action="stage-pick" aria-pressed="${filters().get("stage") === stage.id}"`
-    : "";
-  return `<li class="stage-row station${cannotRun(step) ? " greyed" : ""}${counts["waiting-for-you"] > 0 ? " is-gate" : ""}" data-row="${esc(stage.id)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
-    <${tag} class="stage-col"${door}>
+  const isPicked = filters().get("stage") === name;
+  return `<li class="stage-row station${cannotRun(step) ? " greyed" : ""}${counts["waiting-for-you"] > 0 ? " is-gate" : ""}" data-row="${esc(name)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
+    <button class="stage-col" type="button" data-action="stage-pick" aria-pressed="${isPicked}">
     ${shelf(shown, jobsAt(step))}<span class="station-node" aria-hidden="true"></span>
-    <b class="row-label">${stageIcon(stage)} ${esc(name)}</b>
+    <b class="row-label">${stepIcon(step.makes)} ${esc(name)}</b>
     <span class="note row-meta" title="${esc(meta)}">${esc(meta)}</span>
     <span class="row-counts">${states.map((chip) => `<span class="station-count s-${chip}" data-state="${chip}">${esc(withPercent(`${counts[chip]} ${CHIP_LABEL[chip]}`, chip === "running" ? percent : undefined))}</span>`).join("")}</span>
-    </${tag}>
+    </button>
     ${blocked.length ? `<span class="row-reason">${icon("alert", "sm")} Blocked: ${esc(blocked.join("; "))}</span>` : ""}
     ${silentSince ? `<span class="row-reason">${icon("alert", "sm")} No answer from the machine since ${esc(time(Date.parse(silentSince)))}</span>` : ""}
   </li>`;
@@ -5577,21 +5454,21 @@ function station(step: TrackStep, stages: Stage[]): string {
 
 const FEWEST_COLUMNS = 5;
 
-function pathLines({ paths }: Track, stages: Stage[]): string {
+function pathLines({ paths }: Track): string {
   const lines = paths.filter(({ steps }) => steps.length);
   const columns = Math.max(FEWEST_COLUMNS, ...lines.map(({ steps }) => steps.length));
   return lines
     .map((path) => {
       const quiet = path.approval === "none asked" ? `<span class="note">no approval asked</span>` : "";
       const heading = lines.length > 1 ? `<h3>${esc(path.label)}</h3>` : "";
-      return `<section class="path-line" data-path="${esc(path.id)}" aria-label="${esc(path.label)}">${heading || quiet ? `<header>${heading}${quiet}</header>` : ""}<ol class="workflow-simple track" aria-label="Steps" style="--stages: ${columns}">${path.steps.map((step) => station(step, stages)).join("")}</ol></section>`;
+      return `<section class="path-line" data-path="${esc(path.id)}" aria-label="${esc(path.label)}">${heading || quiet ? `<header>${heading}${quiet}</header>` : ""}<ol class="workflow-simple track" aria-label="Steps" style="--stages: ${columns}">${path.steps.map((step) => station(step)).join("")}</ol></section>`;
     })
     .join("");
 }
 
-function pickedStage(pipeline: PipelineState): Stage | undefined {
-  const id = filters().get("stage");
-  return id ? shownStages(pipeline.pipeline.stages).find((stage) => stage.id === id) : undefined;
+function pickedStep({ paths }: Track): { step: TrackStep; path: TrackPath } | undefined {
+  const picked = filters().get("stage");
+  return paths.flatMap((path) => path.steps.map((step) => ({ step, path }))).find(({ step }) => step.name === picked);
 }
 
 function pickStage(id: string | undefined) {
@@ -5605,51 +5482,33 @@ function pickStage(id: string | undefined) {
   if (narrowWindow.matches) scrollTo(0, 0);
 }
 
-const CONCERN_HREFS = () =>
-  Object.fromEntries(
-    (Object.keys(CONCERNS) as Concern[]).map((c) => [c, `${ROUTE_PATH.fields}#${fieldsColumnId(c)}`]),
-  ) as Record<Concern, string>;
-
-function firstHere(steps: TrackStep[]): PathAsset[] {
-  const urgentFirst = steps
-    .flatMap(({ shown }) => shown ?? [])
-    .sort((a, b) => CHIP_ORDER.indexOf(a.state) - CHIP_ORDER.indexOf(b.state));
-  return urgentFirst
-    .filter(({ asset }, at) => urgentFirst.findIndex((other) => other.asset === asset) === at)
-    .slice(0, PICTURES_SHOWN);
-}
-
-function hereNow(steps: TrackStep[], { id }: Stage, count: number): string {
+function hereNow(step: TrackStep): string {
+  const count = jobsAt(step);
   if (!count) return `<div class="stage-here"><span class="note">No asset is here now.</span></div>`;
-  const pictures = steps.some(({ shown }) => shown)
-    ? firstHere(steps)
+  const pictures = step.shown
+    ? step.shown
         .map(
           (each) =>
             `<a data-nav href="${esc(routeHref("runs", { run: `${each.asset}|${each.batch}` }))}" aria-label="${esc(each.asset)}: its run">${picOf(each)}</a>`,
         )
         .join("")
     : picturesOrTheirSpace(undefined, count);
-  const here = state.wholeRow?.id === id ? state.wholeRow.assets : undefined;
+  const here = state.wholeRow?.id === step.name ? state.wholeRow.assets : undefined;
   const all = here ? ` data-nav href="${esc(routeHref("all", { assets: here.join(",") }))}"` : "";
   return `<div class="stage-here"><span class="station-pics">${pictures}</span><span class="note">${count} here now</span><a class="btn ghost"${all}>See all</a></div>`;
 }
 
-function stagePanelFor(pipeline: PipelineState, picked: Stage, { paths, here }: Track): string {
-  const context = pipelineContext();
-  const edit = stageEdit(picked.id, context);
-  const stage = edit?.stage ?? picked;
-  const steps = paths.flatMap((path) => path.steps.filter(({ name }) => picked.steps.includes(name)));
-  const has = (chip: ChipState) => steps.some(({ counts }) => counts[chip] > 0);
-  return stagePanel(stage, {
-    stages: shownStages(pipeline.pipeline.stages).map((s) => (s.id === stage.id ? stage : s)),
-    places: pipeline.places,
-    hrefs: CONCERN_HREFS(),
-    project: context.project,
-    pills: edit?.pills ?? {},
-    status: edit?.status ?? "",
-    editable: pipeline.editable,
-    here: hereNow(steps, picked, here[picked.id] ?? 0),
-    now: has("running") ? "runs now" : has("waiting-for-you") ? "waits for you" : "",
+function stagePanelFor({ step, path }: { step: TrackStep; path: TrackPath }): string {
+  const { counts } = step;
+  return stagePanel({
+    name: step.name,
+    makes: step.makes,
+    ran: step.ran,
+    where: placesText(step.where),
+    position: `Step ${path.steps.indexOf(step) + 1} of ${path.steps.length}`,
+    now: counts.running ? "runs now" : counts["waiting-for-you"] ? "waits for you" : "",
+    here: hereNow(step),
+    project: projectInAddress(),
   });
 }
 
@@ -5858,7 +5717,7 @@ async function copyStartCommands(target: HTMLElement) {
     () => false,
   );
   if (!loaded) return toast("Could not load the commands: thurcast capabilities prints them", "error");
-  const doors = doorsOf(START_DOORS, { project: pipelineContext().project, fill: { FILE: "my-assets.json" } });
+  const doors = doorsOf(START_DOORS, { project: projectInAddress(), fill: { FILE: "my-assets.json" } });
   const holder = target.closest("p");
   if (holder && !holder.closest("dialog")?.querySelector(".start-run-commands"))
     holder.insertAdjacentHTML(
@@ -6522,23 +6381,26 @@ function whatIsShown({ paths }: Track, assets: number): string {
   return [...lines, counted(assets, "asset", "assets")].join(" · ");
 }
 
+const editorGone = () =>
+  filters().get("gone") === "stages"
+    ? `<p class="note editor-gone">The stages editor is gone: a step is what ran. <a data-nav href="${ROUTE_PATH.gallery}">Open an asset</a> to see its steps.</p>`
+    : "";
+
 function workflowView(): string {
-  const { stages, summary } = state;
+  const { summary } = state;
   const track = shownTrack();
-  if (!summary || !track || !stages)
+  if (!summary || !track)
     return `${placeIntro("pipeline", track ? leadLine(track) : "")}${waitingFor("queue", "Loading the pipeline…")}`;
   const { project, assets, neverRun, counts } = summary;
   const firstUse =
     neverRun === assets
       ? `<section class="panel first-use" data-project="${esc(project.id)}">${projectState({ ...summary, id: project.id, states: counts.states })}</section>`
       : "";
-  const tools = `<div class="workflow-tools">${pipelineLink()}${startRunButton(nothingWaits() ? "approve" : "ghost")}</div>`;
-  const picked = pickedStage(stages);
-  const lines = track.paths.length
-    ? pathLines(track, shownStages(stages.pipeline.stages))
-    : `<p class="mono note">No run is in the queue yet.</p>`;
-  return `${placeIntro(whatIsShown(track, assets), leadLine(track), tools)}${firstUse}<div class="pipeline-body${picked ? " has-stage" : ""}">${lines}
-    <div class="pipeline-lower">${nextDecision()}${picked ? stagePanelFor(stages, picked, track) : restPanels(track)}</div></div>`;
+  const tools = `<div class="workflow-tools">${startRunButton(nothingWaits() ? "approve" : "ghost")}</div>`;
+  const picked = pickedStep(track);
+  const lines = track.paths.length ? pathLines(track) : `<p class="mono note">No run is in the queue yet.</p>`;
+  return `${placeIntro(whatIsShown(track, assets), leadLine(track), tools)}${editorGone()}${firstUse}<div class="pipeline-body${picked ? " has-stage" : ""}">${lines}
+    <div class="pipeline-lower">${nextDecision()}${picked ? stagePanelFor(picked) : restPanels(track)}</div></div>`;
 }
 
 async function askWithEstimate(

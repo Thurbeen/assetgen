@@ -31,7 +31,6 @@ import { detect, saveProgress } from "./onboarding.ts";
 import { decideOnce } from "./decision-once.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
-import { defaultPipelineState } from "./pipeline.ts";
 import { dismissOnThePage, regenerateOnThePage } from "./regenerate.ts";
 import { findings, Refused, recordDecision } from "./review.ts";
 import { settingsAction } from "./settings.ts";
@@ -48,6 +47,7 @@ import { storeFile } from "./steps.ts";
 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const AGENTS_GONE = "/pipeline?gone=agents";
+const EDITOR_GONE = "/pipeline?gone=stages";
 export const MOVED_PAGES: Record<string, string> = {
   "/": "/pipeline",
   "/start": "/pipeline",
@@ -65,11 +65,12 @@ export const MOVED_PAGES: Record<string, string> = {
   "/fleet": AGENTS_GONE,
   "/capabilities": AGENTS_GONE,
   "/settings/agents": "/settings/access",
-  "/settings/step-kinds": "/settings/pipeline?tab=fields#fields-step-kinds",
-  "/settings/compute": "/settings/pipeline?tab=fields#fields-compute",
-  "/settings/gates": "/settings/pipeline?tab=fields#fields-gates",
-  "/settings/storage": "/settings/pipeline?tab=fields#fields-storage",
-  "/settings/limits": "/settings/pipeline?tab=fields#fields-limits",
+  "/settings/pipeline": EDITOR_GONE,
+  "/settings/step-kinds": EDITOR_GONE,
+  "/settings/compute": EDITOR_GONE,
+  "/settings/gates": EDITOR_GONE,
+  "/settings/storage": EDITOR_GONE,
+  "/settings/limits": EDITOR_GONE,
 };
 export const PAGES = [
   "/ideas",
@@ -78,7 +79,6 @@ export const PAGES = [
   "/assets",
   "/activity",
   "/settings",
-  "/settings/pipeline",
   "/settings/rental",
   "/settings/projects",
   "/settings/access",
@@ -575,7 +575,6 @@ export function serve(load: () => Dashboard | undefined, configFile: string, nam
       if (pathname === "/welcome" || pathname === "/api/onboarding" || pathname.startsWith("/api/onboarding/"))
         return await onboardingRoute(dashboard, configFile, pathname, req, res, reload);
       if (projects) return await projects(req, res);
-      if (pathname === "/api/pipeline" && req.method === "GET") return sendJson(res, 200, defaultPipelineState());
       if (pathname === "/") return send(res, 302, "text/plain", "moved", { Location: "/welcome" });
       if (req.method === "GET" && sendStatic(res, pathname)) return;
       send(res, 404, "text/plain", "no project yet: create one at /welcome");
@@ -658,10 +657,6 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await postJson(req, res, async () => ROUTES["POST /api/runs/stop-waiting"](scope));
       if (req.method === "POST" && path === "/api/batches/resume")
         return await postJson(req, res, async (body) => ROUTES["POST /api/batches/resume"](scope, body));
-      if (req.method === "POST" && path === "/api/pipeline/check")
-        return await postJson(req, res, async (body) => ROUTES["POST /api/pipeline/check"](scope, body));
-      if (req.method === "POST" && path === "/api/pipeline")
-        return await postJson(req, res, async (body) => ROUTES["POST /api/pipeline"](scope, body));
       if (req.method === "POST" && path === "/api/palette/proposals")
         return await postJson(req, res, (body) => recordProposal(config, body));
       if (req.method !== "GET") return send(res, 405, "text/plain", "method not allowed");
@@ -717,7 +712,6 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
         return await answer(res, () => ROUTES["GET /api/stages/rerun"](scope, Object.fromEntries(url.searchParams)));
       if (path === "/api/workflow/graph") return await report("workflow/graph", {}, query);
       if (path === "/api/workflow") return await report("workflow");
-      if (path === "/api/pipeline") return await report("pipeline");
       if (path === "/api/board") return await report("board");
       if (path === "/api/paths") return await report("paths", {}, query);
       if (path === "/api/provenance") {

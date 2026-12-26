@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pipelineFile, readPipelineVersions } from "../pipeline.ts";
-import type { PipelineCarriedOver, PipelineStage } from "../schema/pipeline.ts";
+import { parse } from "../contract.ts";
+import { type PipelineCarriedOver, type PipelineStage, PipelineVersions } from "../schema/pipeline.ts";
 import { writeJsonAtomic } from "./files.ts";
 import type { Batch, Placement, QueueEntry } from "./schema.ts";
 
@@ -14,6 +14,14 @@ const PLACEMENT_OF_PLACE: Record<NonNullable<PipelineStage["place"]>, Placement>
   "rented-gpu": "rented",
   any: "auto",
 };
+
+const pipelineFile = (store: string) => join(store, "_pipeline", "pipeline.json");
+
+function readPipelineVersions(store: string): PipelineVersions {
+  const path = pipelineFile(store);
+  if (!existsSync(path)) return { version: 1, versions: [] };
+  return parse(PipelineVersions, JSON.parse(readFileSync(path, "utf8")), path);
+}
 
 const carriedOverFile = (store: string) => join(store, "_pipeline", "pipeline-carried-over.json");
 

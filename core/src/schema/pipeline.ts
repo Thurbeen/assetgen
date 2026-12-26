@@ -23,8 +23,8 @@ export const ON_FAIL = ["retry-once", "retry-3", "back", "block", "skip"] as con
 
 export const PipelineStage = Type.Object(
   {
-    id: Type.String({ pattern: "^[a-z0-9][a-z0-9_-]*$", description: "unique in the pipeline; the board's stage id" }),
-    label: Type.String({ minLength: 1, description: "the name every surface shows" }),
+    id: Type.String({ pattern: "^[a-z0-9][a-z0-9_-]*$", description: "unique in the pipeline" }),
+    label: Type.String({ minLength: 1, description: "the name it was given" }),
     kind: Type.Enum(STAGE_KINDS, {
       description: "run: a worker does it; gate: someone decides before assets go on; agent: an agent does it",
     }),
@@ -48,10 +48,8 @@ export const PipelineStage = Type.Object(
     ),
     worker: Type.Optional(Type.String({ description: "the worker that runs its steps" })),
     model: Type.Optional(Type.String({ description: "the worker's model or script" })),
-    decides: Type.Optional(
-      Type.Enum(DECIDERS, { description: "the decider the page editor shows for a gate; every gate is the person's" }),
-    ),
-    reviews: Type.Optional(Type.String({ minLength: 1, description: "what a gate's decider reviews" })),
+    decides: Type.Optional(Type.Enum(DECIDERS, { description: "ignored: every gate is the person's" })),
+    reviews: Type.Optional(Type.String({ minLength: 1, description: "ignored: what a gate reviewed" })),
     input: Type.Optional(Type.String({ description: "what it takes in, as an earlier stage's output names it" })),
     output: Type.Optional(Type.String({ description: "what it hands on" })),
     tries: Type.Optional(count("tries per asset")),
@@ -63,7 +61,7 @@ export const PipelineStage = Type.Object(
       Type.String({ description: "next (the default), done, or the id of the stage an asset goes to" }),
     ),
     on_fail: Type.Optional(Type.Enum(ON_FAIL, { description: "what happens to an asset when it fails" })),
-    board: Type.Optional(Type.Boolean({ description: "false hides its column; the asset strips still count it" })),
+    board: Type.Optional(Type.Boolean({ description: "ignored: whether it had a column" })),
     optional: Type.Optional(Type.Boolean({ description: "an asset may skip it" })),
   },
   closed,
@@ -73,9 +71,12 @@ export type PipelineStage = Static<typeof PipelineStage>;
 export const Pipeline = Type.Object(
   {
     name: Type.Optional(text),
-    stages: Type.Array(PipelineStage, { description: "the board's columns, left to right" }),
+    stages: Type.Array(PipelineStage, { description: "the stages an earlier release saved, in order" }),
   },
-  { ...closed, description: "a project's stages: the board, the counts and the gate queues follow it" },
+  {
+    ...closed,
+    description: "the stages a project defined in an earlier release; nothing follows them",
+  },
 );
 export type Pipeline = Static<typeof Pipeline>;
 
@@ -91,10 +92,14 @@ export const PipelineVersions = Type.Object(
         },
         closed,
       ),
-      { description: "every saved pipeline, oldest first; only the pages read the last one" },
+      { description: "every saved pipeline, oldest first; only the carry-over reads the last one" },
     ),
   },
-  { ...closed, title: "Pipeline versions", description: "_pipeline/pipeline.json: a project's saved pipelines" },
+  {
+    ...closed,
+    title: "Pipeline versions",
+    description: "_pipeline/pipeline.json: the pipelines an earlier release saved; nothing writes it any more",
+  },
 );
 export type PipelineVersions = Static<typeof PipelineVersions>;
 

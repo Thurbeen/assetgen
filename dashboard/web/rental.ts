@@ -58,12 +58,6 @@ export async function loadRental(force: boolean) {
   if (res.ok) loaded = (await res.json()) as RentalPageState;
 }
 
-export function accountAsked(named: string | undefined): string | undefined {
-  if (!loaded) return undefined;
-  if (named && named !== "any") return named;
-  return loaded.accounts.find((account) => account.enabled && account.key === "stored")?.id;
-}
-
 const toggle = (on: boolean, label: string, action: string, extra: string) =>
   `<button type="button" class="toggle" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-action="${action}"${extra}></button>`;
 

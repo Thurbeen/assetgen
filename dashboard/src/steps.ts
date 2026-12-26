@@ -37,12 +37,14 @@ import {
   type StageToRun,
 } from "../../core/src/estimate.ts";
 import { type BatchATemplate, pickDesign, pickEstimate } from "../../core/src/gate-1.ts";
-import { pipelineOf, workflowSpecOf } from "../../core/src/pipeline.ts";
+import type { Place } from "../../core/src/paths.ts";
+import { recordedSteps } from "../../core/src/recorded-steps.ts";
 import { madeWith } from "../../core/src/references/create.ts";
 import { GENERIC_PROJECT, type ProjectConfig } from "../../core/src/project/index.ts";
-import { DEFAULT_WORKFLOW, workflowOf } from "../../core/src/workflow.ts";
+import { workflowOf, type WorkflowSpec } from "../../core/src/workflow.ts";
 import {
   assetStates,
+  flow,
   neverRan,
   type GraphNode,
   workflowGraph as graphOf,
@@ -131,6 +133,18 @@ export function reportOf(config: Config): StepsReport {
   sayHowASeedGoesOn(report, config);
   sharedRead?.reports.set(config.id, report);
   return report;
+}
+
+export function withGivenNames(config: Config): StepsReport {
+  const report = reportOf(config);
+  const assets = report.assets.map((asset) => ({
+    ...asset,
+    runs: asset.runs.map((run) => ({
+      ...run,
+      steps: run.steps.map((step) => ({ ...step, label: labelled(config, step) })),
+    })),
+  }));
+  return { ...report, assets } as StepsReport;
 }
 
 export const changesWithTheClock = ({ assets, rentals }: StepsReport): boolean =>
@@ -236,19 +250,22 @@ export function stepsAsked(config: Config, query: URLSearchParams) {
 
 export const gzippedSteps = (config: Config): Buffer => gzipSync(JSON.stringify(stepsAndBatches(config)));
 
-const TRAINING_LANES = DEFAULT_WORKFLOW.lanes.filter((lane) => lane.id === "adapters");
+const laneOf = (places: Place[]) => (places.includes("rented") ? "rented" : places.includes("cpu") ? "cpu" : "home");
 
-export function pipelineSpec(config: Config) {
-  const spec = workflowSpecOf(pipelineOf(config.store, config.project).pipeline);
-  const taken = new Set(spec.lanes.flatMap((lane) => lane.stages));
-  const training = TRAINING_LANES.filter(
-    (lane) => !spec.lanes.some((own) => own.id === lane.id) && !lane.stages.some((step) => taken.has(step)),
-  );
-  return { ...spec, lanes: [...spec.lanes, ...training] };
+function whatRan(config: Config, gateId = (step: string) => step): WorkflowSpec {
+  const report = withGivenNames(config);
+  const steps = recordedSteps(report.assets);
+  return {
+    afterPreviews: flow(report).find(({ from }) => from === PREVIEW_STAGE)?.to ?? null,
+    lanes: steps.map(({ name, label, places }) => ({ id: name, label, place: laneOf(places), stages: [name] })),
+    gates: steps
+      .filter(({ asksTheOwner }) => asksTheOwner)
+      .map(({ name, label }) => ({ id: gateId(name), label, stages: [name] })),
+  };
 }
 
 export function workflow(config: Config) {
-  const report = workflowOf(reportOf(config), pipelineSpec(config), adapterReport(config.store));
+  const report = workflowOf(reportOf(config), whatRan(config), adapterReport(config.store));
   const runUrl = (asset: string, batch: string) =>
     `/p/${config.id}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
@@ -302,7 +319,10 @@ export function workflowGraph(config: Config) {
   const flow = workflow(config);
   const lanes = new Map(flow.lanes.map((lane) => [lane.id, lane]));
   const report = reportOf(config);
-  const graph = graphOf(report, pipelineSpec(config));
+  const graph = graphOf(
+    report,
+    whatRan(config, (step) => `${step}.gate`),
+  );
   const history = readHistory(config.store);
   const gateLink = (asset: GraphNode["assets"][number]) =>
     asset.state === "waiting-for-you"

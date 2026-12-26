@@ -85,22 +85,7 @@ export const ICONS = {
 
 export type IconKey = keyof typeof ICONS;
 
-export const STAGE_ICONS = {
-  "image-generator": "image",
-  "3d-generator": "box",
-  "texture-generator": "paintbrush",
-  cutout: "scissors",
-  retopology: "grid-3x3",
-  bake: "flame",
-  rig: "bone",
-  review: "scan-eye",
-  gate: "shield-check",
-} as const;
+export const RESULT_ICONS = { "2d": "image", "3d": "box" } as const;
 
-export type StepKind = Exclude<keyof typeof STAGE_ICONS, "gate">;
-
-export const stageIconName = (stage: { kind: string; step_kind?: StepKind }): string =>
-  stage.kind === "gate" ? STAGE_ICONS.gate : stage.step_kind ? STAGE_ICONS[stage.step_kind] : ICONS.runs;
-
-export const stageIcon = (stage: { kind: string; step_kind?: StepKind }, sprite = "") =>
-  `<svg class="ic stage-ic" aria-hidden="true"><use href="${sprite}#${stageIconName(stage)}"/></svg>`;
+export const stepIcon = (makes: keyof typeof RESULT_ICONS | undefined) =>
+  `<svg class="ic stage-ic" aria-hidden="true"><use href="#${makes ? RESULT_ICONS[makes] : ICONS.runs}"/></svg>`;

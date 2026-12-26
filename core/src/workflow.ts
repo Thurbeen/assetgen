@@ -7,7 +7,9 @@ import { seedsOf } from "./seeds.ts";
 import { waitsForAPerson } from "./undecided.ts";
 import { type AssetSteps, type Run, type Step, type StepsReport, stepsReport } from "./steps.ts";
 
-export type WorkflowSpec = Required<Pick<NonNullable<ProjectConfig["workflow"]>, "lanes" | "gates">>;
+export type WorkflowSpec = Required<Pick<NonNullable<ProjectConfig["workflow"]>, "lanes" | "gates">> & {
+  afterPreviews?: string | null;
+};
 export type LaneSpec = WorkflowSpec["lanes"][number];
 export type UserGateSpec = WorkflowSpec["gates"][number];
 
@@ -30,11 +32,6 @@ export const DEFAULT_WORKFLOW: WorkflowSpec = {
     { id: "gate-2", label: "Gate 2: concept and views", stages: ["concept", "views", "cutout"] },
   ],
 };
-
-export const workflowSpec = (configured: ProjectConfig["workflow"] = {}): WorkflowSpec => ({
-  lanes: configured.lanes ?? DEFAULT_WORKFLOW.lanes,
-  gates: configured.gates ?? DEFAULT_WORKFLOW.gates,
-});
 
 export type PositionStatus = "waits-on-user" | "waits-on-rental" | "failed" | "stopped" | "running" | "queued" | "done";
 
@@ -133,6 +130,7 @@ const laneRental = ({ name, id, batch, gpu_type, state, cost, forgotten }: Renta
 });
 
 export const stageAfterPreviews = (spec: WorkflowSpec): string | undefined => {
+  if (spec.afterPreviews !== undefined) return spec.afterPreviews ?? undefined;
   const stages = spec.lanes.flatMap((lane) => lane.stages);
   return stages.slice(stages.indexOf(PREVIEW_STAGE) + 1).find((stage) => stage !== PREVIEW_STAGE);
 };
@@ -166,8 +164,8 @@ export function positionsOf(report: StepsReport, spec: WorkflowSpec): AssetPosit
   });
 }
 
-export const workflowReport = (store: string, configured: ProjectConfig["workflow"] = {}, now = Date.now()) =>
-  workflowOf(stepsReport(store, now), workflowSpec(configured), adapterReport(store));
+export const workflowReport = (store: string, now = Date.now()) =>
+  workflowOf(stepsReport(store, now), DEFAULT_WORKFLOW, adapterReport(store));
 
 export function workflowOf(
   report: StepsReport,
