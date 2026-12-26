@@ -206,14 +206,14 @@ Three facts are not on this page. A command shows each:
 | What a stage would cost | `thurcast estimate only ASSET STAGE` for one asset, `thurcast batch run --dry-run` for all that would start. On the page, Run only this stage asks with the estimate. |
 | How many jobs of a step this machine runs at once | `slots` of each step in `thurcast run list --json`. The running jobs are counted on the step and in `thurcast board show`. |
 
-- The summary carries `track`: the lines with the counts and reasons of each step, and the first failures. It also carries the next decision, so a live update moves them without a request. The page reads `GET api/paths?pictures`, the assets each step names with their pictures, again only when an update says something else than what it shows.
+- The summary carries `track`: the lines with the counts and reasons of each step, and the first failures. It also carries the next decision, so a live update moves them without a request. The page reads `GET api/paths?pictures`, the assets each step names with their pictures, again only when an update says something else than what it shows, or when a hidden tab comes back.
 - `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page does not read it.
 - `dashboard/test/pipeline-load-browser.test.ts` holds the page to this on a store of 564 assets: the reports, their bytes, and the settled page.
 
 ### Requests of an open page
 
 - An open page has one request in flight for each address: whoever needs the same address shares its answer. A read made after a write is answered, or after a live update that changed the summary, is a new request.
-- A hidden tab closes its event stream and its timers ask nothing. Decisions that wait to be sent are still written. When the tab is shown again, the page connects once and reads what it shows again. The Pipeline page does so only when the update says something else than what it shows, and the settings pages do not, to keep what was typed in them.
+- A hidden tab closes its event stream and its timers ask nothing. Decisions that wait to be sent are still written. When the tab is shown again, the page connects once and reads what it shows again. The settings pages do not, to keep what was typed in them.
 - `dashboard/test/one-request-browser.test.ts` counts the requests.
 
 ## Agents and spend

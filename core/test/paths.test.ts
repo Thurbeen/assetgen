@@ -276,15 +276,45 @@ describe("a batch that a newer one replaced", () => {
     assert.equal(replacementIn(world, "old"), "icons", "both of its results were made since");
   });
 
+  test("is not one with more steps missing than results made since", () => {
+    const world = makeWorld();
+    const whole = asset("fan", { sculpt: MODEL, rig: MODEL });
+    queue(world, "old", [asset("mug", { sculpt: { fail: "no clay" } }), whole], ["sculpt", "rig"]);
+    run(world, "old");
+    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
+    run(world, "meshes");
+    assert.equal(replacementIn(world, "old"), undefined, "one model does not stand for two steps");
+  });
+
+  test("is not one with a job of another asset still to run", () => {
+    const world = makeWorld();
+    const fan = asset("fan", { sketch: PICTURE });
+    queue(world, "old", [asset("mug", { sketch: FAILS }), asset("jug", { sketch: PICTURE }), fan], ["sketch"]);
+    run(world, "old");
+    queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
+    run(world, "newer");
+    const report = stepsReport(world.store);
+    const steps = report.assets
+      .filter(({ id }) => id === "jug")
+      .flatMap(({ runs }) => runs.flatMap((each) => each.steps));
+    for (const step of steps) step.state = "queued";
+    const old = pathsOf(report)
+      .paths.flatMap(({ batches }) => batches)
+      .find(({ name }) => name === "old");
+    assert.equal(old?.replaced_by, undefined);
+  });
+
   test("is one that a person stopped for a batch that exists", () => {
     const world = makeWorld();
-    for (const name of ["first", "second"]) queue(world, name, [asset(name, { sketch: FAILS })], ["sketch"]);
+    for (const name of ["first", "second", "third"]) queue(world, name, [asset(name, { sketch: FAILS })], ["sketch"]);
     cli(world, "run");
     const stop = (name: string, reason: string) => cli(world, "stop", "--batch", name, "--reason", reason);
     stop("first", "Replaced by second: only the cups go now");
     stop("second", "replaced by nobody-knows");
     assert.equal(replacementIn(world, "first"), "second");
     assert.equal(replacementIn(world, "second"), undefined);
+    stop("third", "replaced by third");
+    assert.equal(replacementIn(world, "third"), undefined, "a batch does not replace itself");
   });
 });
 

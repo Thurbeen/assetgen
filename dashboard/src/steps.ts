@@ -47,7 +47,7 @@ import {
   stepChip,
 } from "../../core/src/workflow-graph.ts";
 import { replacedBatches } from "../../core/src/replaced-batches.ts";
-import { type BatchStanding, batchStandings, heldIn, rentedStepsLeft, type StandingReport } from "./standing.ts";
+import { batchStandings, heldIn, rentedStepsLeft, type StandingReport } from "./standing.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, refuseUnseen, Refused } from "./review.ts";
 
@@ -174,23 +174,28 @@ function stepsOf(config: Config, report: StepsReport) {
   };
 }
 
-function nextRunOf(shown: StandingReport) {
+type NextRun = { replaced_by?: string; rents?: string[] };
+
+function nextRunsOfFailed(shown: StandingReport): Record<string, NextRun> {
   const replaced = replacedBatches(shown);
-  return ({ name, stages }: BatchStanding) => {
-    const replacement = replaced.get(name);
-    const rents = stages.failed ? rentedStepsLeft(shown, name) : [];
-    return {
-      ...(replacement === undefined ? {} : { replaced_by: replacement }),
-      ...(rents.length ? { rents } : {}),
-    };
-  };
+  const runs = shown.assets.flatMap((asset) => asset.runs);
+  const failed = new Set(
+    runs.filter(({ steps }) => steps.some(({ state }) => state === "failed")).map(({ batch }) => batch),
+  );
+  return Object.fromEntries(
+    [...failed].map((batch) => {
+      const replacement = replaced.get(batch);
+      const rents = rentedStepsLeft(shown, batch);
+      const next = { ...(replacement ? { replaced_by: replacement } : {}), ...(rents.length ? { rents } : {}) };
+      return [batch, next];
+    }),
+  );
 }
 
 const withBatches = (config: Config, report: StepsReport, runnerWorks: boolean) => {
   const shown = stepsOf(config, report);
-  const nextRun = nextRunOf(shown);
   const batches = batchStandings(shown, runnerWorks, heldIn(shown, config.store));
-  return { ...shown, batches: batches.map((batch) => ({ ...batch, ...nextRun(batch) })) };
+  return { ...shown, batches, nextRuns: nextRunsOfFailed(shown) };
 };
 
 const runnerWorksOn = (config: Config) => isHeld(runnerLockName(config.store));

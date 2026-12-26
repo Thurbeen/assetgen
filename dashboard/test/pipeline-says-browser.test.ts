@@ -97,6 +97,11 @@ describe("what the Pipeline page says is true of the store", {
     nowRents(kiln, "tiles-2");
     nowRents(kiln, "cups-1", 0.6, ["paint"]);
 
+    add(kiln, "lids-1", ["lid"], [stage("seal", cold)]);
+    thurcast(kiln, "batch", "run", "lids-1");
+    nowRents(kiln, "lids-1", 0.6);
+    add(kiln, "lids-2", ["lid"], [stage("seal", { params: { files: ["a.png"] } })], "r2");
+
     const config = JSON.parse(readFileSync(at.config, "utf8"));
     config.projects.push({ ...config.projects[0], id: "kiln", name: "Kiln", store: kiln.world.store });
     writeFileSync(at.config, JSON.stringify(config));
@@ -190,6 +195,8 @@ describe("what the Pipeline page says is true of the store", {
     await browser.viewport(sized("laptop"));
     assert.match(await nextOnActivity("kiln", "tile|tiles-1"), /rents a machine for fire and costs money; cost: see/);
     assert.match(await nextOnActivity("kiln", "cup|cups-1"), /rents a machine for paint and costs money; cost: see/);
+    const takenOver = await nextOnActivity("kiln", "lid|lids-1");
+    assert.match(takenOver, /rents a machine for seal and costs money/, "a later batch has the same step queued");
     assert.match(await nextOnActivity("demo", "bowl|bowls-1"), /Batch bowls-2 replaced it/);
   });
 

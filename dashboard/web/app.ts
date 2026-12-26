@@ -544,8 +544,6 @@ type RefusedStart = {
 };
 type BatchStanding = {
   name: string;
-  replaced_by?: string;
-  rents?: string[];
   standing:
     | "on hold"
     | "ready to start"
@@ -574,6 +572,7 @@ type StepsReport = {
   rentals: Rentals;
   waits?: RentalWait[];
   batches?: BatchStanding[];
+  nextRuns?: Record<string, { replaced_by?: string; rents?: string[] }>;
 };
 type WorkflowGraph = {
   nodes: { stage?: string; estimate?: RunEstimate; assets: { asset: string; picture?: string }[] }[];
@@ -2477,7 +2476,8 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
 
 function nextForFailed(asset: string, run: Run, step: Step): string {
   if (!state.steps?.runner) return "";
-  const { standing, replaced_by, rents } = state.steps.batches?.find(({ name }) => name === run.batch) ?? {};
+  const standing = state.steps.batches?.find(({ name }) => name === run.batch)?.standing;
+  const { replaced_by, rents } = state.steps.nextRuns?.[run.batch] ?? {};
   const checked = run.steps.find(({ kind, stage }) => kind === "stage" && stage === step.stage);
   const steps = step.kind === "stage" ? rents : checked?.placement === "rented" ? [step.stage] : undefined;
   const next = { name: run.batch, standing, replaced_by, ...(steps ? { rents: { cost: null, steps } } : {}) };

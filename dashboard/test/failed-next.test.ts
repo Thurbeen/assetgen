@@ -63,7 +63,7 @@ test("a batch that was replaced is not offered at all", () => {
       replaced_by: "lamps-2",
     };
     const said = failedStepNext("lamp", failed, step, [made, step]);
-    assert.match(said, /Batch lamps-2 replaced it: there is nothing to run again\./);
+    assert.match(said, /Batch lamps-2 replaced it, so the old one is not offered again\./);
     assert.doesNotMatch(said, /<code|rents/);
   }
 });

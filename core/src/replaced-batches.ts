@@ -26,11 +26,17 @@ function replacementOf({ asset, run, step }: Row, assets: Assets, kinds: Map<str
     .filter((other) => other.batch !== run.batch)
     .flatMap((other) => stagesOf(other).map((made) => ({ batch: other.batch, made })))
     .filter(({ made }) => isMade(made) && made.ended_at !== undefined && made.ended_at > failedAt);
-  const madeSince = (stage: string) =>
-    since.findLast(({ made }) => kinds.has(stage) && kindMade(made) === kinds.get(stage))?.batch;
-  const missing = stagesOf(run).filter((each) => each === failed || each.state !== "done");
-  return missing.every(({ stage }) => madeSince(stage)) ? madeSince(step.stage) : undefined;
+  const missing = stagesOf(run).filter(({ state }) => state !== "done");
+  const isMadeSince = (stage: string) => {
+    const kind = kinds.get(stage);
+    const wanted = missing.filter((each) => kinds.get(each.stage) === kind).length;
+    return kind !== undefined && since.filter(({ made }) => kindMade(made) === kind).length >= wanted;
+  };
+  if (![step, ...missing].every(({ stage }) => isMadeSince(stage))) return undefined;
+  return since.findLast(({ made }) => kindMade(made) === kinds.get(step.stage))?.batch;
 }
+
+const hasWorkLeft = (run: Row["run"]) => stagesOf(run).some(({ state }) => state !== "done");
 
 export function replacedBatches(report: StandingReport): Map<string, string> {
   const assets: Assets = new Map(report.assets.map(({ id, runs }) => [id, runs]));
@@ -43,12 +49,17 @@ export function replacedBatches(report: StandingReport): Map<string, string> {
     rows.filter((row) => isFailed(rows, row)),
     ({ run }) => run.batch,
   )) {
+    const failedAssets = new Set(failed.map(({ asset }) => asset));
+    const isUnfinished = report.assets.some(
+      ({ id, runs }) => !failedAssets.has(id) && runs.some((run) => run.batch === batch && hasWorkLeft(run)),
+    );
+    if (isUnfinished) continue;
     const replacements = failed.map((row) => replacementOf(row, assets, kinds));
     if (replacements[0] !== undefined && replacements.every(Boolean)) replaced.set(batch, replacements[0]);
   }
   for (const { batch, stop = "" } of runs) {
     const named = NAMED_IN_A_STOP.exec(stop)?.[1];
-    if (named !== undefined && names.has(named)) replaced.set(batch, named);
+    if (named !== undefined && named !== batch && names.has(named)) replaced.set(batch, named);
   }
   return replaced;
 }

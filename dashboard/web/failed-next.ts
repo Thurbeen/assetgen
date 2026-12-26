@@ -30,7 +30,7 @@ const rentedRun = (rents: Rents | undefined, batch: string, step: FailedStep) =>
 
 function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: FailedStep[]) {
   const { name: batch, standing, rents, replaced_by: replacement } = failed;
-  if (replacement) return `Batch ${esc(replacement)} replaced it: there is nothing to run again.`;
+  if (replacement) return `Batch ${esc(replacement)} replaced it, so the old one is not offered again.`;
   if (isFailedCheck(step, steps))
     return `A new run does not repeat a check that did not pass. Rerun ${esc(step.stage)} with other settings. ${inTheChat(`thurcast batch rerun ${asset} ${step.stage} --set KEY=VALUE`)}${rents ? `. <b>${rentsFor(rents)} when the new batch runs.</b>` : ""}`;
   if (standing && !RETRIED_BY_THE_NEXT_RUN.includes(standing))
