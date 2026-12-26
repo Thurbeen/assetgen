@@ -28,6 +28,7 @@ import { audit, caller, headerOf } from "./access.ts";
 import { MAX_REFERENCE_BYTES, tooLarge } from "../../core/src/references/images.ts";
 import { referenceFile } from "../../core/src/references/library.ts";
 import { detect, saveProgress } from "./onboarding.ts";
+import { neverWaitForTheReviewsLock } from "../../core/src/runner/reviews-lock.ts";
 import { decideOnce } from "./decision-once.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
@@ -766,6 +767,7 @@ if (import.meta.main) {
       ? loadDashboard(configPath(values.config), values.store)
       : undefined;
   const names = hostNames(values.host, values["allowed-host"]);
+  neverWaitForTheReviewsLock();
   const server = createServer();
   server.listen({ port: Number(values.port), host: values.host, reusePort: values["reuse-port"] }, () => {
     const { port } = server.address() as AddressInfo;

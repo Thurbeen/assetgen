@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium } from "./browser.ts";
@@ -59,9 +60,15 @@ describe("a decision is recorded once for each click", () => {
   });
   const comment = (asset: string) => ({ asset, round: "m1", decision: "comment", text: "wider" });
 
+  const holdTheReviews = () => {
+    const lock = new DatabaseSync(join(world.store, "_pipeline", ".reviews.lock"));
+    lock.exec("BEGIN EXCLUSIVE");
+    return () => lock.close();
+  };
+
   before(async () => {
     world = makeWorld();
-    const assets = ["tin_cup", "tin_bowl", "tin_jug", "tin_plate", "tin_kettle"];
+    const assets = ["tin_cup", "tin_bowl", "tin_jug", "tin_plate", "tin_kettle", "tin_ladle"];
     assert.equal(addBatch(world, batch(world, "r1", assets, [stage("concept")])).code, 0);
     assert.equal(cli(world, "run").code, 0);
     const folder = tempDir("dashboard-once");
@@ -161,6 +168,38 @@ describe("a decision is recorded once for each click", () => {
     assert.equal(roundsOf().length, 2);
     await askAndRun(roundsOf().at(-1) as string, ["click-10"]);
     assert.equal(roundsOf().length, 3);
+  });
+
+  test("while another program records a decision, a post is answered at once, and its repeat records once", async () => {
+    const asked = { ...redo("tin_ladle"), decision: "approved", comment: "" };
+    const { asset, seen, round, stage: step } = asked;
+    const ofTheGrid = {
+      groups: [{ round, stage: step, decision: "approved", assets: [asset], seen: { [asset]: seen } }],
+      comment: "",
+    };
+    const clicks = [
+      ["stage-reviews", asked],
+      ["stage-reviews/bulk", ofTheGrid],
+    ] as const;
+    const release = holdTheReviews();
+    const started = performance.now();
+    const answers = await Promise.all(clicks.map(([path, body]) => send(path, `held-${path}`, body)));
+    const waitedMs = performance.now() - started;
+    release();
+    assert.deepEqual(
+      answers.map(({ status }) => status),
+      [503, 503],
+    );
+    for (const { body } of answers) assert.match(body.error, /another decision is being recorded.*try again/i);
+    assert.ok(waitedMs < 1000, `the answers took ${waitedMs} ms`);
+    assert.equal(entriesOf("reviews.json", asset).length, 0);
+    for (let time = 0; time < 2; time++)
+      assert.equal((await send("stage-reviews", "held-stage-reviews", asked)).status, 200);
+    assert.equal(entriesOf("reviews.json", asset).length, 1);
+    assert.deepEqual((await send("stage-reviews/bulk", "held-stage-reviews/bulk", ofTheGrid)).body, {
+      recorded: 1,
+      failed: [],
+    });
   });
 
   test("a refused decision can be sent again under its id", async () => {

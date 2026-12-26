@@ -124,7 +124,7 @@ import {
   stepPercent,
   withPercent,
 } from "./states.ts";
-import { untilAnswered } from "./decision-answer.ts";
+import { AnotherIsRecorded, unlessAnotherIsRecorded, untilAnswered } from "./decision-answer.ts";
 import { forgetReads, readShared, post } from "./requests.ts";
 
 type Counts = {
@@ -2036,7 +2036,7 @@ function draft() {
 }
 
 const onItsWay = new Set<string>();
-const sendAgainFor = new Map<string, () => void>();
+const sendAgainFor = new Map<string, { again: () => void; why: string }>();
 const isRigPoseRound = (round: string) => round.startsWith("rig-pose:");
 
 function takeOverComment(item: ReviewItem) {
@@ -3036,31 +3036,33 @@ function sendDecision<Answer>(
     bar?.remove();
     for (const image of images) sendAgainFor.delete(image);
   };
-  return untilAnswered(send, (sendAgain) => {
-    const again = () => {
+  return untilAnswered(
+    () => unlessAnotherIsRecorded(send),
+    (sendAgain, broken) => {
+      const why = (on: string) =>
+        broken instanceof AnotherIsRecorded
+          ? `Another decision is being recorded, so your decision on ${on} is not recorded yet. Try again in a moment.`
+          : `The dashboard has not answered your decision on ${on}. ${MAY_BE_RECORDED}`;
+      const again = () => {
+        forget();
+        sendAgain();
+        render();
+        regions.main.focus({ preventScroll: true });
+      };
       forget();
-      sendAgain();
+      for (const image of images) sendAgainFor.set(image, { again, why: why("this image") });
+      bar = toast(why(what), "error", { label: "Try again", icon: "send", run: again }, Number.POSITIVE_INFINITY);
+      unanswered();
       render();
-      regions.main.focus({ preventScroll: true });
-    };
-    forget();
-    for (const image of images) sendAgainFor.set(image, again);
-    bar = toast(
-      `The dashboard has not answered your decision on ${what}. ${MAY_BE_RECORDED}`,
-      "error",
-      { label: "Try again", icon: "send", run: again },
-      Number.POSITIVE_INFINITY,
-    );
-    unanswered();
-    render();
-  }).finally(forget);
+    },
+  ).finally(forget);
 }
 
 const MAY_BE_RECORDED = "It may be recorded or not. Try again: it is recorded only once.";
 
 const unansweredNote = (image: string) =>
   sendAgainFor.has(image)
-    ? `<div class="unanswered"><p class="problem">The dashboard has not answered your decision on this image. ${MAY_BE_RECORDED}</p><button class="btn block" data-action="send-again" data-image="${esc(image)}">${icon("send")} Try again</button></div>`
+    ? `<div class="unanswered"><p class="problem">${esc(sendAgainFor.get(image)?.why ?? "")}</p><button class="btn block" data-action="send-again" data-image="${esc(image)}">${icon("send")} Try again</button></div>`
     : "";
 
 function refuseWhileUnanswered(asset: string) {
@@ -3902,7 +3904,7 @@ document.addEventListener("click", (event) => {
     case "comment":
       return decide("comment");
     case "send-again":
-      return sendAgainFor.get(target.dataset.image ?? "")?.();
+      return sendAgainFor.get(target.dataset.image ?? "")?.again();
     case "focus-comment":
       return document.getElementById("comment-text")?.focus();
     case "prev-view":

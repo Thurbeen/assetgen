@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { writeJsonAtomic } from "../../src/runner/files.ts";
+import { recordUnlessMoved, withReviewsLocked } from "../../src/runner/reviews-lock.ts";
 import { makeWorld } from "./support.ts";
 
 const LOCK = new URL("../../src/runner/reviews-lock.ts", import.meta.url).href;
@@ -32,4 +34,28 @@ test("many processes that write under the reviews lock lose no write and are not
   const codes = await Promise.all(Array.from({ length: PROCESSES }, exitCodeOfOne));
   assert.deepEqual(codes, Array(PROCESSES).fill(0));
   assert.equal(readFileSync(counter, "utf8"), String(PROCESSES * WRITES_EACH));
+});
+
+test("a decision that was read before another one was written is read again, and both are kept", () => {
+  const { store } = makeWorld();
+  const reviews = join(store, "_pipeline", "reviews.json");
+  const decided = () => (existsSync(reviews) ? (JSON.parse(readFileSync(reviews, "utf8")) as string[]) : []);
+  const write = (decisions: string[]) => writeJsonAtomic(reviews, decisions);
+  let reads = 0;
+  recordUnlessMoved(
+    store,
+    () => {
+      const found = decided();
+      if (++reads === 1) withReviewsLocked(store, () => write(["the other"]));
+      return found;
+    },
+    (found) => write([...found, "mine"]),
+  );
+  assert.deepEqual([reads, decided()], [2, ["the other", "mine"]]);
+});
+
+test("a decision that finds a new one each time it reads gives up, and says to try again", () => {
+  const { store } = makeWorld();
+  const alwaysAnother = () => writeJsonAtomic(join(store, "_pipeline", "reviews.json"), []);
+  assert.throws(() => recordUnlessMoved(store, alwaysAnother, () => assert.fail("recorded")), /try again/i);
 });

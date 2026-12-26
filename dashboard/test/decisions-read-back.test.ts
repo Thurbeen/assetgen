@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { readReviews } from "../../core/src/runner/review-log.ts";
@@ -91,4 +92,44 @@ test("a go-on that was overwritten is not reported as recorded", () => {
   const goOn = ["asset", "go-on", "anvil", "lantern", ...AS_SAID];
   const overwritten = whileAnotherOverwrites(at, join("_pipeline", "go-on.json"));
   assert.deepEqual(reported(overwritten, ...goOn), [1, [], ["anvil", "lantern"]]);
+});
+
+const complainWhenReadUnderTheLock = (folder: string) => `
+  import fs from "node:fs";
+  import { syncBuiltinESMExports } from "node:module";
+  import { DatabaseSync } from "node:sqlite";
+  const read = fs.readFileSync;
+  fs.readFileSync = (path, ...more) => {
+    const file = String(path);
+    const [store] = file.split("/_pipeline/");
+    if (file.includes(${JSON.stringify(folder)})) {
+      const lock = new DatabaseSync(store + "/_pipeline/.reviews.lock", { timeout: 0 });
+      try { lock.exec("BEGIN EXCLUSIVE"); } catch { console.error("read under the lock: " + file); }
+      lock.close();
+    }
+    return read(path, ...more);
+  };
+  syncBuiltinESMExports();
+`;
+
+test("the store is read before the lock is taken, for an approval and for an undo", () => {
+  const at = drawn();
+  const code = `data:text/javascript,${encodeURIComponent(complainWhenReadUnderTheLock("/_pipeline/queue/"))}`;
+  const watched = { ...at, world: { ...at.world, env: { ...at.world.env, NODE_OPTIONS: `--import=${code}` } } };
+  const listed = listOf(at);
+  const approved = thurcast(watched, "--json", "approve", "--all", "--listed", listed, ...AS_SAID);
+  const undone = thurcast(watched, "--json", "approve", "undo", listed, "--session", "props");
+  assert.deepEqual([approved.code, undone.code], [0, 0]);
+  assert.doesNotMatch(approved.stderr + undone.stderr, /under the lock/);
+});
+
+test("a call that gives up on the lock says to try again", () => {
+  const at = drawn();
+  const lock = new DatabaseSync(join(at.world.store, "_pipeline", ".reviews.lock"));
+  lock.exec("BEGIN EXCLUSIVE");
+  const command = ["review", "approve", "anvil", "r1", "concept", ...shownNow(at, "anvil", "concept")];
+  const { code, stderr } = thurcast(at, ...command);
+  lock.close();
+  assert.equal(code, 1);
+  assert.match(stderr, /another decision is being recorded.*try again/i);
 });

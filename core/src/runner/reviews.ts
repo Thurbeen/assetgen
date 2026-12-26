@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { queueDueRounds } from "../adapters.ts";
 import { own } from "./files.ts";
 import { isProduced, loadManifest } from "./plan.ts";
@@ -29,9 +30,12 @@ export function copyItsImages(store: string, { asset, outputs }: Pick<NotedRevie
 }
 
 export const recordReview = (...given: Parameters<typeof judgedReview>): NotedReview & NotCopied & NotQueued => {
-  const [store] = given;
+  const [store, request, at, how] = given;
+  const judged = judgedReview(...given);
   const { entry, ...notQueued } = withReviewsLocked(store, () => {
-    const judged = judgedReview(...given);
+    const { outputs } = judgedReview(store, request, at, { ...how, filesAreChecked: true });
+    if (!isDeepStrictEqual(outputs, judged.outputs))
+      throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
     const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("reviews.json")}`);
     return { entry: judged, ...kept };

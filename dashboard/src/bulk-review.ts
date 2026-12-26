@@ -55,6 +55,8 @@ function reasonOf(error: unknown): string {
   return "internal error";
 }
 
+const isHeldByAnother = (error: unknown) => error instanceof Refused && error.status === 503;
+
 async function recordAll(config: Config, { groups, comment }: ReturnType<typeof requestOf>) {
   const failed: (Image & { error: string })[] = [];
   let recorded = 0;
@@ -64,6 +66,7 @@ async function recordAll(config: Config, { groups, comment }: ReturnType<typeof 
         await recordOne(config, group, asset, comment);
         recorded++;
       } catch (error) {
+        if (isHeldByAnother(error) && recorded + failed.length === 0) throw error;
         failed.push({ asset, round: group.round, stage: group.stage, error: reasonOf(error) });
       } finally {
         await setImmediate();
@@ -81,7 +84,10 @@ export function bulkReview(config: Config, body: unknown, agentTask?: string) {
   if (agentTask) throw new Refused(403, "only the Review page sends many decisions at once: send one at a time");
   const request = requestOf(body);
   const written = bulkReviewsWritten(config).then(() => recordAll(config, request));
-  writing.set(config.store, written);
+  writing.set(
+    config.store,
+    written.catch(() => undefined),
+  );
   return written;
 }
 

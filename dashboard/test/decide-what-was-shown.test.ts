@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
@@ -154,6 +155,28 @@ describe("a decision counts only for the files that were on screen", () => {
         `(${picture} ?? ${JSON.stringify(before)}) !== ${JSON.stringify(before)}`,
         "the new picture in the list",
       );
+    });
+
+    test("a decision that finds another one being recorded says so, and Try again records it once", async () => {
+      await open("one", "document.querySelector('.rv-stage img')?.complete");
+      const asset = await browser.evaluate<string>(SHOWN);
+      const again = "document.querySelector('.toast.error button')";
+      const POSTS_ANSWERED =
+        "performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/stage-reviews/bulk')).length";
+      const timesDecided = () => decided().filter((name) => name === asset).length;
+      const lock = new DatabaseSync(join(world.store, "_pipeline", ".reviews.lock"));
+      lock.exec("BEGIN EXCLUSIVE");
+      await browser.key("a");
+      await browser.until("document.querySelector('.rv-stamp')", "the stamp");
+      await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+      await browser.until(again, "the message");
+      const said = await browser.evaluate<string>("document.querySelector('.toast.error').textContent");
+      lock.close();
+      assert.match(said, /Another decision is being recorded.*not recorded yet.*Try again/s);
+      assert.equal(timesDecided(), 0);
+      await browser.evaluate(`${again}.click()`);
+      await browser.until(`${POSTS_ANSWERED} === 2`, "the answer");
+      assert.equal(timesDecided(), 1);
     });
 
     describe("while an agent approves a list from the chat", () => {

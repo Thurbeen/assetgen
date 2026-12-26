@@ -22,7 +22,7 @@ import { copyItsImages, judgedReview, keepReviews, type NotQueued } from "./runn
 import { fileIn, imagesToKeep } from "./bulk.ts";
 import { hashesOnDisk, whyNotToJudge } from "./files-as-made.ts";
 import { needsAPick } from "./needs-a-pick.ts";
-import { withReviewsLocked } from "./runner/reviews-lock.ts";
+import { recordUnlessMoved, withReviewsLocked } from "./runner/reviews-lock.ts";
 import { type Outputs, seenValue } from "./seen.ts";
 import { readJson } from "./store.ts";
 import { versionsOf } from "./versions.ts";
@@ -184,10 +184,14 @@ export function approveListed(store: string, asked: Selection, listed: string, s
   const list = keptList(store, listed, asked);
   const before = askedNow(store, list.selection);
   const checked = waitingIn(store, before, tell);
-  const done = withReviewsLocked(store, () => {
-    keptList(store, listed, asked);
-    return recordTheList(store, list, { before, checked }, { ...said, call: listed });
-  });
+  const done = recordUnlessMoved(
+    store,
+    () => {
+      keptList(store, listed, asked);
+      return askedNow(store, list.selection);
+    },
+    (now) => recordTheList(store, list, { before, checked, now }, { ...said, call: listed }),
+  );
   return { call: listed, ...done, not_copied: copyPictures(store, done.approved, tell) };
 }
 
@@ -199,15 +203,14 @@ function copyPictures(store: string, approved: ToApprove[], tell: Progress): Lef
   });
 }
 
-type Checked = { before: Asked[]; checked: Waiting };
+type Checked = { before: Asked[]; checked: Waiting; now: Asked[] };
 
 function recordTheList(
   store: string,
   list: KeptList,
-  { before, checked: { toApprove: waiting, unreadable } }: Checked,
+  { before, checked: { toApprove: waiting, unreadable }, now }: Checked,
   said: Said & { call: string },
 ): Pick<Approved, "approved" | "left_out" | "not_recorded" | "rounds_not_queued"> {
-  const now = askedNow(store, list.selection);
   const at = new Date();
   const isOfTheSame = (a: ToApprove) => (b: ToApprove) => a.asset === b.asset && a.what === b.what;
   const whyNot = (item: ToApprove): string | undefined => {
@@ -229,7 +232,10 @@ function recordTheList(
       const reason = whyNot(item);
       if (reason) throw new Refusal(reason);
       const request = { asset, round, stage, decision: "approved", comment: "", ...said } as const;
-      entries.push(judgedReview(store, request, at, { filesAreChecked: true }));
+      const beforeWriting = (current: Outputs) => {
+        if (!isDeepStrictEqual(item.outputs, { ...current })) throw new Refusal(DRAWN_AGAIN);
+      };
+      entries.push(judgedReview(store, request, at, { filesAreChecked: true, beforeWriting }));
       approved.push(item);
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
@@ -278,22 +284,36 @@ const isNewest = (reviews: NotedReview[]) => (entry: NotedReview) =>
 
 const namesOf = (entries: { asset: string }[]) => entries.map(({ asset }) => ({ asset }));
 
-export const undoApprovals = (store: string, call: string, by: string): Undone =>
-  withReviewsLocked(store, () => undoTheCall(store, call, by));
-
-function undoTheCall(store: string, call: string, by: string): Undone {
+export function undoApprovals(store: string, call: string, by: string): Undone {
   const notes = readNotes(store).filter((note) => note.call === call);
   if (notes.length === 0) throw new Refusal(`no approval call ${call} is in this store; nothing changed`);
   const isOfTheCall = (entry: Parameters<typeof isTheSameEntry>[0]) => notes.some(isTheSameEntry(entry));
-  const before = finishWithdrawal(store);
-  const finished = before.withdrawn.filter(isOfTheCall);
-  const notFinished = before.lost.filter(isOfTheCall);
+  const cutShort = withReviewsLocked(store, () => finishWithdrawal(store));
+  const finished = cutShort.withdrawn.filter(isOfTheCall);
+  const notFinished = cutShort.lost.filter(isOfTheCall);
+  return recordUnlessMoved(
+    store,
+    () => approvalsToWithdraw(store, call, finished.length + notFinished.length > 0),
+    (judged) => {
+      const goes = judged.filter(({ reason }) => reason === undefined).map(({ entry }) => entry);
+      const { withdrawn, lost } = goes.length ? withdrawReviews(store, goes, by) : { withdrawn: [], lost: [] };
+      return {
+        withdrawn: namesOf([...finished, ...withdrawn]),
+        kept: judged.flatMap(({ entry: { asset }, reason }) => (reason === undefined ? [] : [{ asset, reason }])),
+        not_recorded: overwritten([...notFinished, ...lost]),
+      };
+    },
+  );
+}
+
+type ToWithdraw = { entry: NotedReview; reason: string | undefined };
+
+function approvalsToWithdraw(store: string, call: string, someAreFinished: boolean): ToWithdraw[] {
   const reviews = readReviews(store);
   const ofTheCall = reviews.filter((entry) => entry.call === call);
-  if (ofTheCall.length === 0) {
-    if (finished.length + notFinished.length)
-      return { withdrawn: namesOf(finished), kept: [], not_recorded: overwritten(notFinished) };
-    const why = notes.some((note) => note.withdrawn) ? "was withdrawn already" : "stopped before it approved anything";
+  if (ofTheCall.length === 0 && !someAreFinished) {
+    const wasWithdrawn = readNotes(store).some((note) => note.call === call && note.withdrawn);
+    const why = wasWithdrawn ? "was withdrawn already" : "stopped before it approved anything";
     throw new Refusal(`the approval call ${call} ${why}; nothing changed`);
   }
   const decidedAgain = ofTheCall.filter((entry) => !isNewest(reviews)(entry)).map(({ asset }) => asset);
@@ -301,12 +321,5 @@ function undoTheCall(store: string, call: string, by: string): Undone {
     throw new Refusal(
       `${decidedAgain.join(", ")} has a later decision than the approval call ${call}, so it cannot be undone; nothing changed`,
     );
-  const judged = ofTheCall.map((entry) => ({ entry, reason: madeFrom(store, entry) }));
-  const goes = judged.filter(({ reason }) => reason === undefined).map(({ entry }) => entry);
-  const { withdrawn, lost } = goes.length ? withdrawReviews(store, goes, by) : { withdrawn: [], lost: [] };
-  return {
-    withdrawn: namesOf([...finished, ...withdrawn]),
-    kept: judged.flatMap(({ entry: { asset }, reason }) => (reason === undefined ? [] : [{ asset, reason }])),
-    not_recorded: overwritten([...notFinished, ...lost]),
-  };
+  return ofTheCall.map((entry) => ({ entry, reason: madeFrom(store, entry) }));
 }

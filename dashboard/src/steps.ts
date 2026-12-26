@@ -1,3 +1,4 @@
+import { AnotherIsRecorded } from "../../core/src/runner/reviews-lock.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
 import { alreadyTextured, texturedTry } from "../../core/src/textured-try.ts";
 import { DECISIONS_OF_AN_ASSET, isOneOfTheTwoDecisions, stepToDecide } from "../../core/src/asked-steps.ts";
@@ -533,6 +534,7 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
       ...forecast,
     };
   } catch (error) {
+    if (error instanceof AnotherIsRecorded) throw new Refused(503, error.message);
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
   }
@@ -582,6 +584,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       ? { batch: picked.queued.batch.name, ...forecastOf(picked) }
       : { batch: null, waiting: picked.waiting };
   } catch (error) {
+    if (error instanceof AnotherIsRecorded) throw new Refused(503, error.message);
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
   }
