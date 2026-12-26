@@ -395,10 +395,13 @@ function planAsset(
     const adapter = typeof params.adapter === "string" ? keptAdapter(store, params.adapter) : null;
     if (adapter) inputs.push({ name: adapterInputName(adapter.loop), file: adapter.file, sha256: adapter.sha256 });
     if (blockedBy) {
+      placed ??= placedSteps(manifest);
+      const refused = redoneStep(placed, definition.stage, decisions);
       plans.set(definition.stage, {
         ...at,
         kind: "waiting",
         reason: blockedBy,
+        ...(refused ? { redo: { of: refused.redone.round, comment: refused.comment } } : {}),
         ...(blockedByFailure ? { blockedByFailure } : {}),
       });
       continue;

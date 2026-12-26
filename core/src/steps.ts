@@ -343,6 +343,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     ...empty,
     round: plan.round,
     state: "queued",
+    ...(previous ? { asks_redo: true as const } : {}),
     ...(ahead === undefined ? {} : { ahead }),
     detail: plan.redo ? `redo of ${plan.redo.of}: ${plan.redo.comment}` : "ready to run",
   };

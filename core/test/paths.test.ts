@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { pathsOf } from "../src/paths.ts";
@@ -505,6 +505,45 @@ describe("a batch that a later one redid or replaced", () => {
     assert.equal(redoneIn(world), undefined);
     writeFileSync(picture, "another cup");
     assert.equal(redoneIn(world), undefined, "its picture changed, so it waits");
+  });
+
+  test("is not redone while a job sent back in it waits for the step before it", () => {
+    const world = makeWorld();
+    make(world, "models", { fan: { sculpt: MODEL } });
+    const both = [asset("mug", { trim: PICTURE, sculpt: FAILS }), asset("cup", { trim: PICTURE, sculpt: MODEL })];
+    const stages = [stage("trim", { gate: "owner" }), stage("sculpt", { needs: ["trim"] })];
+    assert.equal(addBatch(world, batch(world, "old", both, stages, { round: "old" })).code, 0);
+    cli(world, "run", "--batch", "old");
+    const trimOf = (id: string) => readManifestJson(world, id).rounds.old?.stages.trim?.outputs ?? {};
+    const approve = (id: string) =>
+      review(world, [{ asset: id, round: "old", stage: "trim", decision: "approved", outputs: trimOf(id) }]);
+    approve("mug");
+    approve("cup");
+    cli(world, "run", "--batch", "old");
+    make(world, "newer", { mug: { mesh: MODEL }, cup: { mesh: MODEL } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    sendBack(world, "cup", "old", "sculpt");
+    assert.equal(redoneIn(world), undefined);
+    writeFileSync(join(world.store, "cup", Object.keys(trimOf("cup"))[0] ?? ""), "changed by hand");
+    const cup = stepsReport(world.store).assets.find(({ id }) => id === "cup");
+    const sculpt = cup?.runs.find((run) => run.batch === "old")?.steps.find(({ id }) => id === "sculpt");
+    assert.match(sculpt?.detail ?? "", /its gate needs approved/);
+    assert.equal(redoneIn(world), undefined, "it waits for an approval first");
+  });
+
+  test("is not redone while a job of it that was tried waits to be tried again", () => {
+    const world = mugFailed({ hat: { sculpt: FAILS }, cup: { sculpt: MODEL } });
+    make(world, "newer", { mug: { mesh: MODEL }, hat: { mesh: MODEL } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    const manifest = join(world.store, "hat", "manifest.json");
+    const kept = JSON.parse(readFileSync(manifest, "utf8"));
+    const { error: _error, ...job } = kept.rounds.old.stages.sculpt;
+    kept.rounds.old.stages.sculpt = { ...job, state: "queued" };
+    writeFileSync(manifest, JSON.stringify(kept));
+    const hat = stepsReport(world.store).assets.find(({ id }) => id === "hat");
+    const sculpt = hat?.runs.find((run) => run.batch === "old")?.steps.find(({ stage: name }) => name === "sculpt");
+    assert.deepEqual([sculpt?.state, sculpt?.started_at], ["queued", undefined]);
+    assert.equal(redoneIn(world), undefined);
   });
 
   test("is not redone with two pictures missing and one of them made since", () => {
