@@ -92,7 +92,7 @@ export function dockTurntables({ focused, scrolled }: Held) {
   const slots = slotsOnPage();
   const [first] = docked;
   const seen = first ? { label: first.label, pose: first.pose() } : lastSeen;
-  lastSeen = slots.length || document.querySelector(".version-row") ? seen : undefined;
+  lastSeen = slots.length || document.querySelector(".version-row, .asset-compare") ? seen : undefined;
   const spare = [...docked];
   const kept = slots.map(({ dataset }) => {
     const at = spare.findIndex(({ url }) => url === dataset.model);
@@ -111,7 +111,8 @@ export function dockTurntables({ focused, scrolled }: Held) {
   }
   for (const viewer of docked) viewer.pace();
   for (const [scroller, top] of scrolled) scroller.scrollTo(0, top);
-  if (focused?.isConnected) focused.focus({ preventScroll: true });
+  const keepsFocus = focused?.isConnected ? focused : document.querySelector<HTMLElement>(".asset-compare");
+  if (focused) keepsFocus?.focus({ preventScroll: true });
 }
 
 function loadThree(): Promise<Modules> {
@@ -504,7 +505,7 @@ async function show(
   };
   fullWindow.addEventListener("close", () => {
     if (!isOpen()) return;
-    turntableSlotOnPage()?.replaceChildren(root);
+    slotsOnPage()[docked.indexOf(viewer)]?.replaceChildren(root);
     settleIn();
   });
   root.addEventListener("keydown", onKey);

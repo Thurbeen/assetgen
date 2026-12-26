@@ -537,7 +537,7 @@ export function versionNow(line: AssetLine, shown: number): string {
 const rowOnPage = () => document.querySelector<HTMLElement>(".version-row");
 const listIn = (row: HTMLElement) => row.querySelector<HTMLElement>(".version-list");
 const visibleIn = (row: HTMLElement) => [
-  ...row.querySelectorAll<HTMLElement>(".version-entry:not([hidden], [data-beside])"),
+  ...row.querySelectorAll<HTMLElement>(".version-entry:not([hidden], [data-beside]):has(a[href])"),
 ];
 const versionIn = (entry: HTMLElement) => Number(entry.dataset.version);
 const open = (entry: HTMLElement | null | undefined) => entry?.querySelector("a")?.click();

@@ -581,6 +581,7 @@ export function comparisonView(
   const { found, problem } = shown ?? {};
   if (problem && !found) return `<div class="empty" role="alert"><p>${esc(problem)}</p></div>`;
   if (!found) return `<p class="muted" role="status">Loading the two versions…</p>`;
+  const [pickedLeft = 0, pickedRight = 0] = pair.split("-").map(Number);
   const [left, right] = [model(found.a.version), model(found.b.version)];
   const models = left && right ? { a: left, b: right } : undefined;
   const stillOf = (side: "a" | "b", name: string) => {
@@ -600,5 +601,5 @@ export function comparisonView(
     return `<section class="compare-result" aria-label="${name}"><h3>${versionName(heading)}<span class="version-day">${says(heading.version)}</span></h3>${shown}${comment}<small>${totalsText(heading)}</small><div class="compare-acts">${versionPicker(side, pair, versions)}<a class="btn ghost" data-nav href="${esc(open(heading.version))}">Open ${name}</a></div></section>`;
   };
   const camera = models ? `<p class="note compare-camera">One camera: turn or zoom either side, both follow.</p>` : "";
-  return `<div class="compare-results">${result("a")}${result("b")}</div>${camera}${row(found.a.version, found.b.version)}${found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("")}`;
+  return `<div class="compare-results">${result("a")}${result("b")}</div>${camera}${row(pickedLeft, pickedRight)}${found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("")}`;
 }

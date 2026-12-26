@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { batch, stage, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 import { storeOfVersions } from "./version-store.ts";
@@ -30,6 +33,7 @@ describe("Assets: two versions beside each other with one camera", {
   let browser: Browser;
   let dashboard: { server: ChildProcess; base: string };
   let assets: string;
+  let world: World;
 
   const motion = (value: "reduce" | "no-preference") =>
     browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
@@ -50,7 +54,9 @@ describe("Assets: two versions beside each other with one camera", {
   };
 
   before(async () => {
-    const { world, config } = await storeOfVersions();
+    const made = await storeOfVersions();
+    const { config } = made;
+    world = made.world;
     dashboard = await startDashboard(["--config", config], { env: world.env });
     assets = `${dashboard.base}/p/demo/assets`;
     browser = await Browser.launch(chromium as string, { webgl: true });
@@ -103,15 +109,75 @@ describe("Assets: two versions beside each other with one camera", {
     await motion("no-preference");
     try {
       await compare(LAPTOP, "3-5");
-      const [start] = await cameras();
+      const turning = `${VIEWS}.map((e) => e.dataset.turning)`;
+      assert.deepEqual(await browser.evaluate(turning), ["true", "false"], "one view turns, the other follows");
+      const [, start] = await cameras();
+      await browser.until(`${CAMERAS}[1].azimuth !== ${start.azimuth}`, "the other view to follow");
       await dragIn(1, 40);
+      assert.deepEqual(await browser.evaluate(turning), ["false", "false"]);
       const held = await cameras();
-      assert.notEqual(held[0].azimuth, start.azimuth);
       assert.equal(held[0].azimuth, held[1].azimuth);
       await new Promise((done) => setTimeout(done, 400));
       assert.deepEqual(await cameras(), held);
     } finally {
       await motion("reduce");
+    }
+  });
+
+  test("picks made while a pair still loads all count", async () => {
+    await compare(LAPTOP, "3-5");
+    await browser.evaluate(`(() => {
+      const real = window.fetch;
+      window.fetch = async (url, init) => {
+        if (String(url).includes('/api/asset-compare')) await new Promise((done) => setTimeout(done, 400));
+        return real(url, init);
+      };
+    })()`);
+    await browser.key("n");
+    await browser.key("p");
+    await browser.key("p");
+    await browser.until(pairIs("2-5"), "the pair two older");
+    await browser.evaluate(
+      `${entry(1)}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))`,
+    );
+    await browser.until(pairIs("2-1"), "the left pick to stay");
+    assert.deepEqual(await browser.evaluate(PICKED), ["Version 1", "Version 2"]);
+  });
+
+  test("compare opens with the camera of the asset page", async () => {
+    await browser.viewport(LAPTOP);
+    const one = "document.querySelector('.turntable-slot .turntable-view')";
+    await browser.open(`${assets}?type=3d&asset=lantern&version=3`, `${one}?.dataset.loaded === 'true'`);
+    await browser.evaluate(`${one}.focus()`);
+    for (let turn = 0; turn < 3; turn += 1) await browser.key("ArrowRight");
+    const turned = await browser.evaluate<string>(`${one}.dataset.azimuth`);
+    await browser.evaluate("document.querySelector('.version-compare').click()");
+    await browser.until(BOTH_LOADED, "both views");
+    assert.deepEqual(
+      (await cameras()).map(({ azimuth }) => azimuth),
+      [Number(turned), Number(turned)],
+    );
+  });
+
+  test("the focus stays in compare when the view that had it goes away", async () => {
+    await compare(LAPTOP, "3-5");
+    await browser.evaluate(`${VIEWS}[1].focus()`);
+    await browser.key("n");
+    await browser.until(`${pairIs("4-5")} && !${VIEWS}.length`, "two stills");
+    assert.equal(await browser.evaluate("Boolean(document.activeElement.closest('.asset-compare'))"), true);
+  });
+
+  test("the keys pass over a version that has not run", async () => {
+    const queued = batch(world, "props-later", ["lantern"], [stage("picture")], { title: "Later" });
+    const file = join(world.store, "_pipeline", "queue", `${queued.name}.json`);
+    const added_at = "2026-12-20T10:00:00.000Z";
+    writeFileSync(file, JSON.stringify({ version: 2, state: "queued", added_at, batch: queued }));
+    try {
+      await compare(LAPTOP, "2-5", `${entry(6)}?.getAttribute('aria-disabled') === 'true'`);
+      await browser.key("End");
+      await browser.until(pairIs("4-5"), "the newest version that can be on the left");
+    } finally {
+      rmSync(file);
     }
   });
 
