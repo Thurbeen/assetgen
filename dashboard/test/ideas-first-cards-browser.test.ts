@@ -88,8 +88,8 @@ describe("Ideas draws its board without waiting for the summary", {
       `${JSON.stringify([...IDEAS_REQUESTS, "/api/capabilities"])}.every((path) => performance.getEntriesByType("resource").some(({ name }) => name.endsWith(path)))`,
       "every answer but the summary",
     );
-    const isLoaded = (font: string) =>
-      `[...document.fonts].some(({ family, status }) => family.includes("${font}") && status === "loaded")`;
+    const isLoaded = (font: string, weight = "") =>
+      `[...document.fonts].some((face) => face.family.includes("${font}") && face.weight.startsWith("${weight}") && face.status === "loaded")`;
     await browser.until(
       `document.body.offsetHeight > 0 && ${isLoaded("Inter")} && ${isLoaded("Bricolage Grotesque")}`,
       "the other fonts",
@@ -104,7 +104,7 @@ describe("Ideas draws its board without waiting for the summary", {
     assert.equal(await browser.evaluate<string>(places), before, "the summary moves no card");
     assert.equal(await browser.evaluate(isLoaded("JetBrains Mono")), false);
     for (const font of MONO_FONTS) release(font);
-    await browser.until(`document.body.offsetHeight > 0 && ${isLoaded("JetBrains Mono")}`, "the late font");
+    await browser.until(`document.body.offsetHeight > 0 && ${isLoaded("JetBrains Mono", "400")}`, "the late font");
     assert.equal(await browser.evaluate<string>(places), before, "the late font moves no card");
     assert.equal(await browser.evaluate(`window.firstCard === ${CARD}`), true);
     await setTimeout(500);
