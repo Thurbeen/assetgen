@@ -390,6 +390,7 @@ export const CAPABILITIES: Capability[] = [
     "assets",
     "Keep an older version of an asset as the current one, or follow the newest again",
     {
+      pages: ["/assets"],
       file: "_pipeline/current.json",
       commands: ["asset current ASSET N", "asset current ASSET --newest"],
       routes: ["POST /api/asset-current"],
