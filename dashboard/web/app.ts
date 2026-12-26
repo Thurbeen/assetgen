@@ -3126,15 +3126,17 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
   if (!listed || state.asking) return;
   state.asking = true;
   const after = neighbourOf(listed);
-  let staysHere = true;
+  const place = location.search;
+  let holds = true;
   const letGo = () => {
-    if (staysHere) state.asking = false;
-    staysHere = false;
+    if (holds) state.asking = false;
+    holds = false;
   };
   try {
     await pickDesign(holder, clicked, letGo);
   } finally {
-    if (staysHere) moveOnFrom(listed.item, after);
+    const stillWaits = after && waitingItems().some(({ item }) => tileKey(item) === tileKey(after));
+    if (holds || location.search === place) moveOnFrom(listed.item, stillWaits ? after : undefined);
     letGo();
   }
 }
@@ -3526,10 +3528,11 @@ async function redoDecided(key: string) {
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
   } catch (error) {
-    return toast(`Not recorded: ${(error as Error).message}`, "error");
-  } finally {
     onItsWay.delete(key);
+    toast(`Not recorded: ${(error as Error).message}`, "error");
+    return render();
   }
+  onItsWay.delete(key);
   const written = (state.stepNotes[key] ?? "").trim();
   forgetNotes(key);
   if (state.redoOf === key) state.redoOf = undefined;

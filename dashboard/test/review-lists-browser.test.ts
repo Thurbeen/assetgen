@@ -277,6 +277,32 @@ describe("Review counts from the store and lists what is decided and what failed
     );
   });
 
+  test("a redo that is refused late no longer says that it has no answer", async () => {
+    await browser.open(page(listed("decided")), ROWS);
+    await browser.evaluate(`(() => {
+      const [real, later] = [window.fetch, window.setTimeout];
+      window.setTimeout = (run, ms, ...more) => later(run, ms === 30000 ? 300 : ms, ...more);
+      window.fetch = (url, options) => options?.method === "POST" && String(url).endsWith("/api/stage-reviews")
+        ? new Promise((resolve) => {
+            window.refuse = () => resolve(new Response(JSON.stringify({ error: "drawn again" }), { status: 409 }));
+          })
+        : real(url, options);
+    })()`);
+    const image = row(APPROVED_IN_A_CHAT);
+    await browser.clickAt(`${image} ${action("decided-redo")}`);
+    await browser.type("Shorter legs");
+    await browser.clickAt(`${image} ${action("decided-redo")}`);
+    await browser.confirm("the redo");
+    await browser.until(`document.querySelector('${image} .unanswered')`, "the words beside the image");
+    await browser.evaluate("window.refuse()");
+    await browser.until(
+      "/Not recorded: drawn again/.test(document.querySelector('.toasts').textContent)",
+      "the refusal",
+    );
+    await browser.until(`!document.querySelector('${image} .unanswered')`, "the words gone");
+    assert.equal(await browser.evaluate(`document.querySelector('${image} textarea').value`), "Shorter legs");
+  });
+
   test("a redo whose connection broke stops only its own image, and is recorded once when tried again", async () => {
     await browser.open(page(listed("decided")), ROWS);
     const before = entries().length;
