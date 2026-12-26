@@ -68,7 +68,7 @@ test("what a killed dashboard left is stopped and removed before the next model 
 test("a still or a failure of an older maker is not used, and is removed when the next model is drawn", async () => {
   const folder = stillFolder();
   mkdirSync(folder, { recursive: true });
-  const older = ["png", "json", "look-1.png"].map((ending) => join(folder, `${model.sha256}.${ending}`));
+  const older = ["png", "json"].map((ending) => join(folder, `${model.sha256}.${ending}`));
   for (const file of older) writeFileSync(file, JSON.stringify({ why: "an older reason", model: "" }));
   const notAStill = join(folder, "notes.png");
   writeFileSync(notAStill, "");

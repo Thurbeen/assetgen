@@ -19,7 +19,7 @@ import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
 import { reportOf } from "./steps.ts";
-import { currentModelOf, previewsInStore } from "./model-previews.ts";
+import { modelsInStore } from "./model-previews.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 
 const PLACE_NAMES = {
@@ -138,7 +138,7 @@ function readBoard(config: Config) {
   const report = boardOf(made, pipeline);
   const assets = new Map(made.assets.map((asset) => [asset.id, asset]));
   const finishing = pipeline.stages.at(-1)?.steps ?? [];
-  const previewOf = previewsInStore(config, readQueue(config.store));
+  const { previewOf, currentModelOf } = modelsInStore(config, readQueue(config.store));
   const runUrl = (asset: string, batch: string) =>
     `/p/${config.id}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
@@ -146,7 +146,7 @@ function readBoard(config: Config) {
     ...report,
     assets: report.assets.map((row) => {
       const asset = assets.get(row.asset);
-      const model = asset && modelOf(asset, finishing, currentModelOf(config, row.asset));
+      const model = asset && modelOf(asset, finishing, currentModelOf(row.asset));
       const picture = newestPicture(config, row.asset) ?? model?.made_from;
       return {
         ...row,

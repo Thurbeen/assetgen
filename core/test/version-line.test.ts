@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
 import type { Manifest, Review, StageRecord } from "../src/documents.ts";
-import { type LineEntry, versionLine } from "../src/version-line.ts";
+import { currentModel, type LineEntry, versionLine } from "../src/version-line.ts";
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 const PICTURE_MODEL = "black-forest-labs/FLUX.2-klein-4B@e7b7dc27f91deacad38e78976d1f2b499d76a294";
@@ -457,6 +457,28 @@ describe("the versions of an asset as one line", () => {
     });
     const said = only(versions, 2).changed?.list.flatMap((change) => (change.what === "input" ? change.names : []));
     assert.deepEqual(said, ["picture/side.png"]);
+  });
+
+  test("a newer version takes the place of the current one only when none of its steps failed, stopped or runs", () => {
+    const GAME = "lantern/game/r1/model.glb";
+    const SHAPE = "lantern/shape/r2/mesh.glb";
+    const game = { files: ["model.glb"], from: ["shape/r1/mesh.glb"] };
+    const first = { day: 1, version: 1, steps: { shape: { files: ["mesh.glb"] }, game } };
+    const withSecond = (steps: Record<string, Step>) => ({ r1: first, r2: { day: 2, version: 2, steps } });
+    const shape = { files: ["mesh.glb"] };
+    const cases: [Record<string, Step>, number, string][] = [
+      [{ shape }, 2, SHAPE],
+      [{ shape, game: { state: "failed", error: "out of memory" } }, 1, GAME],
+      [{ shape, game: { state: "running" } }, 1, GAME],
+      [{ shape, game: { state: "stopped" } }, 1, GAME],
+      [{ shape: { ...shape, state: "produced" } }, 1, GAME],
+    ];
+    for (const [steps, version, model] of cases) {
+      const rounds = withSecond(steps);
+      assert.deepEqual([lineOf(rounds).current, currentModel(manifestOf(rounds))], [version, model]);
+    }
+    const onlyOne = { r1: { day: 1, steps: { shape, game: { state: "failed" as const, error: "out of memory" } } } };
+    assert.deepEqual([lineOf(onlyOne).current, currentModel(manifestOf(onlyOne))], [1, "lantern/shape/r1/mesh.glb"]);
   });
 
   test("a version that only draws an earlier model again has that picture as its result", () => {

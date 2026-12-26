@@ -74,6 +74,14 @@ test("a light model does not burn out", async () => {
   assert.ok(brightest < BURNT_OUT, `its brightest pixel is ${brightest}`);
 });
 
+test("a model coloured only at its vertices is drawn in its colour", async () => {
+  const green = hashed(await writeGlb(scratchFolder(), "green-box", [{ ...cube(), vertexColour: [0, 0.6, 0] }]));
+  assert.equal(await makeStill(green), undefined);
+  const { data } = decode(readFileSync(stillFile(green.sha256)));
+  const [red = 255, greenest = 0] = data.subarray((320 * 640 + 320) * 4);
+  assert.ok(greenest > 100 && red < 40, `its middle is ${red}, ${greenest}`);
+});
+
 test("a file Blender cannot open says why, and is tried again only once it has changed", async () => {
   const good = readFileSync(model.file);
   const broken = { ...model, file: join(scratchFolder(), "broken.glb") };

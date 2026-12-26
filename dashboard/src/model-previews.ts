@@ -22,6 +22,7 @@ import {
   type PinnedInputs,
   type RecordedModel,
 } from "../../core/src/version-line.ts";
+import { versionsOf } from "../../core/src/versions.ts";
 import type { Config } from "./config.ts";
 import { pictureTag, storedPicture, versionOf } from "./small-pictures.ts";
 
@@ -113,32 +114,36 @@ function storedManifest(store: string, asset: string): ReturnType<typeof readMan
   }
 }
 
-function modelsOf(store: string, asset: string, pinned: PinnedInputs[]): Map<string, RecordedModel> {
+type AssetModels = { models: Map<string, RecordedModel>; current: string | null };
+
+function modelsOf(store: string, asset: string, pinned: PinnedInputs[]): AssetModels {
   const stored = storedManifest(store, asset);
-  if (!stored) return new Map();
-  return stored.contract === "v1" ? modelsInLiveRecord(stored.manifest) : modelsIn(stored.manifest, pinned);
+  if (!stored) return { models: new Map(), current: null };
+  if (stored.contract === "v1") return { models: modelsInLiveRecord(stored.manifest), current: null };
+  const versions = versionsOf(stored.manifest);
+  return { models: modelsIn(stored.manifest, pinned, versions), current: currentModel(stored.manifest, versions) };
 }
 
-export function currentModelOf({ store }: Config, asset: string): string | null {
-  const stored = storedManifest(store, asset);
-  return stored && stored.contract !== "v1" ? currentModel(stored.manifest) : null;
-}
+type StoreModels = { previewOf: PreviewOf; currentModelOf: (asset: string) => string | null };
 
-export function previewsInStore(config: Config, entries: QueueEntry[]): PreviewOf {
-  const byAsset = new Map<string, Map<string, RecordedModel>>();
-  return (path) => {
-    const [asset = ""] = path.split("/");
-    let known = byAsset.get(asset);
-    if (!known) {
-      known = modelsOf(config.store, asset, pinsOfAsset(entries, asset));
-      byAsset.set(asset, known);
-    }
-    return previewOfModel(config, path, known.get(path));
+export function modelsInStore(config: Config, entries: QueueEntry[]): StoreModels {
+  const byAsset = new Map<string, AssetModels>();
+  const readOnce = (asset: string): AssetModels => {
+    const known = byAsset.get(asset) ?? modelsOf(config.store, asset, pinsOfAsset(entries, asset));
+    byAsset.set(asset, known);
+    return known;
+  };
+  return {
+    previewOf: (path) => previewOfModel(config, path, readOnce(path.split("/")[0] ?? "").models.get(path)),
+    currentModelOf: (asset) => readOnce(asset).current,
   };
 }
 
+export const previewsInStore = (config: Config, entries: QueueEntry[]): PreviewOf =>
+  modelsInStore(config, entries).previewOf;
+
 export function recordedModel({ store }: Config, path: string): RecordedModel | undefined {
-  return modelsOf(store, path.split("/")[0] ?? "", []).get(path);
+  return modelsOf(store, path.split("/")[0] ?? "", []).models.get(path);
 }
 
 export const stillsMark = (): string =>

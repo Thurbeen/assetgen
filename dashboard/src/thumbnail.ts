@@ -2,6 +2,7 @@ import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 const SIGNATURE = Buffer.from("\x89PNG\r\n\x1a\n", "latin1");
 const CHANNELS_BY_COLOUR_TYPE: Record<number, number> = { 2: 3, 6: 4 };
+const OPAQUE = 255;
 const MOST_PIXELS_DECODED = 2048 * 2048;
 
 export type Bitmap = { width: number; height: number; channels: number; pixels: Buffer };
@@ -78,17 +79,25 @@ function shrink(image: Bitmap, factor: number): Bitmap {
   const height = Math.floor(image.height / factor);
   const { channels } = image;
   const pixels = Buffer.alloc(width * height * channels);
-  const sums = new Uint32Array(width * channels);
+  const sums = new Float64Array(width * 4);
   for (let y = 0; y < height; y++) {
     sums.fill(0);
     for (let dy = 0; dy < factor; dy++) {
       const row = (y * factor + dy) * image.width * channels;
       for (let x = 0; x < width * factor; x++) {
-        const target = Math.floor(x / factor) * channels;
-        for (let c = 0; c < channels; c++) sums[target + c] += image.pixels[row + x * channels + c];
+        const target = Math.floor(x / factor) * 4;
+        const from = row + x * channels;
+        const weight = channels === 4 ? image.pixels[from + 3] : OPAQUE;
+        for (let c = 0; c < 3; c++) sums[target + c] += image.pixels[from + c] * weight;
+        sums[target + 3] += weight;
       }
     }
-    for (let i = 0; i < sums.length; i++) pixels[y * width * channels + i] = Math.round(sums[i] / (factor * factor));
+    for (let x = 0; x < width; x++) {
+      const weight = sums[x * 4 + 3];
+      const to = (y * width + x) * channels;
+      for (let c = 0; c < 3; c++) pixels[to + c] = weight ? Math.round(sums[x * 4 + c] / weight) : 0;
+      if (channels === 4) pixels[to + 3] = Math.round(weight / (factor * factor));
+    }
   }
   return { width, height, channels, pixels };
 }

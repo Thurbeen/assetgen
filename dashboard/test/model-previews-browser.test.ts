@@ -89,7 +89,7 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
 
     test("a model that brought a still and one that did not have the same ground, in light and in dark", async () => {
       const ground = (place: string) => `(() => {
-        const style = getComputedStyle(${place}.querySelector('img'));
+        const style = getComputedStyle(${place}.querySelector('img').parentElement);
         return style.backgroundColor + ' ' + style.backgroundImage;
       })()`;
       const film = (asset: string) => `document.querySelector('.rv-film .inbox-item[data-asset="${asset}"]')`;

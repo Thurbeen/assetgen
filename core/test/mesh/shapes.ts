@@ -17,6 +17,7 @@ export type Shape = {
   withoutIndices?: boolean;
   material?: string;
   baseColourPng?: Uint8Array;
+  vertexColour?: Point;
 };
 
 export function scratchFolder(): string {
@@ -193,6 +194,15 @@ export async function writeGlb(
       primitive.setAttribute(
         "TEXCOORD_0",
         document.createAccessor().setType("VEC2").setArray(new Float32Array(uvs.flat())).setBuffer(buffer),
+      );
+    if (shape.vertexColour)
+      primitive.setAttribute(
+        "COLOR_0",
+        document
+          .createAccessor()
+          .setType("VEC3")
+          .setArray(new Float32Array(positions.flatMap(() => shape.vertexColour ?? [])))
+          .setBuffer(buffer),
       );
     if (shape.skinned) {
       const count = positions.length;

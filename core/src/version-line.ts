@@ -319,14 +319,20 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
   };
 }
 
-export const currentVersion = (entries: Pick<LineEntry, "version" | "results">[]): number | null =>
-  entries.findLast(({ results }) => results.length > 0)?.version ?? null;
+const WITHOUT_ITS_END = new Set<VersionState>(["running", "failed", "stopped"]);
 
-export function currentModel(manifest: Manifest): string | null {
-  const versions = versionsOf(manifest).map(({ number, steps }) => {
+export function currentVersion(entries: Pick<LineEntry, "version" | "state" | "results">[]): number | null {
+  const withResult = entries.filter(({ results }) => results.length > 0);
+  const current = withResult.findLast(({ state }) => !WITHOUT_ITS_END.has(state)) ?? withResult.at(-1);
+  return current?.version ?? null;
+}
+
+export function currentModel(manifest: Manifest, recorded = versionsOf(manifest)): string | null {
+  const versions = recorded.map(({ number, steps }) => {
     const own = steps.filter(({ kept }) => !kept);
     return {
       version: number,
+      state: stateOf(own),
       results: resultsOf(manifest.id, own).filter(({ kind }) => kind === "model"),
       models: own.flatMap((step) => filesOf(step).models),
     };
@@ -387,8 +393,12 @@ function sourcesOf(made: Outputs[], pinned: PinnedInputs[]): (model: Outputs) =>
   return (model) => sourceOf(model, new Set([model]));
 }
 
-export function modelsIn(manifest: Manifest, pinned: PinnedInputs[] = []): Map<string, RecordedModel> {
-  const made = versionsOf(manifest).flatMap(({ steps }) => steps.filter(({ kept }) => !kept).map(filesOf));
+export function modelsIn(
+  manifest: Manifest,
+  pinned: PinnedInputs[] = [],
+  recorded = versionsOf(manifest),
+): Map<string, RecordedModel> {
+  const made = recorded.flatMap(({ steps }) => steps.filter(({ kept }) => !kept).map(filesOf));
   const sourceOf = sourcesOf(made, pinned);
   const inStore = (path: string | undefined) => (path === undefined ? null : `${manifest.id}/${path}`);
   return new Map(

@@ -62,8 +62,13 @@ def light_as_the_viewer_does(turn: Matrix) -> None:
         light.smooth = smooth
 
 
+def has_only_vertex_colours(parts: list[bpy.types.Object]) -> bool:
+    has_picture = any(image.type == "IMAGE" for image in bpy.data.images)
+    return not has_picture and any(len(scene.mesh_of(part).color_attributes) for part in parts)
+
+
 def corners_of(part: bpy.types.Object) -> numpy.ndarray:
-    mesh = scene.mesh_of(part)
+    mesh = scene.mesh_of(part.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     points = numpy.empty(len(mesh.vertices) * 3, dtype=numpy.float32)
     mesh.vertices.foreach_get("co", points)
     placed = numpy.array(part.matrix_world, dtype=numpy.float64)
@@ -98,6 +103,8 @@ def run(job: JobFolder) -> Metrics:
     render.require_cpu_drawing()
     render.rest_pose()
     render.studio("workbench", size)
+    if has_only_vertex_colours(parts):
+        scene.current().display.shading.color_type = "VERTEX"
     scene.current().view_settings.gamma = LIFT_OF_DARK_TONES
     turn = camera_turn()
     light_as_the_viewer_does(turn)

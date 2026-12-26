@@ -20,12 +20,7 @@ const STILL = "still.png";
 export const STILL_MAKER = "look-2";
 const LOCK_NAME = `${NAME}-model-still`;
 const SHA256 = /^[0-9a-f]{64}$/;
-const ANY_STILL = /^[0-9a-f]{64}\.(?:([^.]+)\.)?(?:png|json)$/;
-
-function isOfAnotherMaker(name: string): boolean {
-  const found = ANY_STILL.exec(name);
-  return found !== null && found[1] !== STILL_MAKER;
-}
+const STILL_OF_THE_FIRST_MAKER = /^[0-9a-f]{64}\.(png|json)$/;
 
 export const stillFolder = () => join(cacheRoot(), "model-stills");
 const jobFolders = () => join(cacheRoot(), "model-still-jobs");
@@ -115,9 +110,9 @@ async function clearWhatAKilledProcessLeft() {
   }
 }
 
-async function removeStillsOfOlderMakers() {
+async function removeStillsOfTheFirstMaker() {
   await mkdir(stillFolder(), { recursive: true });
-  const older = (await readdir(stillFolder())).filter(isOfAnotherMaker);
+  const older = (await readdir(stillFolder())).filter((name) => STILL_OF_THE_FIRST_MAKER.test(name));
   await Promise.all(older.map((name) => rm(join(stillFolder(), name), { force: true })));
 }
 
@@ -166,7 +161,7 @@ export async function makeStill(model: ModelFile): Promise<string | undefined> {
     if (known) return known;
     const mark = markOf(model.file);
     await clearWhatAKilledProcessLeft();
-    await removeStillsOfOlderMakers();
+    await removeStillsOfTheFirstMaker();
     try {
       await draw(model);
       await forgetFailure(model.sha256);

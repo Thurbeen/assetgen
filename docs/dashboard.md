@@ -113,10 +113,10 @@ placeholder that says why
 
 `dashboard/src/model-previews.ts` decides it, for the cards of Assets, Review and Ideas and for `small` in `GET /api/asset-versions`. Each answer carries the address and the words, so a card asks only for its image, as it scrolls into view.
 
-- The card shows the model of the asset's current version: the newest version that has a model. A newer version that failed or made no model yet does not take the card.
+- The card shows the model of the asset's current version: the newest version that has a model and no step that failed, stopped or is running. The version line marks the current version by the same rule, for any result.
 - Every still is drawn by the same maker, the [`still` operation](blender-worker.md#still) of the Blender worker, on a transparent ground. The page puts the same ground, `--preview-ground`, behind all of them. A render recorded with a model stays in the store and in the asset's versions, but no card shows it.
 - The line draws one model at a time with the [Blender worker](blender-worker.md#still), at the lowest priority and on the CPU, so it never takes the GPU from a stage. A request never waits for it: it gets the picture, and open pages receive a `still` event on `/events` once the still is made.
-- A still is made once for each model file, by its sha256, and again when the maker changes. The stills of an older maker are removed when the next one is drawn. `mesh.glb` is drawn for its textures. Over 256 MB, the untextured `coarse.glb` beside it is drawn instead.
+- A still is made once for each model file, by its sha256, and again when the maker changes. The stills of the first maker are removed when the next one is drawn, and deleting the folder is always safe. `mesh.glb` is drawn for its textures. Over 256 MB, the untextured `coarse.glb` beside it is drawn instead.
 - A card that keeps the picture says why: the model file is not on this computer, it is too large, Blender is missing, or Blender's own error. A model Blender could not draw is not tried again until its file changes.
 - `thurcast asset stills [ASSET...]` makes the one of the model of each asset's current version ahead, also for a model that came with a render: one PNG per such model more than before. `--again` retries those that failed.
 
