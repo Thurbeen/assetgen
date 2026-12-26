@@ -12,7 +12,7 @@ import { startDashboard } from "./dashboard-server.ts";
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find(({ name }) => name === "desktop") as Viewport;
 const ASSETS = Array.from({ length: 36 }, (_, i) => `tin_cup_${String(i + 1).padStart(2, "0")}`);
-const MODELS = ["oak_stool_01", "oak_stool_02", "oak_stool_03"];
+const MODELS = Array.from({ length: 6 }, (_, i) => `oak_stool_0${i + 1}`);
 const NOT_SHOWN = /was drawn again since it was shown/;
 
 type Manifest = { rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }> };
@@ -267,22 +267,61 @@ describe("a decision counts only for the files that were on screen", () => {
         assert.equal(await live.evaluate("document.activeElement.dataset.asset"), redrawn);
       });
 
-      test("the grid shows the new render of a model drawn again, and no longer selects it", async () => {
-        const [redrawn = "", other = ""] = MODELS;
+      const openModels = async (view: "one" | "grid", ready: string) => {
         const page = `${dashboard.base}/p/models/review`;
         await live.open(page, "document.querySelector('.rv-stage, .rv-tile')");
-        await live.evaluate(`localStorage.setItem("review-mode:models", "grid")`);
-        await live.open(page, `${tileOf(redrawn)}?.querySelector('img')`);
-        const picture = `${tileOf(redrawn)}.querySelector('img').getAttribute('src')`;
-        const before = await live.evaluate<string>(picture);
-        assert.match(before, /still\.png/);
-        await live.evaluate(`${tileOf(redrawn)}.click()`);
-        drawAgainInPlace(redrawn);
-        const request = { asset: other, round: "r1", stage: "final", decision: "approved", comment: "" };
+        await live.evaluate(`localStorage.setItem("review-mode:models", "${view}")`);
+        await live.open(page, ready);
+      };
+      const approvedModel = async (asset: string) => {
+        const request = { asset, round: "r1", stage: "final", decision: "approved", comment: "" };
         assert.equal((await send("stage-reviews", request, "models")).status, 200);
-        await live.until(`!${tileOf(other)}`, "the page to refresh");
-        assert.equal(await isSelected(redrawn), false);
-        assert.notEqual(await live.evaluate<string>(picture), before);
+      };
+
+      for (const [view, itemOf] of [
+        ["grid", tileOf],
+        ["one", (asset: string) => `document.querySelector('.inbox-item[data-asset="${asset}"]')`],
+      ] as const)
+        test(`the new render of a model drawn again is shown, view: ${view}`, async () => {
+          const [redrawn = "", other = ""] = view === "grid" ? MODELS : MODELS.slice(2);
+          const picture = `${itemOf(redrawn)}.querySelector('img').getAttribute('src')`;
+          await openModels(view, `${itemOf(redrawn)}?.querySelector('img')`);
+          const before = await live.evaluate<string>(picture);
+          assert.match(before, /still\.png/);
+          if (view === "grid") await live.evaluate(`${tileOf(redrawn)}.click()`);
+          drawAgainInPlace(redrawn);
+          await approvedModel(other);
+          await live.until(`!${itemOf(other)}`, "the page to refresh");
+          assert.notEqual(await live.evaluate<string>(picture), before);
+          if (view === "grid") assert.equal(await isSelected(redrawn), false);
+        });
+
+      test("the grid shows no old render of a model while the list of images is still being read", async () => {
+        const [, , , , redrawn = ""] = MODELS;
+        const picture = `${tileOf(redrawn)}.querySelector('img').getAttribute('src')`;
+        const STEPS_READS =
+          "performance.getEntriesByType('resource').filter(({ name }) => /api\\/steps/.test(name)).length";
+        await openModels("grid", `${tileOf(redrawn)}?.querySelector('img')`);
+        const before = await live.evaluate<string>(picture);
+        await live.evaluate(`{
+          const read = window.fetch;
+          const held = new Promise((resolve) => { window.releaseTheList = resolve; });
+          window.fetch = async (...request) => {
+            if (String(request[0]?.url ?? request[0]).includes("/api/inbox")) await held;
+            return read(...request);
+          };
+        }`);
+        await live.evaluate(`document.querySelector('a[data-nav][href$="/activity"]').click()`);
+        await live.until("!document.querySelector('.rv-tile')", "the other page");
+        const reads = await live.evaluate<number>(STEPS_READS);
+        drawAgainInPlace(redrawn);
+        await live.until(`${STEPS_READS} > ${reads + 1}`, "the steps to be read again", 20_000);
+        await sleep(500);
+        await live.evaluate(`document.querySelector('a[data-nav][href$="/review"]').click()`);
+        await live.until(tileOf(redrawn), "the grid before the list is read");
+        const shown = await live.evaluate<string>(picture);
+        await live.evaluate("window.releaseTheList()");
+        assert.notEqual(shown, before);
       });
 
       test("Undo in the grid selects again only the pictures that did not change", async () => {

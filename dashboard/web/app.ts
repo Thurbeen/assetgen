@@ -721,7 +721,8 @@ const small = (path: string, width: 160 | 320 | 640) => smallIn(BASE, path, widt
 const fileUrl = (path: string) => `${BASE}/file/${path.split("/").map(encodeURIComponent).join("/")}`;
 const img = (path: string) => `${BASE}/img/${path.split("/").map(encodeURIComponent).join("/")}`;
 const seenSha = (sha: string) => sha.slice(0, 12);
-const versioned = (url: string, sha: string) => `${url}${url.includes("?") ? "&" : "?"}v=${seenSha(sha)}`;
+const withVersion = (url: string, version: string) => `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
+const versioned = (url: string, sha: string) => withVersion(url, seenSha(sha));
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const ago = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -5961,12 +5962,16 @@ const sizeSwitch = () =>
 
 const GRID_KEYS = `<p class="rv-keys note">Click to select · <kbd>Shift</kbd> click for a range · <kbd>Enter</kbd> opens one · <kbd>A</kbd> approve · <kbd>R</kbd> ask for a redo · <kbd>Z</kbd> undo · <kbd>Esc</kbd> clear · <kbd>G</kbd> one by one</p>`;
 
-function tilePicture(item: InboxItem): TilePicture | undefined {
+function previewToDecide(item: InboxItem): ModelPreview | undefined {
   const { preview } = item;
-  if (preview?.shows === "model" && preview.address) {
-    const inGame = versioned(preview.address, (preview.tag ?? "").replaceAll('"', ""));
-    return { large: inGame.replace("w=160", "w=320"), inGame };
-  }
+  if (!preview?.address) return preview;
+  return { ...preview, address: withVersion(preview.address, shasToDecide(item).join(".")) };
+}
+
+function tilePicture(item: InboxItem): TilePicture | undefined {
+  const preview = previewToDecide(item);
+  if (preview?.shows === "model" && preview.address)
+    return { large: preview.address.replace("w=160", "w=320"), inGame: preview.address };
   const picture = inboxPictures(item)[0];
   if (!picture) return undefined;
   const hasThumbnail = picture.path.endsWith(".png");
@@ -6211,7 +6216,7 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
     .map((item) => {
       const [picture] = inboxPictures(item);
-      const { preview } = item;
+      const preview = previewToDecide(item);
       const says = preview?.says ? `: ${preview.says}` : "";
       const inside = preview
         ? `${modelPicture(preview, icon("prop"))}${preview.shows === "picture" ? `<span class="film-says" aria-hidden="true">picture</span>` : ""}`
