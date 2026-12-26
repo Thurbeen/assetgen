@@ -160,7 +160,7 @@ An approval of a 3D result starts none of the steps and batches that still wait 
 
 ### The words of the person
 
-A Fleet Task records a decision of the person only with `--session NAME`, the chat, and `--words "..."`, what the person said there. That holds for `review approve`, `review redo`, `gate pick`, `gate repick`, `gate restore`, `approve`, `approve undo`, `asset go-on` and `asset current`, and in the core command line for `gate-2 approve` and `winner approve`. Without both the command is refused and nothing changes. The record reads `owner, through Fleet Task NAME, session NAME`, with the words. A post to the page's routes that names a Fleet Task is refused too, since it carries no words; the Task's own choice stays possible. `saidByThePerson` in `core/src/said.ts` is the one check.
+A Fleet Task records a decision of the person only with `--session NAME`, the chat, and `--words "..."`, what the person said there. That holds for `review approve`, `review redo`, `gate pick`, `gate repick`, `gate restore`, `approve`, `approve undo`, `asset go-on` and `asset current`, and in the core command line for `gate-2 approve` and `winner approve`. Without both the command is refused and nothing changes. The record reads `owner, through Fleet Task NAME, session NAME`, with the words. A post to the page's routes that names a Fleet Task is refused too, since it carries no words; the Task's own choice stays possible. `core/src/said.ts` holds both checks: `saidByThePerson` for the commands and `inThePersonsName` for the routes.
 
 A step that asks nobody can stay the Task's own choice: `thurcast review approve ... --comment "WHY"` without `--words` records it under the Task's name. With `--words` it is the person's.
 
