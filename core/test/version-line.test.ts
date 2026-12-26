@@ -321,6 +321,75 @@ describe("the versions of an asset as one line", () => {
     });
   });
 
+  describe("a version that has only a picture, which a person approved", () => {
+    const approved: Step = { ...picture(2), state: "approved" };
+    const failed: Step = { state: "failed", error: "out of GPU memory" };
+    const approval = (stage: string, by = "owner"): Review => ({
+      ...redo("r1", ""),
+      stage,
+      decision: "approved",
+      by,
+      at: "2026-11-03T10:00:00.000Z",
+    });
+    const stateWith = (steps: Record<string, Step>, ...reviews: Review[]) =>
+      lineOf({ r1: { day: 1, steps } }, reviews).versions[0];
+
+    const redoOf = (stage: string): Review => ({ ...redo("r1", "taller"), stage });
+
+    test("is approved, although its preview failed, was stopped or was asked again", () => {
+      const previews: Step[] = [failed, { state: "stopped" }, { ...picture(1), state: "redo" }];
+      for (const preview of previews) {
+        const version = stateWith({ preview, final: approved }, redoOf("preview"), approval("final"));
+        assert.equal(version?.state, "approved", preview.state);
+      }
+      assert.equal(
+        stateWith({ preview: failed, final: approved }, approval("final"))?.fault?.said,
+        "out of GPU memory",
+      );
+    });
+
+    test("still shows what the approval of a picture does not decide", () => {
+      const on = (day: number) => `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`;
+      const earlier = { ...failed, run: { started_at: on(1), ended_at: on(2) } } as Step;
+      const cases: [string, Record<string, Step>, Review[]][] = [
+        [
+          "checked",
+          { concept: approved, final: { ...picture(3), from: ["concept/r1/front.png"] } },
+          [approval("concept")],
+        ],
+        ["failed", { shape: earlier, final: approved }, [approval("final")]],
+        ["failed", { "dense-shape": earlier, final: approved }, [approval("final")]],
+        [
+          "redo asked",
+          { final: { ...picture(1), state: "redo" }, views: approved },
+          [redoOf("final"), approval("views")],
+        ],
+        [
+          "redo asked",
+          { clip: { files: ["walk.mp4"], state: "redo" }, final: approved },
+          [redoOf("clip"), approval("final")],
+        ],
+      ];
+      assert.deepEqual(
+        cases.map(([, steps, reviews]) => stateWith(steps, ...reviews)?.state),
+        cases.map(([state]) => state),
+      );
+    });
+
+    test("is not approved by an agent, and not once it has a model or a failed step made from the picture", () => {
+      const usesThePicture = { from: ["final/r1/front.png"] };
+      assert.deepEqual(
+        [
+          stateWith({ preview: failed, final: approved }, approval("final", "session abc")),
+          stateWith({ final: approved, shape: { ...failed, ...usesThePicture } }, approval("final")),
+          stateWith({ final: approved, shape: { files: ["model.glb"], ...usesThePicture } }, approval("final")),
+          stateWith({ preview: failed, final: approved, shape: { files: ["model.glb"] } }, approval("final")),
+        ].map((version) => version?.state),
+        ["failed", "failed", "checked", "failed"],
+      );
+    });
+  });
+
   test("an approved picture does not hide that the 3D step failed", () => {
     const steps = { picture: { ...picture(1), state: "approved" as const }, shape: { state: "failed" as const } };
     assert.equal(lineOf({ r1: { day: 1, steps } }).versions[0]?.state, "failed");
