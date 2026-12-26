@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseBatch, parseQueueEntry, parseStoreMarker, type Stop } from "../documents.ts";
-import { readJson } from "../store.ts";
+import { readerThatChecksOnce, readJson } from "../store.ts";
 import { IN_PROCESS_STAGES } from "../stages/index.ts";
 import { isCarriedOver, markCarriedOver, waitsForCarryOver, withSavedSettings } from "./carry-over.ts";
 import { own, writeJsonAtomic } from "./files.ts";
@@ -166,7 +166,7 @@ export const queueFiles = (store: string): string[] =>
         .map((file) => join(queueDir(store), file))
     : [];
 
-const entryIn = (file: string): QueueEntry => parseQueueEntry(readJson(file), file);
+const entryIn = readerThatChecksOnce(parseQueueEntry);
 
 export function readQueue(store: string): QueueEntry[] {
   carryOverWhenPossible(store);
