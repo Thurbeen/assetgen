@@ -1,6 +1,7 @@
 import { WILL_RUN } from "./queued-work.ts";
 import { adapterInputName, keptAdapter } from "./adapters.ts";
 import { designsIn, PREVIEW_STAGE } from "./designs.ts";
+import { versionToOpen } from "./current-version.ts";
 import { type Manifest, parseBatch } from "./documents.ts";
 import { OWN_STEP } from "./own-step.ts";
 import { own } from "./runner/files.ts";
@@ -441,7 +442,8 @@ export function versionToStartFrom(store: string, asset: string, version: number
   assertAssetName(asset);
   const reviewed = reviewedAsset(store, asset);
   const versions = versionsOf(reviewed?.manifest);
-  const chosen = version === undefined ? versions.at(-1) : versions.find(({ number }) => number === version);
+  const chosen =
+    version === undefined ? versionToOpen(store, asset, versions) : versions.find(({ number }) => number === version);
   if (!reviewed || versions.length === 0) throw new Refusal(`${asset} has no version yet: nothing has run for it`);
   if (!chosen)
     throw new Refusal(`${asset} has no Version ${version}: it has ${versions.map(({ number }) => number).join(", ")}`);

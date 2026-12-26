@@ -45,7 +45,7 @@ weave to dye (2 steps)
 
 `pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. A path is named by its one step, or by its first and its last with their count: `weave to dye (2 steps)`.
 
-A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, a job whose runner ended counts as running until the next run, and a job that failed stays failed when its batch is stopped, as in `thurcast status`. The line of the batch says who it really waits for. Review can ask about an older batch than the one a step counts: when the newer one failed or was stopped, the older picture still waits. Then the title line and "Your next decision" count that asset, and its step shows the newer job as failed or blocked. A step after a gate that a newer version replaced stays blocked on that approval, because a person can still approve the older version.
+A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, a job whose runner ended counts as running until the next run, and a job that failed stays failed when its batch is stopped, as in `thurcast status`. The line of the batch says who it really waits for. Review can ask about an older batch than the one a step counts: when the newer one failed or was stopped, the older picture still waits. Then the title line and "Your next decision" count that asset, and its step shows the newer job as failed or blocked. A [version a person keeps](#the-current-version) that waits shows on its step as waiting, unless the newer job failed or runs. A step after a gate that a newer version replaced stays blocked on that approval, because a person can still approve the older version.
 
 The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
 
@@ -89,14 +89,14 @@ An asset is the steps that were really run for it, read from its manifest alone:
 
 | Field | What it holds |
 | --- | --- |
-| `state` | `queued`, `running`, `failed`, `stopped`, `redo asked`, `checked`, `approved`, `chosen by NAME` for [the choice of an agent](#what-review-asks-for), `nothing asked, not continued` or `replaced by Version N` ([what Review asks for](#what-review-asks-for)). A step whose check did not pass makes the version `failed`, and a QA pass reads `checked`. |
+| `state` | `queued`, `running`, `failed`, `stopped`, `redo asked`, `checked`, `approved`, `chosen by NAME` for [the choice of an agent](#what-review-asks-for), `nothing asked, not continued`, `replaced by Version N` or `asked after Version N, which you keep` ([what Review asks for](#what-review-asks-for)). A step whose check did not pass makes the version `failed`, and a QA pass reads `checked`. |
 | `results` | A list with a `kind` for each: today `picture` and `model`, and `furthest` marks the one that stands for the version. Each has its `tries`, such as two seeds, with the path of the file and of its preview; at most 8 are listed, and `try_count` counts all. On the route, `small` is the address of a small preview: for a model it is the [preview](dashboard.md#preview-of-a-3d-model) every card shows, `shows` tells the `model` from the `picture` it was made from, and `says` gives the words to show with it. Models that one program made in one batch by several steps are tries of one result, except a model that another step used. |
 | `kept` | The steps taken from an earlier version, which lists their results. |
 | `why` | The comment of a regenerate, else the redo comment this version answers, with where it was said. `null` when neither is recorded. |
 | `changed` | What differs from the version it started from: [settings](#what-differs-in-the-settings), inputs, model, place, program, steps. An input that the version made again itself under the same name is not listed; under another name, such as that of another seed, it is, unless the same draw only wrote its picture under a new name. An empty `list` says that nothing recorded differs; `recorded: false` says that a record holds no settings. At most 8 changes are listed, fewer when their text is long or the asset has many versions, and `more` counts the rest. |
 | `fault` | Why it failed or was stopped. It is shown on that version only. |
 | `made_with` | The program or model, its short revision, the place and the GPU, with the time and the cost of the version's own steps. A fact that is not recorded is `null`. |
-| `current` | For now the newest version that has a result and no step that failed, stopped or is running, else the newest that has a result, from `currentVersion`. While the retry of a failed step is queued, that step counts as queued, not failed. A version can read `replaced by Version N` and be current: the state says what Review asks about, step by step, and `current` names the last version that ended well. |
+| `current` | Whether it is the [current version](#the-current-version). `kept_version` beside `versions` holds the record of a kept one. |
 
 A batch that is queued shows as a version as soon as it would start one, dated when it was queued but never before a recorded run. A step that needs the result of another queued step shows once that one has run. The line trusts the hashes in the manifest and opens no picture or model, so an approval of a file that changed on disk still reads `approved` here, and a queued batch whose pinned file changed still reads `queued`; `asset steps` and `store verify` hash the files. Each preview has the `address` of its 160 px picture and the `tag` the server answers with, so a page asks again only for a preview whose tag changed. The route compresses its answer for a client that accepts gzip, as a browser does.
 
@@ -120,6 +120,8 @@ A list of short values is told like words, one run for each value. The fields of
 ### What Review asks for
 
 A person decides at most two things about an asset: its picture, and its 3D result. The 3D result is the last model of a version that its batch asks a person about, once no later model step with an owner gate is still to run. An asset that stays 2D has one decision. Review asks only for the newest version of an asset that has a result: the newest picture, and the newest model. An older version that still waits is neither approved nor rejected: it reads `replaced by Version N`, and no count of what waits includes it. A new picture replaces no model, and a new model no picture. The approval of a 3D result settles every waiting picture drawn before it, in its version or an older one, and no picture drawn after it. The settled ones say so: they read `covered by the 3D approval of Version N`, no count includes them, and nothing is approved in their name. A newer version replaces an older result once it asks for a result of its own, or has made that step or a later one; until then, and when it failed or its batch was stopped or refused before a decision, the older one still asks.
+
+A [version a person keeps](#the-current-version) comes first. While its own result waits, that is the one Review asks for, and the newest one reads `asked after Version N, which you keep`. Every other version that waits reads `replaced by Version N`, N being the newest. Once the kept one is decided, the newest one asks. A picture that a 3D approval covers, and a step between the two decisions, stay unasked on a kept version too. A step that the newest version took over from an older one also reads `replaced by Version N` until then.
 
 ```text
 picture ──► views ──► cutout ──► shape tries ──► winner ──► texture ──► game model
@@ -145,6 +147,22 @@ A picture asks when the batch that drew it has an owner gate; a 3D result too. A
 An approval of a 3D result starts none of the steps and batches that still wait for the picture. A regenerate that a person asks for may keep a covered picture: its batch then needs that picture on its checks only. A covered picture is no approval by hand: it is not copied with the approved images, and counts for no [adapter](adapters.md) round.
 
 `whatReviewAsks` in `core/src/review-asks.ts` holds the rule, over what `undecidedIn` in `core/src/asked-steps.ts` finds. The report of the steps writes its answer on each gate as `notAsked`, and the Review queue, the menu, the cards of the Assets page, `thurcast status`, `thurcast gate list` and `thurcast board show` read it there, so they give one number. Nothing is stored for a replaced version, and a gate never passes because of it: a later step still needs the approval of the version it uses. A person can still approve a replaced version or ask for a redo of it. A step that the newest version keeps from an older one is not replaced.
+
+### The current version
+
+The current version of an asset is the newest one that has a result and no step that failed, stopped or is running, else the newest that has a result, unless a person kept another. `thurcast asset current ASSET N` keeps Version N, and `thurcast asset current ASSET --newest` follows the newest again. A version with no result is refused.
+
+| Uses the current version | Does not |
+| --- | --- |
+| the picture and the model in the asset lists, `asset list`, `run list`, `run show` and `sheet asset`; the version the asset page and `asset steps` open on; the version that `asset regenerate`, `batch rerun`, `step run --from` and `asset add-model` start from when none is named | a batch that is already queued or running, which keeps the files it was given; `batch only`, which runs a step of such a batch; a gate and the next decision, which show the result that waits for a decision |
+
+- While the retry of a failed step is queued, that step counts as queued, not failed. A version can read `replaced by Version N` and be current: the state says what Review asks about, step by step.
+- With no kept version, the asset page and `asset regenerate` take the newest version, also when it failed.
+- A kept version stays current when a newer one is made, and also when one of its own steps failed or runs again. A step it does not hold is refused as a start, never taken from a later version.
+- Making a version current approves nothing, changes no recorded review, queues nothing and moves no file. It only puts that version first in [what Review asks for](#what-review-asks-for). An approval never changes the current version. The answer of each gives the other state.
+- It is a person's decision: typed in a terminal, sent by the page with `POST /p/<project>/api/asset-current`, or recorded by an agent with `--session NAME` once the person said so. An agent's call to the route is refused, and so is the command inside a Fleet Task.
+
+`_pipeline/current.json` holds one entry for each kept version ([store contract](store-contract.md)), and each change adds a `thurcast.asset.current` event to `_pipeline/events.jsonl`. An earlier Thurcast ignores the file. `core/src/current-version.ts` is the one place that reads it.
 
 ### Batch titles
 

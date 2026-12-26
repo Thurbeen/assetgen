@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { placeOf } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
+import { versionToOpen } from "../../core/src/current-version.ts";
 import type { StageRecord } from "../../core/src/documents.ts";
 import { modelOf as reportedModel } from "../../core/src/models.ts";
 import { canonicalJson } from "../../core/src/runner/key.ts";
@@ -221,7 +222,8 @@ export function versionNumber(value: unknown): number | undefined {
 
 export function assetSteps(scope: Scope, asset: string, number: number | undefined): AssetStepsReport {
   const { reading, versions } = readVersions(scope, asset);
-  const chosen = number === undefined ? versions.at(-1) : versionNamed(asset, versions, number);
+  const chosen =
+    number === undefined ? versionToOpen(scope.config.store, asset, versions) : versionNamed(asset, versions, number);
   return {
     asset,
     versions: versions.map(headingOf),

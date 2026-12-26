@@ -1,3 +1,4 @@
+import { keptVersion } from "./current-version.ts";
 import type { Manifest, StageRecord } from "./documents.ts";
 import { NAME } from "./compat.ts";
 import { own } from "./runner/files.ts";
@@ -248,7 +249,7 @@ export function stepToDecide(store: string, asset: string, what: DecisionOfAnAss
   const isForAPerson = (step: StepOfRound) =>
     undecided.waiting.some((each) => each.gate === "owner" && isSameStep(step)(each));
   const type = what === "model" ? "3d" : "2d";
-  const asked = whatReviewAsks(asset, versions, undecided).asks.find(
+  const asked = whatReviewAsks(asset, versions, undecided, keptVersion(store, asset)?.version).asks.find(
     (item) => item.group === type && isForAPerson(item),
   );
   const gateOf = gatesOf(planned);

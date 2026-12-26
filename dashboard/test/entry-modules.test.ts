@@ -12,6 +12,10 @@ const MODULES_LOADED_FIRST = [
   "dashboard/src/cli.ts",
   "dashboard/src/report-worker.ts",
   "dashboard/src/steps.ts",
+  "dashboard/src/small-picture-worker.ts",
+  "core/src/runner/queue.ts",
+  "core/src/board.ts",
+  "core/src/steps.ts",
 ];
 
 function inAFreshProcess(...args: string[]) {

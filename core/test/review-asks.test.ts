@@ -86,3 +86,83 @@ test("an undecided result that asks nothing itself replaces nothing, and a settl
     whatReviewAsks("lantern", versions, { waiting: [at(1)], settled, approvedIn3d: [] }).asks.length;
   assert.deepEqual([older([]), older([at(2)])], [1, 0]);
 });
+
+test("while the version a person keeps waits, it alone asks, and the newest is asked after it", () => {
+  const versions = versionsMade(picture, picture, picture, picture);
+  const waiting = waitingAt(at(1), at(2), at(3), at(4));
+  const { asks, asksNothing } = whatReviewAsks("lantern", versions, waiting, 2);
+  assert.deepEqual(asks, [{ ...at(2), version: 2, group: "2d", asKept: true }]);
+  assert.deepEqual(asksNothing.map(({ version, by, why }) => [version, by, why]).sort(), [
+    [1, 4, "replaced by Version 4"],
+    [3, 4, "replaced by Version 4"],
+    [4, 2, "asked after Version 2, which you keep"],
+  ]);
+});
+
+test("a kept version that is decided, or that is the newest, changes nothing", () => {
+  const decided = versionsMade({ ...picture, state: "approved" }, picture);
+  assert.deepEqual(
+    whatReviewAsks("lantern", decided, waitingAt(at(2)), 1),
+    whatReviewAsks("lantern", decided, waitingAt(at(2))),
+  );
+  const both = versionsMade(picture, picture);
+  const waiting = waitingAt(at(1), at(2));
+  assert.deepEqual(
+    whatReviewAsks("lantern", both, waiting, 2).asks.map(({ version }) => version),
+    whatReviewAsks("lantern", both, waiting).asks.map(({ version }) => version),
+  );
+});
+
+test("a kept picture that waits leaves the newest model asking", () => {
+  const { asks } = whatReviewAsks(
+    "anvil",
+    versionsMade(picture, model, picture),
+    waitingAt(at(1), at(2, "shape"), at(3)),
+    1,
+  );
+  assert.deepEqual(asks.map(({ version, group }) => [version, group]).sort(), [
+    [1, "2d"],
+    [2, "3d"],
+  ]);
+});
+
+test("a picture the kept version takes over from an earlier one still asks, and a failed newest is not asked", () => {
+  const taken = versionsMade(picture, { ...model, kept: picture }, picture);
+  const { asks } = whatReviewAsks("anvil", taken, waitingAt(at(1), at(2, "shape"), at(3)), 2);
+  assert.deepEqual(asks.map(({ version, group }) => [version, group]).sort(), [
+    [1, "2d"],
+    [2, "3d"],
+  ]);
+  const failed = versionsMade(picture, picture, { ...picture, state: "failed" });
+  const found = whatReviewAsks("anvil", failed, waitingAt(at(1), at(2)), 1);
+  assert.deepEqual(
+    [found.asks.map(({ version }) => version), found.asksNothing.map(({ why }) => why)],
+    [[1], ["asked after Version 1, which you keep"]],
+  );
+});
+
+test("a kept picture that a 3D approval covers is not asked again", () => {
+  const versions = versionsMade(picture, picture, { ...model, kept: picture });
+  const waiting = { ...waitingAt(at(1), at(2)), approvedIn3d: [at(3, "shape")] };
+  const found = whatReviewAsks("lantern", versions, waiting);
+  const covered = found.asksNothing.filter(({ why }) => why.startsWith("covered"));
+  assert.ok(covered.length > 0);
+  for (const { version } of covered) assert.deepEqual(whatReviewAsks("lantern", versions, waiting, version), found);
+});
+
+test("a step between the two decisions is not asked on a kept version, and the newest still asks", () => {
+  const goesOn = { next: "thurcast review approve lantern r1 concept" };
+  const versions = versionsMade(picture, picture);
+  const waiting = { ...waitingAt(at(2)), waiting: [{ ...at(1), goesOn }, at(2)] };
+  assert.deepEqual(whatReviewAsks("lantern", versions, waiting, 1), whatReviewAsks("lantern", versions, waiting));
+});
+
+test("a QA gate of a newer version is left as it is while the kept one waits", () => {
+  const versions = versionsMade(picture, picture);
+  const waiting = { ...waitingAt(at(1)), waiting: [at(1), { ...at(2), gate: "qa" as const }] };
+  const { asks } = whatReviewAsks("lantern", versions, waiting, 1);
+  assert.deepEqual(asks.map(({ version, gate, asKept }) => [version, gate, asKept]).sort(), [
+    [1, undefined, true],
+    [2, "qa", undefined],
+  ]);
+});

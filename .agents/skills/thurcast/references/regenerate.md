@@ -19,7 +19,7 @@ What to pass:
 - `--comment TEXT`: the person's words, as they said them.
 - `--set STEP.KEY=VALUE` changes a setting; `--set STEP.KEY+=TEXT` adds to a recorded text. STEP is the step's name or its label. A wrong name is refused with the ones that exist.
 - `--new-seed`: another try with the same settings. Every recorded seed takes the smallest number not used yet.
-- `--from STEP` keeps the steps before it. `--version N` starts from an older version.
+- `--from STEP` keeps the steps before it. It starts from the current version; `--version N` starts from another one.
 - Several assets with the same fault go in one command: `thurcast asset regenerate lantern anvil --comment ...`.
 
 What it answers, step by step:

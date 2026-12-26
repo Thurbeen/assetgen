@@ -17,6 +17,7 @@ import { clipsOfModel } from "../../core/src/model-clips.ts";
 import { type DrawnAs, drawnAs } from "../../core/src/references/create.ts";
 import { type ProjectConfig, type ViewChecklist, viewChecklist, viewsOf } from "../../core/src/project/index.ts";
 import { ContractError } from "../../core/src/contract.ts";
+import { keptSteps, keptVersion } from "../../core/src/current-version.ts";
 import { readingManifestsOnce, readManifestDocument } from "../../core/src/store.ts";
 import type { Config, Notify } from "./config.ts";
 import { coverageRows, readJson, records, rigPoseViewOfFile, strings, VIEW_ORDER, viewOfFile } from "./monitor.ts";
@@ -180,39 +181,71 @@ export function currentViews(
   return Object.fromEntries(VIEW_ORDER.filter((v) => views[v]).map((v) => [v, views[v]]));
 }
 
-const newestPictures = new Map<string, { mtime: number; picture: string | undefined }>();
+const newestPictures = new Map<string, { mark: string; picture: string | undefined }>();
 
 export const forgetNewestPictures = () => newestPictures.clear();
 
 export function newestPicture(config: Config, asset: string): string | undefined {
   const manifest = join(config.store, asset, "manifest.json");
   const mtime = existsSync(manifest) ? statSync(manifest).mtimeMs : -1;
+  const mark = `${mtime} ${keptVersion(config.store, asset)?.version ?? "newest"}`;
   const known = newestPictures.get(manifest);
-  if (known?.mtime === mtime) return known.picture;
-  const picture = pictureIn(config, asset);
-  newestPictures.set(manifest, { mtime, picture });
+  if (known?.mark === mark) return known.picture;
+  const picture = viewsIn(config, asset, keptRounds(config, asset) ?? roundsIn(config, asset))[0]?.path;
+  newestPictures.set(manifest, { mark, picture });
   return picture;
 }
 
-function pictureIn(config: Config, asset: string): string | undefined {
-  const rounds = roundsIn(config, asset);
+type Rounds = NonNullable<AssetManifest["rounds"]>;
+
+function keptRounds(config: Config, asset: string): Rounds | undefined {
+  const steps = keptSteps(config.store, asset);
+  if (!steps) return undefined;
+  const isOwn = (round: string) => steps.some((step) => step.round === round && !step.kept);
+  return Object.fromEntries(
+    Object.entries(roundsIn(config, asset))
+      .map(([round, { stages = {} }]): [string, Rounds[string]] => [
+        round,
+        {
+          stages: Object.fromEntries(
+            Object.entries(stages).filter(([stage]) =>
+              steps.some((step) => step.round === round && step.stage === stage),
+            ),
+          ),
+        },
+      ])
+      .sort(([a], [b]) => Number(isOwn(a)) - Number(isOwn(b))),
+  );
+}
+
+function viewsIn(config: Config, asset: string, rounds: Rounds) {
   for (const [round, entry] of Object.entries(rounds).reverse()) {
     const files = Object.assign({}, ...Object.values(entry?.stages ?? {}).map(recordedFiles)) as Record<string, string>;
     const candidates = roundCandidates(config, asset, round, files);
-    const view = VIEW_ORDER.find((v) => candidates.has(v));
-    if (view) return candidates.get(view)?.path;
+    const views = VIEW_ORDER.flatMap((view) => {
+      const found = candidates.get(view);
+      return found ? [{ view, path: found.path, round: found.round }] : [];
+    });
+    if (views.length) return views;
   }
-  return undefined;
+  return [];
 }
 
-function modelsIn(config: Config, asset: string, rounds: AssetManifest["rounds"]) {
+function modelsIn(config: Config, asset: string, rounds: AssetManifest["rounds"], kept?: Rounds) {
   return Object.entries(rounds ?? {}).flatMap(([round, entry]) =>
     Object.entries(entry?.stages ?? {}).flatMap(([stage, record]) =>
       Object.keys(recordedFiles(record))
         .filter((file) => extname(file) === ".glb" && existsSync(fileIn(config.store, join(asset, file))))
         .map((file) => {
           const path = join(asset, file);
-          return { round, stage, name: basename(file), path, animations: clipsOfModel(fileIn(config.store, path)) };
+          return {
+            round,
+            stage,
+            name: basename(file),
+            path,
+            animations: clipsOfModel(fileIn(config.store, path)),
+            ...(kept?.[round]?.stages?.[stage] ? { current: true } : {}),
+          };
         }),
     ),
   );
@@ -223,9 +256,14 @@ export function assetTimeline(config: Config, asset: string, queuedKind?: string
   const row = coverageRows(config).find((r) => r.id === asset) ?? queued;
   if (!row) return undefined;
   const manifest = roundsIn(config, asset);
-  const current = Object.entries(row.round ? currentViews(config, asset, row.round, row.present) : {}).map(
-    ([view, v]) => ({ view, path: v.path, round: v.round }),
-  );
+  const kept = keptRounds(config, asset);
+  const current = kept
+    ? viewsIn(config, asset, kept)
+    : Object.entries(row.round ? currentViews(config, asset, row.round, row.present) : {}).map(([view, v]) => ({
+        view,
+        path: v.path,
+        round: v.round,
+      }));
   const currentPaths = new Set(current.map((v) => v.path));
   const shown = new Set<string>();
   const rounds = Object.entries(manifest).map(([round, entry]) => {
@@ -248,9 +286,10 @@ export function assetTimeline(config: Config, asset: string, queuedKind?: string
     asset,
     kind: row.kind,
     round: row.round,
+    ...(kept ? { kept_version: keptVersion(config.store, asset) } : {}),
     current,
     rounds: rounds.filter((r) => r.images.length).reverse(),
-    models: modelsIn(config, asset, manifest),
+    models: modelsIn(config, asset, manifest, kept),
   };
 }
 

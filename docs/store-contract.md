@@ -38,6 +38,7 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `direction` | `_pipeline/direction.json`: every version of the [artistic direction](direction.md) | the dashboard and the command line |
 | `proposals` | `_pipeline/proposals.json`: the [assets proposed](direction.md#the-asset-list) from the ready ideas, and the [links](direction.md#links-from-existing-assets) from existing assets to ideas | the dashboard and the command line |
 | `regenerate-requests` | `_pipeline/regenerate-requests.json`: what a person asked to [regenerate](regenerate.md) | the dashboard and the command line |
+| `current` | `_pipeline/current.json`: the version a person keeps as the [current one](pipeline.md#the-current-version) of an asset | the dashboard and the command line |
 | `palette-proposals` | `_pipeline/palette-proposals.json` | the review dashboard |
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, version 2 | the [runner](runner.md) |
@@ -51,7 +52,7 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |
 | `klein-params` | the params of an [image worker](image-worker.md) job | the core |
 | `batch`, `queue-entry` | a batch, and `_pipeline/queue/<name>.json` | whoever queues a batch; the runner |
-| `event` | an `thurcast.*` event | the runner |
+| `event` | an `thurcast.*` event | the runner; the dashboard and the command line for `thurcast.asset.current` |
 | `store` | `_pipeline/store.json`, the mark of a store the runner may write | `init` |
 | `common` | the definitions the others share through `$ref` | |
 

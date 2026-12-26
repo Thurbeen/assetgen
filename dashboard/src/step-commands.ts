@@ -85,7 +85,7 @@ const runStep: Command["run"] = async ({ args, values, scope }): Promise<StepRun
 export const STEP_COMMANDS: Record<string, Command> = {
   "step run": {
     usage: "step run ASSET NAME -- COMMAND...",
-    help: "run a program of your own as a step of ASSET, so that it is recorded, reviewed and can be repeated with batch rerun: --tool NAME@VERSION says which program; --from STEP gives it the newest result of that step, --input FILE (repeats) a file; --set KEY=VALUE (repeats) a setting, which COMMAND reads as THURCAST_SET_KEY; --title TEXT names the batch. COMMAND runs with {in} and {out} replaced by its input and output folders, and every file it leaves in {out} is a result. It runs on the CPU of this computer, or with --gpu on its GPU, and never rents; --kind KIND is needed for an asset that is not in the project yet",
+    help: "run a program of your own as a step of ASSET, so that it is recorded, reviewed and can be repeated with batch rerun: --tool NAME@VERSION says which program; --from STEP gives it the result of that step in the current version, --input FILE (repeats) a file; --set KEY=VALUE (repeats) a setting, which COMMAND reads as THURCAST_SET_KEY; --title TEXT names the batch. COMMAND runs with {in} and {out} replaced by its input and output folders, and every file it leaves in {out} is a result. It runs on the CPU of this computer, or with --gpu on its GPU, and never rents; --kind KIND is needed for an asset that is not in the project yet",
     run: runStep,
     line: ({ step, asset, round, state, reason, next }: StepRun) =>
       `${asset}: ${step}${round ? " is done," : ""} ${state}${reason ? ` (${reason})` : ""}\nnext: ${next}`,

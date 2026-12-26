@@ -66,6 +66,7 @@ APP_ASSET_VERBS = (
     "list",
     "steps",
     "versions",
+    "current",
     "compare",
     "stills",
     "add-model",
@@ -102,6 +103,7 @@ APP_SWITCHES = (
     "--all",
     "--new-seed",
     "--sheet",
+    "--newest",
 )
 APP_CRASHED = 3
 

@@ -79,6 +79,7 @@ type Read = <Answer>(path: string) => Promise<Answer>;
 export type AssetVersions = {
   asset: string;
   versions: VersionHeading[];
+  current?: number | null;
   steps: Map<number, StepFacts[]>;
   problem?: string;
 };
@@ -115,11 +116,11 @@ export const forgetVersions = openedVersions.forget;
 
 async function readVersions(asset: string, read: Read): Promise<AssetVersions> {
   const query = `/api/asset-steps?asset=${encodeURIComponent(asset)}`;
-  const newest = await read<AssetStepsReport>(query);
-  const older = newest.versions.filter(({ version }) => version !== newest.version);
-  const reports = await Promise.all(older.map(({ version }) => read<AssetStepsReport>(`${query}&version=${version}`)));
-  const steps = new Map([newest, ...reports].map(({ version, steps }) => [version ?? 0, steps]));
-  return { asset, versions: newest.versions, steps };
+  const current = await read<AssetStepsReport>(query);
+  const others = current.versions.filter(({ version }) => version !== current.version);
+  const reports = await Promise.all(others.map(({ version }) => read<AssetStepsReport>(`${query}&version=${version}`)));
+  const steps = new Map([current, ...reports].map(({ version, steps }) => [version ?? 0, steps]));
+  return { asset, versions: current.versions, current: current.version, steps };
 }
 
 export const loadVersions = (asset: string, force: boolean, read: Read) =>
@@ -143,13 +144,14 @@ export const loadComparison = (asset: string, pair: string, force: boolean, read
 
 export type Asked = { version: string | null; model: string | null; stage: string | null };
 
-export function chosenVersion({ versions, steps }: AssetVersions, { version, model, stage }: Asked) {
+export function chosenVersion({ versions, current, steps }: AssetVersions, { version, model, stage }: Asked) {
   const newestWith = (has: (step: StepFacts) => boolean) =>
     versions.findLast((each) => steps.get(each.version)?.some(has));
   const named = versions.find((each) => String(each.version) === version);
   const withModel = model === null ? undefined : newestWith(({ files }) => files.some(({ path }) => path === model));
   const withStep = stage === null ? undefined : newestWith(({ step }) => step === stage);
-  return named ?? withModel ?? withStep ?? versions.at(-1);
+  const kept = versions.find(({ version }) => version === current);
+  return named ?? withModel ?? withStep ?? kept ?? versions.at(-1);
 }
 
 export type Owner = { version: number; batch: string | null };
@@ -185,7 +187,7 @@ export function resultModel(steps: StepFacts[], like: string | undefined): Recor
   return (alike ?? models.at(-1))?.file;
 }
 
-export type StripStep = { step: string; state: ChipState; reason?: string };
+export type StripStep = { step: string; state: ChipState; reason?: string; round?: string };
 export type Station = {
   stage: string;
   label: string;
@@ -217,6 +219,12 @@ function versionOfLiveState({ versions, steps }: AssetVersions, now: StripStep):
   return made === undefined || now.state === "waiting-for-you" ? (made ?? newest) : undefined;
 }
 
+function isLiveOn(found: AssetVersions, now: StripStep, version: number | undefined): boolean {
+  if (now.round === undefined) return versionOfLiveState(found, now) === version;
+  const steps = found.steps.get(version ?? 0) ?? [];
+  return steps.some(({ step, round }) => step === now.step && round === now.round);
+}
+
 function recordedStation(facts: StepFacts, now: StripStep | undefined): Station {
   const recorded = recordedChip(facts.state);
   const live = now && (recorded !== "failed" || isUnfinished(now)) ? now : undefined;
@@ -232,7 +240,7 @@ export function stationsOf(
   next: string | undefined,
 ): Station[] {
   const steps = (version !== undefined && found?.steps.get(version)) || [];
-  const live = found ? strip.filter((now) => versionOfLiveState(found, now) === version) : strip;
+  const live = found ? strip.filter((now) => isLiveOn(found, now, version)) : strip;
   const recorded = steps.map((facts, index) => {
     const isLast = !steps.slice(index + 1).some(({ step }) => step === facts.step);
     return recordedStation(facts, isLast ? live.find(({ step }) => step === facts.step) : undefined);

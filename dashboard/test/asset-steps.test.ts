@@ -94,6 +94,10 @@ test("the address opens the version it names, else the newest that holds its mod
   assert.equal(opened({ model: "lantern/shape/r1/model.glb" }), 1);
   assert.equal(opened({ stage: "shape" }), 1);
   assert.equal(opened({ stage: "unknown" }), 2);
+  const kept = { ...found, current: 1 };
+  const nothingAsked = { version: null, model: null, stage: null };
+  assert.equal(chosenVersion(kept, nothingAsked)?.version, 1);
+  assert.equal(chosenVersion(kept, { ...nothingAsked, version: "2" })?.version, 2);
 });
 
 test("steps that wait to run follow the recorded ones on the newest version only", () => {
@@ -174,6 +178,22 @@ test("a step that waits for a person is shown on the version that made it", () =
     ["shape", "waiting-for-you"],
   ]);
   assert.deepEqual(chips(found, 2, strip, undefined), [["picture", "done"]]);
+});
+
+test("a step of a kept version that waits is shown on the versions that hold it, not on the newest", () => {
+  const found: AssetVersions = {
+    asset: "lantern",
+    versions: [heading(1), heading(2, 1), heading(3, 1)],
+    steps: new Map([
+      [1, [shape()]],
+      [2, [shape({ kept: { version: 1, round: shape().round } })]],
+      [3, [shape({ round: "r3" })]],
+    ]),
+  };
+  const strip = [{ step: "shape", state: "waiting-for-you" as const, round: shape().round }];
+  assert.deepEqual(chips(found, 1, strip, undefined), [["shape", "waiting-for-you"]]);
+  assert.deepEqual(chips(found, 2, strip, undefined), [["shape", "waiting-for-you"]]);
+  assert.deepEqual(chips(found, 3, strip, undefined), [["shape", "done"]]);
 });
 
 test("a failed step that is queued or runs again says so, and else stays failed", () => {

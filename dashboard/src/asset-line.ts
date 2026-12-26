@@ -1,5 +1,6 @@
 import { type Place, placeOf } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
+import { keptVersion } from "../../core/src/current-version.ts";
 import type { Manifest } from "../../core/src/documents.ts";
 import { whatReviewAsks } from "../../core/src/review-asks.ts";
 import { undecidedSteps } from "../../core/src/asked-steps.ts";
@@ -63,8 +64,10 @@ function readLine(scope: Scope, asset: string): { line: VersionLine; placing: Pl
   const manifest = withItsOwnRecords(stored);
   const { decisions } = applyReviews(store, new Map([[asset, manifest]]), reviews, asRecorded);
   const undecided = undecidedSteps(store, manifest, decisions, entries);
-  const asked = whatReviewAsks(asset, versionsOf(manifest), undecided);
-  const line = versionLine({ ...withQueuedWork(store, manifest, decisions, entries), id: asset }, reviews, asked);
+  const kept = keptVersion(store, asset);
+  const asked = whatReviewAsks(asset, versionsOf(manifest), undecided, kept?.version);
+  const shown = { ...withQueuedWork(store, manifest, decisions, entries), id: asset };
+  const line = versionLine(shown, reviews, asked, kept);
   return { line, placing: { config: scope.config, previewOf: previewsOf(scope.config, stored, entries) } };
 }
 

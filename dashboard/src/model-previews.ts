@@ -1,3 +1,4 @@
+import { keptVersion } from "../../core/src/current-version.ts";
 import { existsSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
@@ -125,7 +126,10 @@ function modelsOf(store: string, asset: string, pinned: PinnedInputs[]): AssetMo
   if (!stored) return { models: new Map(), current: null };
   if (stored.contract === "v1") return { models: modelsInLiveRecord(stored.manifest), current: null };
   const versions = versionsOf(stored.manifest);
-  return { models: modelsIn(stored.manifest, pinned, versions), current: currentModel(stored.manifest, versions) };
+  return {
+    models: modelsIn(stored.manifest, pinned, versions),
+    current: currentModel(stored.manifest, versions, keptVersion(store, asset)),
+  };
 }
 
 type StoreModels = { previewOf: PreviewOf; currentModelOf: (asset: string) => string | null };
