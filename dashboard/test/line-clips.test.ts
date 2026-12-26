@@ -3,6 +3,7 @@ import fs, { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { before, describe, mock, test } from "node:test";
+import { clipFactsOf } from "../../core/src/model-clips.ts";
 import { sha256Of } from "../../core/src/references/library.ts";
 import type { Scope } from "../src/api.ts";
 import { type AssetLine, assetLine } from "../src/asset-line.ts";
@@ -93,6 +94,12 @@ describe("the clips of the models in the line of versions", () => {
     writeFileSync(manifest, other);
     writeFileSync(model, whole.subarray(0, WITHOUT_ITS_KEYS + whole.readUInt32LE(12)));
     try {
+      const readOnce = modelsOpenedBy(() => clipFactsOf(model));
+      assert.equal(
+        modelsOpenedBy(() => assetLine(scope, "lantern")),
+        readOnce,
+        "one request reads it once",
+      );
       const { versions } = assetLine(scope, "lantern");
       assert.equal(versions.length, line.versions.length);
       assert.deepEqual(versions[TWO_AGAIN - 1]?.moved?.not_read, [{ version: TWO_AGAIN, missing: false }]);

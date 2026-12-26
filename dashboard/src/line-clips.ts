@@ -26,13 +26,21 @@ export function clipReader(store: string, asset: string, versions: AssetVersion[
       ),
     ),
   );
-  return ({ path, place }) => {
+  const readFacts: ClipsOf = ({ path, place }) => {
     if (place === "missing") return null;
     const sha256 = recorded.get(path);
     const before = sha256 === undefined ? undefined : known.get(sha256);
     if (before) return before;
     const facts = clipFactsOf(fileIn(store, path));
     if (facts && sha256 !== undefined) known.set(sha256, facts);
+    return facts;
+  };
+  const answered = new Map<string, ClipFacts[] | null>();
+  return (file) => {
+    const before = answered.get(file.path);
+    if (before !== undefined) return before;
+    const facts = readFacts(file);
+    answered.set(file.path, facts);
     return facts;
   };
 }
