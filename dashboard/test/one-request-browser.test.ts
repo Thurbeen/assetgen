@@ -33,6 +33,7 @@ describe("an open page asks for no more than it needs", {
   let front: Server;
   let project: string;
   let release: (path: string) => void;
+  let isHolding: (path: string) => boolean;
   let store: ReturnType<typeof emptyProject>;
   const held = new Set<string>();
   const streams = new Set<ServerResponse>();
@@ -42,6 +43,13 @@ describe("an open page asks for no more than it needs", {
   async function until(isTrue: () => boolean, what: string) {
     for (const end = Date.now() + GIVE_UP_MS; !isTrue(); await sleep(50))
       assert.ok(Date.now() < end, `gave up waiting for ${what}: ${asked.join(" ")}`);
+  }
+
+  async function holdTheNext(address: string, asks: string): Promise<number> {
+    await browser.evaluate(COUNT_WHAT_THE_PAGE_ASKS);
+    held.add(address);
+    await until(() => isHolding(address), `a held request for ${address}`);
+    return browser.evaluate<number>(asks);
   }
 
   const turn = (state: "hidden" | "visible") =>
@@ -58,7 +66,7 @@ describe("an open page asks for no more than it needs", {
     const dashboard = await startDashboard(["--config", store.config]);
     server = dashboard.server;
     const proxied = await holdingBack(dashboard.port, held, asked, streams);
-    ({ front, release } = proxied);
+    ({ front, release, isHolding } = proxied);
     project = `${proxied.base}/p/demo`;
   });
 
@@ -80,29 +88,21 @@ describe("an open page asks for no more than it needs", {
     test(`${name} does not ask again before the last answer came`, async () => {
       await browser.open(`${project}/${page}`, "document.querySelector('main h1')");
       await until(() => streams.size === 1, "the event stream");
-      held.add(address);
-      await browser.evaluate(COUNT_WHAT_THE_PAGE_ASKS);
-      const asks = () => browser.evaluate<number>(`window.asks.filter((path) => path.endsWith("${address}")).length`);
-      await browser.until(`window.asks.some((path) => path.endsWith("${address}"))`, "the next refresh", GIVE_UP_MS);
+      const asks = `window.asks.filter((path) => path.endsWith("${address}")).length`;
+      const asksUntilHeld = await holdTheNext(address, asks);
       await sleep(TWO_REFRESHES_MS);
-      assert.equal(await asks(), 1);
+      assert.equal(await browser.evaluate(asks), asksUntilHeld);
       release(address);
-      await browser.until(
-        `window.asks.filter((path) => path.endsWith("${address}")).length > 1`,
-        "a refresh once the answer came",
-        GIVE_UP_MS,
-      );
+      await browser.until(`${asks} > ${asksUntilHeld}`, "a refresh once the answer came", GIVE_UP_MS);
     });
 
   test("a read after a live update that brought a change does not wait for one sent before it", async () => {
     await browser.open(`${project}/activity`, "document.querySelector('main h1')");
     await until(() => streams.size === 1, "the event stream");
-    held.add("/api/steps");
-    await browser.evaluate(COUNT_WHAT_THE_PAGE_ASKS);
     const asks = "window.asks.filter((path) => path.endsWith('/api/steps')).length";
-    await browser.until(`${asks} === 1`, "the next refresh", GIVE_UP_MS);
+    const asksUntilHeld = await holdTheNext("/api/steps", asks);
     answer(store, "batch", "add", fileOf("cups.json", batch(store.world, "cups", ["cup"], [stage("concept")])));
-    await browser.until(`${asks} > 1`, "a read sent after the change", GIVE_UP_MS);
+    await browser.until(`${asks} > ${asksUntilHeld}`, "a read sent after the change", GIVE_UP_MS);
     release("/api/steps");
   });
 
