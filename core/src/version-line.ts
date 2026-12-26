@@ -309,17 +309,19 @@ const lastReviewOf = ({ asset, reviews }: Reading, step: VersionStep | undefined
 
 const IN_TROUBLE = new Set<StageRecord["state"]>(["failed", "produced", "stopped", "redo"]);
 
-function modelAPersonApproved(reading: Reading, own: VersionStep[]) {
-  const model = own.findLast((step) => filesOf(step).models.length > 0 && lastReviewOf(reading, step));
-  const review = lastReviewOf(reading, model);
-  if (!model || !review || model.record.state !== "approved" || isAnAgentsChoice(review)) return undefined;
-  return { review, later: own.slice(own.indexOf(model) + 1) };
+function resultAPersonApproved(reading: Reading, own: VersionStep[]) {
+  const isMadeOf = (kind: "images" | "models") => (step: VersionStep) => filesOf(step)[kind].length > 0;
+  const isResult = isMadeOf(own.some(isMadeOf("models")) ? "models" : "images");
+  const result = own.findLast((step) => isResult(step) && lastReviewOf(reading, step));
+  const review = lastReviewOf(reading, result);
+  if (!result || !review || result.record.state !== "approved" || isAnAgentsChoice(review)) return undefined;
+  return { review, later: own.slice(own.indexOf(result) + 1) };
 }
 
 const endOf = ({ record: { stop, run } }: VersionStep) => stop?.at ?? run?.ended_at ?? run?.started_at;
 
-function stateSinceAPersonApprovedTheModel(reading: Reading, own: VersionStep[]): VersionState | undefined {
-  const approved = modelAPersonApproved(reading, own);
+function stateSinceAPersonApproved(reading: Reading, own: VersionStep[]): VersionState | undefined {
+  const approved = resultAPersonApproved(reading, own);
   if (!approved || own.some(({ record }) => ["running", "queued"].includes(record.state))) return undefined;
   const { review, later } = approved;
   const { asks, asksNothing } = reading.asked;
@@ -336,7 +338,7 @@ function stateSinceAPersonApprovedTheModel(reading: Reading, own: VersionStep[])
 }
 
 function stateShown(reading: Reading, own: VersionStep[]): VersionState {
-  const sinceApproved = stateSinceAPersonApprovedTheModel(reading, own);
+  const sinceApproved = stateSinceAPersonApproved(reading, own);
   if (sinceApproved) return sinceApproved;
   const { asked } = reading;
   const review = lastReviewOf(reading, own.at(-1));
