@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import {
@@ -264,6 +264,7 @@ describe("the Direction tab", {
         await browser.evaluate(`[...document.querySelectorAll(".direction-acts button")].map((b) => b.disabled)`),
         [true, true],
       );
+      assert.equal(await browser.evaluate(WEARS_CORAL), true);
       assert.match(
         await browser.evaluate<string>("document.querySelector('.action-reason').textContent"),
         /fleet\.access/,
@@ -287,6 +288,16 @@ describe("the Direction tab", {
     );
     assert.equal(confirmed(), undefined);
     assert.notEqual(await browser.evaluate("document.activeElement.tagName"), "BODY");
+    const kept = readFileSync(join(store, DIRECTION_FILE));
+    writeFileSync(join(store, DIRECTION_FILE), "{");
+    await browser.until(`/could not be read/.test(${MAIN})`, "the unreadable file", 15_000);
+    writeFileSync(join(store, DIRECTION_FILE), kept);
+    await browser.until("document.querySelector('.direction-card')", "the same direction", 15_000);
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('main [role="alert"]')?.textContent ?? ""`),
+      /propose it again/,
+      "the reason stays while the direction is the same",
+    );
     await proposeDirection(store, RULES, "agent painter");
     await browser.until(`document.querySelector('.direction-card[data-version="2"]')`, "the new proposal", 15_000);
     assert.equal(await browser.evaluate(`document.querySelector('main [role="alert"]')`), null, "the reason is gone");

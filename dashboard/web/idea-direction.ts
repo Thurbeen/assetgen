@@ -50,10 +50,13 @@ export async function loadDirection(): Promise<boolean> {
   const answer = (await res.json().catch(() => ({}))) as Directions & { error?: string };
   if (asked !== changesSoFar()) return false;
   const reason = res.ok ? "" : (answer.error ?? `the dashboard answered ${res.status}`);
-  if (reason === unreadable && (reason || JSON.stringify(answer) === JSON.stringify(found))) return false;
+  const changed = !reason && JSON.stringify(answer) !== JSON.stringify(found);
+  if (reason === unreadable && !changed) return false;
   unreadable = reason;
-  refused = "";
-  if (!reason) found = answer;
+  if (changed) {
+    found = answer;
+    refused = "";
+  }
   return true;
 }
 
@@ -134,7 +137,7 @@ function decisions({ version }: Version): string {
   const cannotConfirm = blocked !== "" || found?.pins_changed === true;
   const act = (decision: string, label: string, tone: string, off: boolean) =>
     `<button type="button" class="btn ${tone}" data-action="direction-${decision}" data-value="${version}"${off ? " disabled" : ""}>${label}</button>`;
-  return `<div class="direction-acts">${act("confirm", `Confirm direction v${version}`, cannotConfirm ? "approve main-action" : "approve", working || cannotConfirm)}${act("dismiss", "Dismiss", "ghost", working || blocked !== "")}</div>${blocked ? `<p class="action-reason muted">${esc(blocked)}</p>` : ""}`;
+  return `<div class="direction-acts">${act("confirm", `Confirm direction v${version}`, "approve main-action", working || cannotConfirm)}${act("dismiss", "Dismiss", "ghost", working || blocked !== "")}</div>${blocked ? `<p class="action-reason muted">${esc(blocked)}</p>` : ""}`;
 }
 
 const contentOf = ({ rules, references }: Version, part: Part) => {
