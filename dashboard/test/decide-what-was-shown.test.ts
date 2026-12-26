@@ -11,7 +11,7 @@ import { startDashboard } from "./dashboard-server.ts";
 
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find(({ name }) => name === "desktop") as Viewport;
-const ASSETS = Array.from({ length: 30 }, (_, i) => `tin_cup_${String(i + 1).padStart(2, "0")}`);
+const ASSETS = Array.from({ length: 36 }, (_, i) => `tin_cup_${String(i + 1).padStart(2, "0")}`);
 const NOT_SHOWN = /was drawn again since it was shown/;
 
 type Manifest = { rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }> };
@@ -262,6 +262,35 @@ describe("a decision counts only for the files that were on screen", () => {
         await live.until(`${tileOf(redrawn)} && ${tileOf(kept)}`, "both tiles to come back");
         assert.deepEqual([await isSelected(redrawn), await isSelected(kept)], [false, true]);
       });
+
+      const waysOut: [string, string, string][] = [
+        ["one by one", "document.querySelector('[data-mode=one]').click()", "document.querySelector('.rv-stage')"],
+        [
+          "another page",
+          "document.querySelector('a[data-nav][href$=\"/activity\"]').click()",
+          "!document.querySelector('.rv-tile')",
+        ],
+      ];
+      for (const [place, leave, left] of waysOut)
+        test(`a picture drawn again while the person was on ${place} is no longer selected in the grid`, async () => {
+          const [redrawn = "", kept = "", other = ""] = await openGrid();
+          await live.evaluate(`${tileOf(redrawn)}.click(); ${tileOf(kept)}.click()`);
+          await live.evaluate(leave);
+          await live.until(left, place);
+          drawAgainInPlace(redrawn);
+          const reads =
+            "performance.getEntriesByType('resource').filter(({ name }) => /api\\/steps/.test(name)).length";
+          const before = await live.evaluate<number>(reads);
+          const request = { asset: other, round: "r1", stage: "final", decision: "approved", comment: "" };
+          assert.equal((await send("stage-reviews", request)).status, 200);
+          await live.until(`${reads} > ${before}`, "the page to refresh");
+          await sleep(1000);
+          await live.evaluate(
+            "(document.querySelector('[data-mode=grid]') ?? document.querySelector('a[data-nav][href$=\"/review\"]')).click()",
+          );
+          await live.until(`${tileOf(redrawn)} && ${tileOf(kept)} && !${tileOf(other)}`, "the grid again");
+          assert.deepEqual([await isSelected(redrawn), await isSelected(kept)], [false, true]);
+        });
 
       test("a grid redo names the picture that was decided while its cost was asked", async () => {
         const [first = "", second = ""] = await openGrid();

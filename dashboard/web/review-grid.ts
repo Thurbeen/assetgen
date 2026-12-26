@@ -52,7 +52,11 @@ function hasAnotherPicture(el: HTMLElement, picture: TilePicture | undefined): b
   return picture !== undefined && el.querySelector("img")?.getAttribute("src") !== picture.large;
 }
 
-function syncTiles(wanted: Tile[], selected: Set<string>, pictureOf: (key: string) => TilePicture | undefined) {
+function syncTiles(
+  wanted: Tile[],
+  selected: ReadonlyMap<string, unknown>,
+  pictureOf: (key: string) => TilePicture | undefined,
+) {
   const keys = new Set(wanted.map(({ key }) => key));
   for (const [key, el] of tiles) {
     if (keys.has(key)) continue;
@@ -82,7 +86,7 @@ export const focusedInGrid = () =>
 export function dockGrid(
   slot: HTMLElement,
   wanted: Tile[],
-  selected: Set<string>,
+  selected: ReadonlyMap<string, unknown>,
   pictureOf: (key: string) => TilePicture | undefined,
   kept: { focus: HTMLElement | undefined; scroll: number },
 ) {

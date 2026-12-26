@@ -685,7 +685,7 @@ const state = {
   held: undefined as Held | undefined,
   writing: new Set<Held>(),
   asking: false,
-  gridSelected: new Set<string>(),
+  gridSelected: new Map<string, string[]>(),
   gridAnchor: undefined as string | undefined,
   gridNote: undefined as string | undefined,
   redoOf: undefined as string | undefined,
@@ -2966,11 +2966,6 @@ function rememberWhatIsShown() {
   }
 }
 
-function wasDrawnAgain(item: InboxItem): boolean {
-  const seen = onScreen.seen.get(tileKey(item));
-  return seen !== undefined && seen.join() !== shasToDecide(item).join();
-}
-
 function refuseWhatIsNotShown() {
   const shown = onScreen.decides?.split("|")[0] ?? "this image";
   toast(`Not recorded: the page had moved on from ${shown}. Look again, then decide.`, "error");
@@ -3170,8 +3165,7 @@ function undoHeld() {
 }
 
 function selectAgain(held: Held, images: HeldImage[]) {
-  const unchanged = images.filter(({ item, seen }) => seen?.join() === shasToDecide(item).join());
-  state.gridSelected = new Set(unchanged.map(({ item }) => tileKey(item)));
+  state.gridSelected = new Map(images.map(({ item, seen = [] }) => [tileKey(item), seen]));
   state.gridNote = held.note;
   document.getElementById("grid-note")?.blur();
 }
@@ -3341,7 +3335,12 @@ function selectedInGrid(): Listed[] {
   return waitingItems().filter(({ item, label }) => label === listed?.label && state.gridSelected.has(tileKey(item)));
 }
 
-function decideSelected(decision: "approved" | "redo", comment = "", selected = selectedInGrid(), { seen } = onScreen) {
+function decideSelected(
+  decision: "approved" | "redo",
+  comment = "",
+  selected = selectedInGrid(),
+  seen = state.gridSelected,
+) {
   const images = selected.map(
     ({ item, label }): HeldImage => ({
       item,
@@ -3367,7 +3366,7 @@ async function redoSelected() {
     render();
     return document.getElementById("grid-note")?.focus();
   }
-  const shown = onScreen;
+  const seen = new Map(state.gridSelected);
   const selected = selectedInGrid();
   if (!(await askOnce(() => confirmRedo(selected, comment)))) return;
   const waiting = new Set(waitingItems().map(({ item }) => tileKey(item)));
@@ -3375,7 +3374,7 @@ async function redoSelected() {
   const gone = selected.filter((image) => !stillWaits(image)).map(({ item }) => item.asset);
   if (gone.length)
     toast(`Not recorded: ${gone.join(", ")} no longer ${gone.length === 1 ? "waits" : "wait"} here.`, "error");
-  decideSelected("redo", comment, selected.filter(stillWaits), shown);
+  decideSelected("redo", comment, selected.filter(stillWaits), seen);
 }
 
 async function confirmRedo(images: Listed[], comment: string): Promise<boolean> {
@@ -3393,13 +3392,14 @@ async function confirmRedo(images: Listed[], comment: string): Promise<boolean> 
   return Boolean(await choose(question, "Ask for a redo"));
 }
 
+const selectShown = (key: string) => state.gridSelected.set(key, onScreen.seen.get(key) ?? []);
+
 function toggleTile(key: string, extend: boolean) {
   const keys = waitingInList().map(tileKey);
   const from = keys.indexOf(state.gridAnchor ?? "");
   const to = keys.indexOf(key);
-  if (extend && from >= 0)
-    for (const each of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) state.gridSelected.add(each);
-  else if (!state.gridSelected.delete(key)) state.gridSelected.add(key);
+  if (extend && from >= 0) for (const each of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) selectShown(each);
+  else if (!state.gridSelected.delete(key)) selectShown(key);
   state.gridAnchor = key;
   render();
 }
@@ -3741,7 +3741,7 @@ document.addEventListener("click", (event) => {
     case "grid-tile":
       return toggleTile(target.closest<HTMLElement>("[data-key]")?.dataset.key ?? "", event.shiftKey);
     case "grid-all":
-      for (const item of waitingInList()) state.gridSelected.add(tileKey(item));
+      for (const item of waitingInList()) selectShown(tileKey(item));
       return render();
     case "grid-clear":
       return clearSelection();
@@ -5979,9 +5979,9 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   if (!slot) return;
   const queue = waitingInList();
   const items = new Map(queue.map((item) => [tileKey(item), item]));
-  for (const key of state.gridSelected) {
+  for (const [key, seen] of state.gridSelected) {
     const item = items.get(key);
-    if (!item || wasDrawnAgain(item)) state.gridSelected.delete(key);
+    if (!item || seen.join() !== shasToDecide(item).join()) state.gridSelected.delete(key);
   }
   const pictureOf = (key: string) => tilePicture(items.get(key) as InboxItem);
   dockGrid(
