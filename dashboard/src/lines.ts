@@ -68,9 +68,10 @@ const IMAGE_WORKER = "klein";
 
 export type RunAnswer = RunReport & { started?: true; fixes?: string[]; left?: ReadyBatch[] };
 
-export const runCommandsIn = (scope: Scope): RunCommands => ({
+export const runCommandsIn = (scope: Scope, heldToTheAgentCap: boolean): RunCommands => ({
   named: (batch) => commandIn(scope, `batch run ${batch}`),
   allLocal: commandIn(scope, "batch run --all"),
+  heldToTheAgentCap,
 });
 
 export function withFixes(scope: Scope, report: RunReport): RunAnswer {

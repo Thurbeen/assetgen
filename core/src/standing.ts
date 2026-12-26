@@ -77,10 +77,10 @@ export type PlacedIn<Report extends StandingReport> = {
 };
 type Placed = PlacedIn<StandingReport>;
 
-const NEXT_RUN = "It starts with the next run, once this one ends.";
+const NEXT_RUN = "Start it once the run that works now ends.";
 const BEHIND_A_RUN = "another run is working: start it when that run ends";
-const IN_THIS_RUN_OR_THE_NEXT = "A run is working. It starts in this run or in the next one.";
-const QUEUED_BESIDE_A_RUN = "another run is working: it starts in that run or in the next one";
+const IN_THIS_RUN_OR_THE_NEXT = "A run is working. If that run does not take it, start it once that run ends.";
+const QUEUED_BESIDE_A_RUN = "another run is working: if that run does not take it, start it once that run ends";
 
 export const startOf = (batch: string) => `${NAME} batch run ${batch}`;
 const resumeOf = (batch: string) => `${NAME} batch resume ${batch}`;

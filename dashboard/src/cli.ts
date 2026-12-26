@@ -344,7 +344,7 @@ export const COMMANDS: Record<string, Command> = {
       if (batch !== undefined && all) throw new Usage("batch run takes a BATCH or --all, not both");
       const which = batch ?? (all ? ALL_LOCAL : undefined);
       if (call.values["dry-run"]) return dryRunOf(call.scope(), which);
-      const commands = runCommandsIn(call.scope());
+      const commands = runCommandsIn(call.scope(), true);
       if (which === undefined) return listInsteadOfStarting(store(call), commands);
       const report = await runLocally(store(call), which, (message) => console.error(`${NAME}: ${message}`), {
         waitForGpu: call.values["wait-for-gpu"] ?? false,
@@ -378,7 +378,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch resume": {
     usage: "batch resume BATCH",
-    help: "clear a stop, or release a batch held after a stage: the next batch run starts its held jobs",
+    help: "clear a stop, or release a batch held after a stage: batch run BATCH then starts its held jobs",
     ...onRoute("POST /api/batches/resume", (operation, { args: [batch], scope }) => operation(scope(), { batch })),
     line: withForecast((result: { resumed: string }, titleOf) => `batch ${titleOf(result.resumed)}: resumed`),
   },

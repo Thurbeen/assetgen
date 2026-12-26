@@ -93,12 +93,14 @@ export function runPlan(dashboard: Dashboard, config: Config, only: WhichBatches
     batches: new Set(plan.stages.map(({ batch }) => batch)).size,
     jobs: plan.jobs,
     stages: byStage(plan.stages),
-    rental: rentalEstimate(plan, config.store),
+    rental: only === ALL_LOCAL ? null : rentalEstimate(plan, config.store),
     problems: plan.problems.filter((problem) => problem !== refused && !plan.not_for_an_agent.includes(problem)),
     refused,
     onHold,
     by_name:
-      only === ALL_LOCAL ? leftOutOfAllLocal(config.store, runCommandsIn({ dashboard, config, env: process.env })) : [],
+      only === ALL_LOCAL
+        ? leftOutOfAllLocal(config.store, runCommandsIn({ dashboard, config, env: process.env }, false))
+        : [],
   };
 }
 

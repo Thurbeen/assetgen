@@ -3776,8 +3776,10 @@ document.addEventListener("click", (event) => {
       return pickStage(target.closest<HTMLElement>("[data-row]")?.dataset.row);
     case "stage-close":
       return pickStage(undefined);
-    case "start-run":
-      return void startRun();
+    case "start-run": {
+      const { batch } = target.dataset;
+      return void startRun(batch ? { batch } : {});
+    }
     case "start-run-copy":
       return void copyStartCommands(target);
     case "run-filter":
@@ -4537,7 +4539,7 @@ function projectState(p: Pick<StartProject, "id" | "assets" | "neverRun" | "stat
   if (p.assets === 0)
     return `<p class="start-next">This project has no assets yet, so every stage is empty. <a data-nav href="${ROUTE_PATH.ideas}">Start on Ideas</a>: add what you have, confirm a direction, then create the first assets. Or list them in a batch file and run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
   if (p.neverRun === p.assets)
-    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`thurcast batch run --project ${p.id}`)} or from the board.</p>`;
+    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`thurcast batch run --all --project ${p.id}`)} or from the board.</p>`;
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
     .map((chip) => stateChip(chip, { count: p.states[chip] }))
     .join("")}</div>`;

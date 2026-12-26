@@ -233,6 +233,7 @@ function titleOfBatch(): TitleOf {
 const RUN_COMMANDS = {
   named: (batch: string) => `node core/src/cli.ts run --batch ${batch} --store ${store}`,
   allLocal: `node core/src/cli.ts run --all --store ${store}`,
+  heldToTheAgentCap: true,
 };
 
 if (values.all && (command !== "run" || values.batch))

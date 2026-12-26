@@ -1,3 +1,4 @@
+import { machineRefusal } from "./estimate.ts";
 import { usd } from "./rental/budget.ts";
 import { dryRun } from "./rental/dry-run.ts";
 import { rentedGroupOf } from "./rental/provisioner.ts";
@@ -30,7 +31,7 @@ export type Listing = {
   next: { one: string; all_local: string };
 };
 
-export type RunCommands = { named: (batch: string) => string; allLocal: string };
+export type RunCommands = { named: (batch: string) => string; allLocal: string; heldToTheAgentCap: boolean };
 
 const PLACES = {
   cpu: "on this machine's CPU",
@@ -64,18 +65,28 @@ export function plansOf(store: string, entry: QueueEntry): StagePlan[] {
   return planBatch(store, entry.batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
 }
 
-function costOf(store: string, batch: Batch): Pick<ReadyBatch, "projected_cost" | "problem"> {
+function costOf(
+  store: string,
+  batch: Batch,
+  heldToTheAgentCap: boolean,
+): Pick<ReadyBatch, "projected_cost" | "problem"> {
   if (!rentsAMachine(batch)) return { projected_cost: 0, problem: null };
   try {
-    const { projected_cost, would_refuse } = dryRun(store, batch.name).report;
-    return { projected_cost, problem: would_refuse };
+    const { rentals, projected_cost, would_refuse } = dryRun(store, batch.name).report;
+    const overTheCap = () => rentals.flatMap((rental) => machineRefusal(store, rental, rental.projected_cost) ?? [])[0];
+    const problem = would_refuse ?? entryProblems(store, batch)[0] ?? (heldToTheAgentCap ? overTheCap() : undefined);
+    return { projected_cost, problem: problem ?? null };
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof ContractError)) throw error;
     return { projected_cost: null, problem: error.message };
   }
 }
 
-function readyOrRefused(store: string, entry: QueueEntry): Omit<ReadyBatch, "title" | "command"> | undefined {
+function readyOrRefused(
+  store: string,
+  entry: QueueEntry,
+  heldToTheAgentCap: boolean,
+): Omit<ReadyBatch, "title" | "command"> | undefined {
   const { batch } = entry;
   const row = { batch: batch.name, rents: rentsAMachine(batch) };
   const broken = entryProblems(store, batch, { rentalGate: false });
@@ -84,15 +95,15 @@ function readyOrRefused(store: string, entry: QueueEntry): Omit<ReadyBatch, "tit
   const jobs = plans.filter(canStart).length;
   if (jobs === 0) return undefined;
   const where = [...new Set(plans.filter(willRun).map(({ stage }) => whereItRuns(batch, stage)))];
-  return { ...row, jobs, where, ...costOf(store, batch) };
+  return { ...row, jobs, where, ...costOf(store, batch, heldToTheAgentCap) };
 }
 
-export function readyBatches(store: string, { named }: RunCommands): ReadyBatch[] {
+export function readyBatches(store: string, { named, heldToTheAgentCap }: RunCommands): ReadyBatch[] {
   assertRunnerStore(store);
   const queue = queueAsRun(store);
   const titles = batchTitles(queue);
   return queue.flatMap((entry) => {
-    const ready = entry.state === "stopped" ? undefined : readyOrRefused(store, entry);
+    const ready = entry.state === "stopped" ? undefined : readyOrRefused(store, entry, heldToTheAgentCap);
     if (!ready) return [];
     return [{ ...ready, title: titles.get(ready.batch) ?? ready.batch, command: named(ready.batch) }];
   });
@@ -113,26 +124,35 @@ export function listInsteadOfStarting(store: string, commands: RunCommands): Lis
 
 const jobsText = (jobs: number) => `${jobs} ${jobs === 1 ? "job" : "jobs"}`;
 
-function costText({ rents, projected_cost }: ReadyBatch): string {
-  if (!rents) return "";
-  return projected_cost === null ? ", at a cost that is not known" : `, about ${usd(projected_cost)}`;
+function costText({ rents, projected_cost, problem }: ReadyBatch): string {
+  if (projected_cost === null) return `. Its cost is not known: ${problem}`;
+  return `${rents ? `, about ${usd(projected_cost)}` : ""}${problem ? `. A run would refuse it: ${problem}` : ""}`;
 }
 
+const isRefused = ({ jobs }: ReadyBatch) => jobs === 0;
+
 const readyText = (row: ReadyBatch): string =>
-  `${row.title}: ${[jobsText(row.jobs), ...row.where].join(", ")}${costText(row)}${row.problem ? ` (a run would refuse it: ${row.problem})` : ""}`;
+  isRefused(row)
+    ? `${row.title}: ${row.problem}`
+    : `${row.title}: ${[jobsText(row.jobs), ...row.where].join(", ")}${costText(row)}`;
 
 export const leftOutLines = (left: ReadyBatch[]): string[] =>
   left.map((row) => `not started, it rents: ${readyText(row)}\n         start it by its name: ${row.command}`);
 
-export function listingLines({ ready, projected_cost, next }: Listing): string[] {
+function totalLine(ready: ReadyBatch[], projected: number): string {
+  if (ready.length === 0) return "no batch has a job that can start";
   const renting = ready.filter(({ rents }) => rents).length;
-  return [
-    ...ready.map((row) => `ready    ${readyText(row)}`),
-    ready.length
-      ? `${ready.length} ready, ${renting} of them on rented machines: about ${usd(projected_cost)} in all`
-      : "no batch has a job that can start",
-    "nothing was started: a run starts a batch by its name",
-    `one batch:                        ${next.one}`,
-    `every batch that rents nothing:   ${next.all_local}`,
-  ];
+  const unknown = ready.filter(({ projected_cost }) => projected_cost === null).length;
+  return `${ready.length} ready, ${renting} of them on rented machines: about ${usd(projected)} in all${unknown ? `, without ${unknown} whose cost is not known` : ""}`;
 }
+
+export const listingLines = ({ ready, projected_cost, next }: Listing): string[] => [
+  ...ready.map((row) => `${isRefused(row) ? "refused " : "ready   "} ${readyText(row)}`),
+  totalLine(
+    ready.filter((row) => !isRefused(row)),
+    projected_cost,
+  ),
+  "nothing was started: a run starts a batch by its name",
+  `one batch:                        ${next.one}`,
+  `every batch that rents nothing:   ${next.all_local}`,
+];

@@ -302,7 +302,10 @@ test("each row offers only a step that can work", { skip }, async (t) => {
   await browser.until(rowOf("busy"), "the rows");
   assert.match(await browser.evaluate<string>(textOf(rowOf("retopo"))), /check of .* did not pass.*Open /s);
   assert.equal(await browser.evaluate(rowOf("old")), null);
-  assert.match(await browser.evaluate<string>(textOf(rowOf("behind"))), /in this run or in the next one/);
+  assert.match(
+    await browser.evaluate<string>(textOf(rowOf("behind"))),
+    /If that run does not take it, start it once that run ends/,
+  );
   assert.match(
     await browser.evaluate<string>(textOf(rowOf("half"))),
     /You can release it once the run that works now ends/,

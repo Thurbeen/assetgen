@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import {
@@ -12,6 +12,7 @@ import {
   RTX_4090,
   rentalWorld,
   rentedBatch,
+  rentedWorker,
   startProvider,
   writeSettings,
 } from "../../core/test/rental/support.ts";
@@ -200,6 +201,44 @@ for (const { name, run, named, commandFor } of COMMAND_LINES) {
   });
 }
 
+for (const { name, run } of COMMAND_LINES) {
+  test(`${name} without a batch says that a cost is not known, not that a run would refuse it`, async (t) => {
+    const at = await fiveReadyBatches(t, { prices: {} });
+    const rented = parsed<Listed>(run(at, "--json")).ready.filter(({ rents }) => rents);
+    assert.deepEqual(
+      rented.map(({ projected_cost }) => projected_cost),
+      [null, null],
+    );
+    const { stdout } = run(at, ...(name.startsWith("thurcast") ? ["--text"] : []));
+    assert.match(stdout, /Shape for barrel: .*cost is not known: rentals\.prices has no price/);
+    assert.match(stdout, /in all, without 2 whose cost is not known/);
+    assert.doesNotMatch(stdout, /would refuse/);
+  });
+
+  test(`${name} without a batch says that an agent's run would be over the agent cap`, async (t) => {
+    const rows = parsed<Listed>(run(await fiveReadyBatches(t, { agentCap: 0 }), "--json")).ready;
+    for (const { rents, problem } of rows) assert.equal(/over the agent cap/.test(problem ?? ""), rents);
+  });
+
+  test(`${name} without a batch says that the bulk folder a rented batch needs is missing`, async (t) => {
+    const at = await fiveReadyBatches(t);
+    const bulk = join(at.world.store, "..", "not-mounted");
+    at.world.env.BULK_ROOT = bulk;
+    writeFileSync(at.config, JSON.stringify({ title: "Fixture", bulk }));
+    const rows = parsed<Listed>(run(at, "--json")).ready;
+    for (const { rents, problem } of rows) assert.equal(/bulk folder/.test(problem ?? ""), rents);
+  });
+
+  test(`${name} without a batch does not count a batch that is refused as ready`, async (t) => {
+    const at = await fiveReadyBatches(t);
+    mkdirSync(join(at.world.store, "anvil"), { recursive: true });
+    writeFileSync(join(at.world.store, "anvil", "manifest.json"), JSON.stringify({ version: 1 }));
+    const { stdout } = run(at, ...(name.startsWith("thurcast") ? ["--text"] : []));
+    assert.match(stdout, /^refused {2}The anvil: /m);
+    assert.match(stdout, /4 ready, 2 of them/);
+  });
+}
+
 test("an agent session that leaves the batch out starts nothing", async (t) => {
   const { world, provider, config } = await fiveReadyBatches(t);
   const argv = [LAUNCHER, "batch", "run", "--json", "--config", config, "--store", world.store];
@@ -209,7 +248,13 @@ test("an agent session that leaves the batch out starts nothing", async (t) => {
   assert.equal(await machinesAsked(provider), 0);
 });
 
-type Plan = { batches: number; jobs: number; rental: { projected: number } | null; by_name: Ready[] };
+type Plan = {
+  batches: number;
+  jobs: number;
+  rental: { projected: number } | null;
+  by_name: Ready[];
+  problems: string[];
+};
 
 async function page(t: TestContext, { world, config }: Side) {
   const { server, base } = await startDashboard(["--config", config, "--store", world.store], { env: world.env });
@@ -228,14 +273,15 @@ async function page(t: TestContext, { world, config }: Side) {
 }
 
 test("the page's start without a batch starts no rented work, and its plan names what it leaves", async (t) => {
-  const at = await fiveReadyBatches(t);
+  const at = await fiveReadyBatches(t, { agentCap: 0 });
   const start = await page(t, at);
 
   const plan = (await (await start({ dry_run: true })).json()) as Plan;
   assert.equal(plan.batches, 3);
   assert.equal(plan.jobs, 3);
-  assert.equal(plan.rental?.projected ?? 0, 0);
+  assert.equal(plan.rental, null);
   assert.deepEqual(namesOf(plan.by_name), RENTED.map(nameOf));
+  for (const { problem } of plan.by_name) assert.equal(problem, null);
 
   const answer = await start({});
   assert.equal(answer.status, 200, await answer.text());
@@ -260,4 +306,27 @@ test("the page starts one rented batch by its name and nothing else", async (t) 
   await until(() => !isHeld(runnerLockName(at.world.store)), "the run to end");
   assert.equal(await machinesAsked(at.provider), 1);
   assert.deepEqual(started(at.world), []);
+});
+
+test("the plan of one named batch counts only the machines it may rent", async (t) => {
+  const at = await fiveReadyBatches(t, { ceiling: 5, prices: { [RTX_4090]: PRICE_PER_HOUR, "NVIDIA Dear 80": 1000 } });
+  addToQueue(
+    at.world.store,
+    rentedBatch(
+      "bell-1",
+      ["bell"],
+      {},
+      {
+        workers: { fits: rentedWorker(), dear: rentedWorker({ gpu_type: "NVIDIA Dear 80" }) },
+        stages: [
+          stage("shape", { worker: "fits", placement: "rented" }),
+          stage("texture", { worker: "dear", placement: "rented" }),
+        ],
+      },
+    ),
+  );
+  const plan = (await (await (await page(t, at))({ dry_run: true, batch: "bell-1" })).json()) as Plan;
+  assert.equal(plan.jobs, 1);
+  near(plan.rental?.projected ?? null, COST_OF_ONE);
+  assert.match(plan.problems.join(), /batch bell-1 rents no machine for texture: .*ceiling/);
 });
