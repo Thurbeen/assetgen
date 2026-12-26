@@ -60,6 +60,7 @@ function keepLook() {
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let docked: Viewer | undefined;
+let lastSeen: { label: string; pose: Pose | undefined } | undefined;
 
 const SLOT = "[data-turntable][data-model]";
 export const turntableSlotOnPage = () => document.querySelector<HTMLElement>(SLOT);
@@ -76,13 +77,16 @@ export const heldInTurntable = (): Held => ({
 export function dockTurntable(slot: HTMLElement | null, { focused, scrolled }: Held) {
   const url = slot?.dataset.model;
   if (!slot || !url) {
+    if (docked) lastSeen = { label: docked.label, pose: docked.pose() };
+    if (!document.querySelector(".version-row")) lastSeen = undefined;
     docked?.close();
     docked = undefined;
     return;
   }
   if (docked?.url !== url) {
     const label = slot.dataset.label ?? "3D model";
-    const pose = docked?.label === label ? docked.pose() : undefined;
+    const before = docked ? { label: docked.label, pose: docked.pose() } : lastSeen;
+    const pose = before?.label === label ? before.pose : undefined;
     docked?.close();
     docked = openViewer(url, label, pose);
   }

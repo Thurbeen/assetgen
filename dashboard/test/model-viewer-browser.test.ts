@@ -365,14 +365,14 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
 
   test("one press goes from one version of a model to another, seen from the same side", async () => {
     await inspect(REDONE);
-    const versions = `[...document.querySelectorAll('.model-versions a')].map((a) => [a.textContent.trim(), a.getAttribute('aria-current')])`;
+    const versions = `[...document.querySelectorAll('.version-entry a')].map((a) => [a.textContent.trim(), a.getAttribute('aria-current')])`;
     const [first, second] = await browser.evaluate<[string, string | null][]>(versions);
     assert.deepEqual([first?.[1], second?.[1]], [null, "true"], "the newest version shows first");
     await click("Side");
     await click("Zoom in");
     const seenFrom = `[${AZIMUTH}, ${DISTANCE}.toFixed(3)]`;
     const before = await browser.evaluate(seenFrom);
-    await browser.evaluate(`window.firstView = ${VIEW}; document.querySelector('.model-versions a').click()`);
+    await browser.evaluate(`window.firstView = ${VIEW}; document.querySelector('.version-entry a').click()`);
     await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the other version");
     assert.deepEqual(await browser.evaluate(seenFrom), before);
     assert.deepEqual(
@@ -380,10 +380,10 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
       ["true", null],
     );
     await inspect(PLAIN);
-    assert.equal(await browser.evaluate("Boolean(document.querySelector('.model-versions'))"), false);
+    assert.equal(await browser.evaluate("Boolean(document.querySelector('.version-row'))"), false);
   });
 
-  const pressVersion = (index: number) => `document.querySelectorAll('.model-versions a')[${index}].click()`;
+  const pressVersion = (index: number) => `document.querySelectorAll('.version-entry a')[${index}].click()`;
   const motion = (value: "reduce" | "no-preference") =>
     browser.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
 
@@ -415,7 +415,9 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     await inspect(REDONE);
     await browser.evaluate(`window.firstView = ${VIEW}; ${pressVersion(0)}`);
     await browser.until(`window.firstView !== ${VIEW} && ${LOADED}`, "the older version");
-    const asked = await browser.evaluate("new URL(location).searchParams.get('model')");
+    const asked = await browser.evaluate<string>(
+      "decodeURIComponent(document.querySelector('[data-turntable][data-model]').dataset.model)",
+    );
     await browser.key("Escape");
     await browser.until("!document.querySelector('.asset-view')", "the list");
     await browser.evaluate(
@@ -424,7 +426,7 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     await browser.until(`${VIEW}?.getAttribute('aria-label').startsWith('${REDONE}') && ${LOADED}`, "the asset again");
     const opened = await browser.evaluate<string[]>("[...window.docked]");
     assert.deepEqual(
-      opened.filter((url) => url.includes(REDONE)).map((url) => url.endsWith(String(asked))),
+      opened.filter((url) => url.includes(REDONE)).map((url) => url.endsWith(asked)),
       [true],
     );
   });
@@ -433,7 +435,7 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     await browser.viewport(PHONE);
     await inspect(REDONE);
     const boxes = await browser.evaluate<{ width: number; height: number; top: number }[]>(
-      "[...document.querySelectorAll('.model-versions a')].map((a) => a.getBoundingClientRect().toJSON())",
+      "[...document.querySelectorAll('.version-entry a')].map((a) => a.getBoundingClientRect().toJSON())",
     );
     assert.ok(boxes.length > 1 && boxes.every(({ width, height }) => width >= 44 && height >= 44));
     const { bottom } = await browser.evaluate<{ bottom: number }>(
