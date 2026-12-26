@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { neverOfferedAgainstTheFirstRule, successorsOf } from "../src/replaced-batches.ts";
+import { type Judged, judgeBatches, neverOfferedAgainstTheFirstRule, successorsOf } from "../src/replaced-batches.ts";
+import { maybeMadeOf } from "../src/maybe-made.ts";
 import type { Run, Step, StepFile } from "../src/steps.ts";
 import { finishedElsewhere } from "../src/finished-elsewhere.ts";
 import { tempDir } from "./runner/support.ts";
@@ -307,6 +308,24 @@ const FOUND_BY_REVIEWS: Case[] = [
     outcome: "offered",
   },
   {
+    shape: "a later step of the name of one job and the work of another, after an older step of that name",
+    runs: [
+      old([failed("sculpt", CURRENT), failed("rig", CURRENT)]),
+      run("first", [model("first", "sculpt", OLDER)]),
+      run("second", [model("second", "sculpt", CURRENT, { work: { files: "rig work" } })]),
+    ],
+    outcome: "made again",
+  },
+  {
+    shape: "three jobs and two models that may stand for any of them",
+    runs: [
+      old([failed("sculpt", CURRENT), failed("rig", CURRENT), failed("cap", CURRENT)]),
+      run("first", [model("first", "sculpt", CURRENT, { work: { files: "rig work" } })]),
+      run("second", [model("second", "sculpt", CURRENT, { work: { files: "cap work" } })]),
+    ],
+    outcome: "in doubt",
+  },
+  {
     shape: "only a model that was sent back",
     runs: [old([failed("sculpt", CURRENT)]), later(CURRENT, { refused: true } as object)],
     outcome: "offered",
@@ -421,3 +440,18 @@ for (const { shape, runs, names } of NAMED)
     const report = { assets: [{ id: "lamp", kind: "prop", runs }] };
     assert.deepEqual(successorsOf(report, store, { picturesOf: () => DRAWN }).get("old"), { maybe_by: [names] });
   });
+
+const saidOf = (jobs: Judged[]) =>
+  maybeMadeOf({ successors: new Map(), judged: new Map([["old", jobs]]) }, () => undefined).old;
+
+test("the text says nothing about pictures that were not compared", () => {
+  const runs = [old([failed("sculpt", CURRENT)]), run("newer", [lost("sculpt")])];
+  const { judged } = judgeBatches({ assets: [{ id: "lamp", runs }] }, store);
+  assert.deepEqual(saidOf(judged.get("old") ?? []), [
+    "sculpt of newer made a model of lamp later. It may be the missing sculpt or something else: its file is not found here; the record does not say that both take the same picture.",
+  ]);
+  const job: Judged = { asset: "lamp", missing: failed("sculpt", CURRENT), outcome: "to make" };
+  assert.deepEqual(saidOf([neverOfferedAgainstTheFirstRule(job, [later(CURRENT)], ["newer"])]), [
+    "mesh of newer made a model of lamp later. It may be the missing sculpt or something else.",
+  ]);
+});

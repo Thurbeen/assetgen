@@ -11,6 +11,7 @@ import {
   pathsOfRun,
   stagesOf,
 } from "./finished-elsewhere.ts";
+import { waysToPair } from "./pairings.ts";
 import type { Run, Step } from "./steps.ts";
 
 const isLost = (store: string, { outputs }: Step) => outputs.some(({ path }) => placeOf(store, path) === "missing");
@@ -78,6 +79,19 @@ function comesOnlyFromOtherVersions(step: Step, runs: Run[], drawn: AssetPicture
 const takesAnOlderPicture = (missing: Step, { ofOtherVersions }: AssetPictures) =>
   meets(picturesTaken(missing), ofOtherVersions);
 
+function comparedPictures(missing: Step, later: Step, drawn: AssetPictures): PicturesCompared {
+  const [own, pictures] = [picturesTaken(missing), picturesTaken(later)];
+  if (!pictures.length || !own.length) return "unknown";
+  if (meets(pictures, own)) return "the same";
+  if (meets(pictures, drawn.besideIt)) return meets(own, drawn.besideIt) ? "related" : "another";
+  return meets(pictures, drawn.ofOtherVersions) ? "another" : "of no version";
+}
+
+type LaterResult = Later & { run: Run };
+
+const newestFirst = (one: LaterResult, other: LaterResult) =>
+  (other.step.ended_at ?? "").localeCompare(one.step.ended_at ?? "") || other.batch.localeCompare(one.batch);
+
 function judgeRun(
   { id: asset, runs }: AssetRuns,
   run: Run,
@@ -106,26 +120,17 @@ function judgeRun(
     since === undefined ? runs.indexOf(other) > at : (ended_at ?? "") > since;
   const others = runs.filter(({ batch }) => batch !== run.batch);
   const own = new Set(pathsOfRun(run));
-  const modelsOfOthers = others.flatMap((other) =>
-    stagesOf(other)
-      .filter((step) => isModel(step) && step.outputs.every(({ path }) => !own.has(path)))
-      .map((step) => ({ batch: other.batch, step, run: other })),
-  );
-  const models = modelsOfOthers.filter(({ step, run: other }) => isAccepted(other, step) && isAfter(step, other));
-  const modelsNotKnownToBeEarlier = modelsOfOthers.filter(
+  const results: LaterResult[] = others
+    .flatMap((other) => stagesOf(other).map((step) => ({ batch: other.batch, step, run: other })))
+    .toSorted(newestFirst);
+  const isAcceptedSince = ({ step, run: other }: LaterResult) => isAccepted(other, step) && isAfter(step, other);
+  const models = results.filter(({ step }) => isModel(step) && step.outputs.every(({ path }) => !own.has(path)));
+  const modelsNotKnownToBeEarlier = models.filter(
     ({ step, run: other }) => step.ended_at === undefined || isAfter(step, other),
   );
-  const finished = others.filter((other) => !other.stop && finishedAfter(other, runs, isAfter, store));
-  const used = new Set<Step>();
-  const makers = new Map<Step, Later>();
-  const isMissing = (step: Step) => !step.asks_redo && !makers.has(step);
-  for (const missing of left.filter(isMissing)) {
-    const maker = finished.findLast((other) => stagesOf(other).some(({ stage }) => stage === missing.stage));
-    const step = maker && stagesOf(maker).find(({ stage }) => stage === missing.stage);
-    if (!maker || !step) continue;
-    makers.set(missing, { batch: maker.batch, step });
-    used.add(step);
-  }
+  const finished = results.filter(({ run: other }) => !other.stop && finishedAfter(other, runs, isAfter, store));
+  const finishedModels = finished.filter(({ step }) => isModel(step));
+
   const waitsOnlyForWhatWasNotMade = ({ needs = [] }: Step): boolean =>
     needs.every((need) => left.some((step) => step.stage === need && waitsOnlyForWhatWasNotMade(step)));
   const isTheSameWork = (missing: Step, { work }: Step) => {
@@ -134,69 +139,63 @@ function judgeRun(
       missing.work?.chain !== undefined && missing.work.chain === work?.chain && waitsOnlyForWhatWasNotMade(missing)
     );
   };
-  const lostLater = (missing: Step): Later | undefined =>
-    others
-      .flatMap((other) => stagesOf(other).map((step) => ({ batch: other.batch, step, run: other })))
-      .findLast(
-        ({ step, run: other }) =>
-          step.stage === missing.stage && isAccepted(other, step) && isAfter(step, other) && isLost(store, step),
-      );
   const wasAddedForIt = (missing: Step, step: Step) =>
     step.stage === ADDED_MODEL_STAGE && meets(picturesTaken(step), picturesTaken(missing));
-  for (const isIt of [isTheSameWork, wasAddedForIt])
-    for (const missing of left.filter(isMissing)) {
-      if (makesNoModel(missing.stage)) continue;
-      const maker = models.findLast(
-        (each) => finished.includes(each.run) && !used.has(each.step) && isIt(missing, each.step),
-      );
-      if (!maker) continue;
-      makers.set(missing, { batch: maker.batch, step: maker.step });
-      used.add(maker.step);
-    }
+  const resultsThatFit = (missing: Step): LaterResult[] => {
+    if (isARedoAskedForSince(missing)) return [];
+    const named = finished.filter(({ step }) => step.stage === missing.stage);
+    if (makesNoModel(missing.stage)) return named;
+    const alike = finishedModels.filter(({ step }) => isTheSameWork(missing, step) || wasAddedForIt(missing, step));
+    return [...new Set([...named, ...alike])];
+  };
+  const fitting = new Map(left.map((missing) => [missing, resultsThatFit(missing)]));
+  const ways = waysToPair(left, (missing) => fitting.get(missing) ?? []);
+
+  const takesOnlyTheCurrent = (missing: Step) =>
+    meets(picturesTaken(missing), drawn.current) && !takesAnOlderPicture(missing, drawn);
+  const isOfOtherVersions = ({ step }: LaterResult) => comesOnlyFromOtherVersions(step, runs, drawn);
+  const resultsThatMayBe = (missing: Step): LaterResult[] => {
+    const lost = results.filter(
+      (each) => each.step.stage === missing.stage && isAcceptedSince(each) && isLost(store, each.step),
+    );
+    if (makesNoModel(missing.stage)) return lost;
+    const unlike = modelsNotKnownToBeEarlier.filter(
+      (each) => isAccepted(each.run, each.step) && !(takesOnlyTheCurrent(missing) && isOfOtherVersions(each)),
+    );
+    return [...new Set([...lost, ...unlike])];
+  };
+  const placeInItsBatch = (missing: Step) => (left.length === stagesOf(run).length ? left.indexOf(missing) : undefined);
+  const likeliest = (missing: Step, among: LaterResult[]) =>
+    among.find(({ step, run: other }) => stagesOf(other).indexOf(step) === placeInItsBatch(missing)) ?? among[0];
+  const compared = (missing: Step, { batch, step }: LaterResult) => ({
+    later: { batch, step },
+    pictures: comparedPictures(missing, step, drawn),
+    takesTheCurrent: meets(picturesTaken(missing), drawn.current),
+    isLost: isLost(store, step),
+  });
+
   return left.map((missing): Judged => {
-    const maker = makers.get(missing);
-    if (maker) return { asset, missing, outcome: "made", later: maker };
-    const lost = missing.asks_redo ? undefined : lostLater(missing);
-    if (lost)
-      return { asset, missing, outcome: "in doubt", later: { batch: lost.batch, step: lost.step }, isLost: true };
-    const unused = models.filter(({ step }) => !used.has(step));
-    const placeInItsBatch = left.length === stagesOf(run).length ? left.indexOf(missing) : undefined;
-    const alike = unused.filter(({ step, run: other }) => stagesOf(other).indexOf(step) === placeInItsBatch);
-    const newestUnused = alike.at(-1) ?? unused.at(-1);
-    if (!newestUnused || makesNoModel(missing.stage))
-      return {
-        asset,
-        missing,
-        outcome: "to make",
-        ...(isARedoAskedForSince(missing) ? { isOfferedInAnyCase: true } : {}),
-      };
+    const maker = ways.pairs.get(missing);
+    if (maker && ways.isServedInEveryWay(missing))
+      return { asset, missing, outcome: "made", later: { batch: maker.batch, step: maker.step } };
     const isARedo = isARedoAskedForSince(missing);
-    const takesTheCurrent = meets(picturesTaken(missing), drawn.current);
-    const takesOnlyTheCurrent = takesTheCurrent && !takesAnOlderPicture(missing, drawn);
-    const notKnownToBeOfOthers = modelsNotKnownToBeEarlier.filter(
-      ({ step }) => !comesOnlyFromOtherVersions(step, runs, drawn),
-    );
-    const maybeTheMissingOne = notKnownToBeOfOthers.filter(
-      ({ step, run: other }) => isAccepted(other, step) && !used.has(step),
-    );
-    const isNamed = !takesOnlyTheCurrent || maybeTheMissingOne.some(({ step }) => step === newestUnused.step);
-    const newest = isNamed ? newestUnused : (maybeTheMissingOne.at(-1) ?? newestUnused);
-    const comparedPictures = (): PicturesCompared => {
-      const [own, pictures] = [picturesTaken(missing), picturesTaken(newest.step)];
-      if (!pictures.length || !own.length) return "unknown";
-      if (meets(pictures, own)) return "the same";
-      if (meets(pictures, drawn.besideIt)) return meets(own, drawn.besideIt) ? "related" : "another";
-      return meets(pictures, drawn.ofOtherVersions) ? "another" : "of no version";
-    };
+    const mayBeIt = isARedo
+      ? []
+      : [...(fitting.get(missing) ?? []), ...resultsThatMayBe(missing).filter(ways.isLeftOverInSomeWay)];
+    const doubt = likeliest(missing, mayBeIt);
+    if (doubt) return { asset, missing, outcome: "in doubt", ...compared(missing, doubt) };
+    const others = makesNoModel(missing.stage)
+      ? []
+      : models.filter((each) => isAcceptedSince(each) && ways.isLeftOverInSomeWay(each));
+    const other = likeliest(missing, others);
+    const onlyOtherVersionsCameLater =
+      other !== undefined && takesOnlyTheCurrent(missing) && modelsNotKnownToBeEarlier.every(isOfOtherVersions);
     return {
       asset,
       missing,
-      outcome: isARedo || (takesOnlyTheCurrent && !maybeTheMissingOne.length) ? "to make" : "in doubt",
-      ...(isARedo || (takesOnlyTheCurrent && !notKnownToBeOfOthers.length) ? { isOfferedInAnyCase: true } : {}),
-      later: { batch: newest.batch, step: newest.step },
-      pictures: comparedPictures(),
-      takesTheCurrent,
-      isLost: isLost(store, newest.step),
+      outcome: "to make",
+      ...(isARedo || onlyOtherVersionsCameLater ? { isOfferedInAnyCase: true } : {}),
+      ...(other ? compared(missing, other) : {}),
     };
   });
 }

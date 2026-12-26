@@ -544,6 +544,27 @@ describe("a job of the current picture beside a later model of an older one", ()
     assert.equal(saidOf(world).length, 2);
   });
 
+  for (const order of [
+    ["older", "current"],
+    ["current", "older"],
+  ] as const)
+    test(`is not started again when two added models may stand for two jobs, the ${order[0]} picture first`, () => {
+      const world = makeWorld();
+      const pictures = { older: paint(world, "art"), current: paint(world, "art-2") };
+      const failing = { files: ["a.glb"], fail_in_round: "old" };
+      const inputs = {
+        sculpt: { "front.png": pictures.current, "style.png": pictures.older },
+        hull: { "picture.png": pictures.current },
+      };
+      const lantern = [{ id: "lantern", kind: "prop", params: { sculpt: failing, hull: failing }, inputs }];
+      make(world, "old", lantern, [stage("sculpt"), stage("hull")]);
+      for (const which of order)
+        make(world, `model-${which}`, pinned("game", { "picture.png": pictures[which] }, { files: [`${which}.glb`] }), [
+          stage("game"),
+        ]);
+      refusesOld(world, /made/);
+    });
+
   test("is in doubt once a model of the current picture that was sent back is made again, and the text names it", () => {
     const world = makeWorld();
     const [older, current] = [paint(world, "art"), paint(world, "art-2")];
