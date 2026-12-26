@@ -137,6 +137,9 @@ describe("Assets: the movements of a model from one version to the next", {
     try {
       await openTries();
       await opensAndTells("r1-2", SECOND, "2 to 3 clips");
+      writeFileSync(model, whole.subarray(0, whole.length / 2));
+      await openTries();
+      await opensAndTells("r1-2", SECOND, "2 clips");
       rmSync(model);
       await openTries();
       await opensAndTells("r1-2", SECOND, "2 clips");

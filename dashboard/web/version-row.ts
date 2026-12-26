@@ -468,7 +468,7 @@ function readingLine(entry: LineEntry, view: RowView): string {
 }
 
 type Filter = { id: string; label: string; has: (entry: LineEntry) => boolean };
-const clipCounts = (entry: LineEntry) => triesOf(entry, "model").map(({ clips }) => clips?.length ?? 0);
+const clipCounts = (entry: LineEntry) => triesOf(entry, "model").flatMap(({ clips }) => clips?.length ?? []);
 
 function clipCountText(entry: LineEntry): string {
   const counts = clipCounts(entry);
