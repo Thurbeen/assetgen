@@ -140,7 +140,13 @@ function attempt<T>(work: () => T): T | undefined {
   }
 }
 
-export const gltfIn = (path: string): Gltf | undefined => attempt(() => glbParts(glbHead(path)).json);
+export const glbIn = (path: string): { json: Gltf; binaryAt: number } | undefined =>
+  attempt(() => {
+    const head = glbHead(path);
+    return { json: glbParts(head).json, binaryAt: head.length + GLB_CHUNK_HEADER_BYTES };
+  });
+
+export const gltfIn = (path: string): Gltf | undefined => glbIn(path)?.json;
 
 export function stampedBytes(path: string, stamp: Stamp): Buffer | undefined {
   const format = formatOf(path);

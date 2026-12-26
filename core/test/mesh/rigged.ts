@@ -10,7 +10,7 @@ export const BODY = "body";
 export const LAMP = "lamp";
 export const CLIP = "nod";
 
-type Clip = {
+export type Clip = {
   name: string;
   target: "rotation" | "translation";
   times: number[];

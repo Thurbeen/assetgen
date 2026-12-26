@@ -2822,7 +2822,7 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
     ? `<img data-keep="hero:${esc(path)}" decoding="async" width="640" height="640" src="${esc(img(path))}" alt="">`
     : `<span class="pic-blank" aria-hidden="true">${esc(id.charAt(0).toUpperCase())}</span>`;
   const stage = showsModel
-    ? turntableSlot(model.url, id, "turntable-slot")
+    ? turntableSlot(model.url, id, "turntable-slot", shownNumber(id))
     : shown
       ? `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="${index}" aria-label="${esc(id)}, ${esc(label)}, larger">${picture}<span class="tag">${esc(label)}</span></button>`
       : `<span class="asset-lit" data-turntable>${picture}</span>`;
@@ -2916,7 +2916,7 @@ function comparedVersions(asset: string, pair: string): string {
     says: (version) => (line ? versionSays(line, version) : ""),
     model,
     slot: (path, version) =>
-      turntableSlot(fileUrl(path), asset, "compare-model", `${asset}, Version ${version}, 3D model`),
+      turntableSlot(fileUrl(path), asset, "compare-model", version, `${asset}, Version ${version}, 3D model`),
     row: (left, right) => rowToPick(asset, left, right),
   });
   return `<div class="asset-compare" data-keep-scroll="asset-compare" tabindex="-1">${view}</div>`;
@@ -6200,8 +6200,8 @@ const viewsToDecide = (item: InboxItem) =>
 
 const modelToDecide = (item: InboxItem) => outputsToDecide(item).findLast(isShownModel);
 
-const turntableSlot = (url: string, asset: string, className: string, says = `${asset}, 3D model`) =>
-  `<div class="${className}" data-turntable data-model="${esc(url)}" data-label="${esc(asset)}, 3D model" data-says="${esc(says)}"></div>`;
+const turntableSlot = (url: string, asset: string, className: string, version?: number, says = `${asset}, 3D model`) =>
+  `<div class="${className}" data-turntable data-model="${esc(url)}" data-label="${esc(asset)}, 3D model" data-says="${esc(says)}"${version === undefined ? "" : ` data-version="${version}"`}></div>`;
 
 function inboxPictures(item: InboxItem): Picture[] {
   if (item.stage === IMAGE_REVIEW_STAGE) {

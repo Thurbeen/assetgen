@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sha256Of } from "../../core/src/references/library.ts";
-import { writeRiggedModel } from "../../core/test/mesh/rigged.ts";
+import { type Clip, writeRiggedModel } from "../../core/test/mesh/rigged.ts";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 
@@ -265,4 +265,48 @@ export async function addTallAsset(world: World) {
   });
   rmSync(join(world.store, TALL, "shape", "r2-2", "model.glb"));
   listAssets(world, [TALL]);
+}
+
+export const CLIPLESS = 2;
+export const TWO_CLIPS = 3;
+export const THREE_CLIPS = 4;
+export const TWO_AGAIN = 5;
+export const NOT_HERE = 6;
+
+const turning = (name: string, seconds: number): Clip => ({
+  name,
+  target: "rotation",
+  times: [0, seconds],
+  values: [0, 0, 0, 1, Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+});
+
+export async function storeOfClips(): Promise<{ world: World; config: string }> {
+  const world = makeWorld();
+  const { store } = world;
+  const folder = scratchFolder();
+  mkdirSync(join(store, "_pipeline", "queue"), { recursive: true });
+  const picture = writePng(folder, "picture", 320, 320, (x, y) => [90, (x * 7) % 256, (y * 5) % 256, 255]);
+  const two = await writeRiggedModel(folder, [turning("walk", 1), turning("idle", 2)], "two");
+  const three = await writeRiggedModel(
+    folder,
+    [turning("walk", 1.5), turning("idle", 2), turning("wave", 0.5)],
+    "three",
+  );
+  const models = [await writeGlb(folder, "still", [cube()]), two, three, two, three];
+  const day = (date: number) => new Date(Date.UTC(2026, 11, date, 12)).toISOString();
+  const moved = models.map((model, index): [string, Round] => {
+    const version = index + CLIPLESS;
+    const files = { "model.glb": model, "still.png": picture };
+    const steps = [{ stage: "move", seed: version, files }];
+    return [`r${version}`, { version, at: day(version), redoOf: `r${version - 1}`, steps }];
+  });
+  writeAsset(store, "lantern", {
+    r1: { version: 1, at: day(1), steps: [{ stage: "picture", files: { "front.png": picture } }] },
+    ...Object.fromEntries(moved),
+  });
+  rmSync(join(store, "lantern", "move", `r${NOT_HERE}`, "model.glb"));
+  listAssets(world, ["lantern"]);
+  const config = join(tempDir("clips-config"), "dashboard.json");
+  writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store }] }));
+  return { world, config };
 }

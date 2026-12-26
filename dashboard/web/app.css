@@ -5172,6 +5172,16 @@ body:has(.rv-bar) .toasts {
   align-items: center;
   gap: 6px 10px;
 }
+.mv-no-clip {
+  position: absolute;
+  bottom: 10px;
+  left: 14px;
+  max-width: calc(100% - 28px);
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: none;
+}
 .mv-animations {
   container-type: inline-size;
   display: flex;
@@ -6125,10 +6135,13 @@ a.line-step:hover b {
   object-fit: contain;
 }
 .compare-model {
-  height: min(46dvh, 460px);
   min-width: 0;
 }
-.compare-model :is(.mv-stage-tools, .mv-tools) {
+.compare-model .mv-stage {
+  flex: none;
+  height: min(46dvh, 460px);
+}
+.compare-model :is(.mv-stage-tools, .mv-tools > :not(.mv-animations)) {
   display: none;
 }
 .compare-result h3 {
@@ -6196,8 +6209,15 @@ a.line-step:hover b {
     display: none;
   }
   .compare-picture,
-  .compare-model {
+  .compare-model .mv-stage {
     height: 34dvh;
+  }
+  .compare-model .mv-pace .segmented button {
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .model-viewer:not(.compare-model *) .mv-no-clip {
+    bottom: 60px;
   }
   .compare-cell {
     grid-template-columns: minmax(0, 1fr);

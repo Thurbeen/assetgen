@@ -21,17 +21,23 @@ import { hasManifest } from "./asset-versions.ts";
 import { versionsOf } from "../../core/src/versions.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
+import { clipReader, clipsShown, type MovedSince, movedIn, type WithClips } from "./line-clips.ts";
 import { commandIn, storeOf } from "./scope.ts";
 import { type ModelPreview, previewsOf, type SmallPreview, smallOf } from "./model-previews.ts";
 
 type ShownPreview = { address: string; tag: SmallPreview["tag"] | null } & Partial<Pick<ModelPreview, "shows">>;
-export type PlacedTry = Try & { place: Place; small: ShownPreview | null; says?: string };
+export type PlacedTry = Try & WithClips & { place: Place; small: ShownPreview | null; says?: string };
 export type PlacedEntry = Omit<LineEntry, "results"> & {
   results: (Omit<VersionResult, "tries"> & { tries: PlacedTry[] })[];
+  moved: MovedSince | null;
 };
 export type AssetLine = Omit<VersionLine, "versions"> & { versions: PlacedEntry[] };
 
-type Placing = { config: Config; previewOf: (path: string) => ModelPreview };
+type Placing = {
+  config: Config;
+  previewOf: (path: string) => ModelPreview;
+  clipsOf: ReturnType<typeof clipReader>;
+};
 
 function smallPreview({ config, previewOf }: Placing, kind: VersionResult["kind"], file: ResultFile) {
   if (kind === "picture") return { small: (file.preview !== null && smallOf(config, file.preview)) || null };
@@ -42,11 +48,20 @@ function smallPreview({ config, previewOf }: Placing, kind: VersionResult["kind"
   };
 }
 
-const placed = (placing: Placing, kind: VersionResult["kind"], file: Try): PlacedTry => ({
-  ...file,
-  place: placeOf(placing.config.store, file.path),
-  ...smallPreview(placing, kind, file),
-});
+function placed(placing: Placing, kind: VersionResult["kind"], file: Try): PlacedTry {
+  const place = placeOf(placing.config.store, file.path);
+  return {
+    ...file,
+    place,
+    ...smallPreview(placing, kind, file),
+    ...(kind === "model" ? { clips: clipsShown(placing.clipsOf, { path: file.path, place }) } : {}),
+  };
+}
+
+function withWhatMoved(entries: Omit<PlacedEntry, "moved">[], { clipsOf }: Placing): PlacedEntry[] {
+  const told: PlacedEntry[] = entries.map((entry) => ({ ...entry, moved: null }));
+  return told.map((entry, index) => ({ ...entry, moved: movedIn(entry, told.slice(0, index), clipsOf) }));
+}
 
 function neverRan(asset: string, entries: QueueEntry[]): Manifest | undefined {
   const batch = entries.find((entry) => entry.batch.assets.some(({ id }) => id === asset))?.batch;
@@ -68,7 +83,12 @@ function readLine(scope: Scope, asset: string): { line: VersionLine; placing: Pl
   const asked = whatReviewAsks(asset, versionsOf(manifest), undecided, kept?.version);
   const shown = { ...withQueuedWork(store, manifest, decisions, entries), id: asset };
   const line = versionLine(shown, reviews, asked, kept);
-  return { line, placing: { config: scope.config, previewOf: previewsOf(scope.config, stored, entries) } };
+  const placing = {
+    config: scope.config,
+    previewOf: previewsOf(scope.config, stored, entries),
+    clipsOf: clipReader(store, asset, versionsOf(shown)),
+  };
+  return { line, placing };
 }
 
 export function assetLine(scope: Scope, asset: string): AssetLine {
@@ -77,13 +97,16 @@ export function assetLine(scope: Scope, asset: string): AssetLine {
     const { versions, ...line } = read;
     return {
       ...line,
-      versions: versions.map((entry) => ({
-        ...entry,
-        results: entry.results.map((result) => ({
-          ...result,
-          tries: result.tries.map((each) => placed(placing, result.kind, each)),
+      versions: withWhatMoved(
+        versions.map((entry) => ({
+          ...entry,
+          results: entry.results.map((result) => ({
+            ...result,
+            tries: result.tries.map((each) => placed(placing, result.kind, each)),
+          })),
         })),
-      })),
+        placing,
+      ),
     };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);

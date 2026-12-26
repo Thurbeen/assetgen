@@ -98,7 +98,7 @@ describe("Assets: the row of versions under the picture", {
           ["Version 2", "14 Dec", "approved", `“${HANDLE}”`, false],
           ["Version 3", "15 Dec · 2 tries", "checked", "added: shape, 2 tries", false],
           ["Version 4", "16 Dec", "failed", `“${GLASS}”`, false],
-          ["Version 5", "17 Dec", "checked", `“${RENT_IT}”`, true],
+          ["Version 5", "17 Dec · 1 clip", "checked", `“${RENT_IT}”`, true],
         ],
       );
       assert.equal(drawn[3]?.preview, "no result");

@@ -14,6 +14,8 @@ export type Moment = {
   speed: number;
 };
 
+export type HeldClip = Pick<Moment, "seconds" | "isPlaying" | "loops"> & { name: string };
+
 let speed: number = SPEEDS[0];
 
 const isWhole = (frames: number) => Math.abs(frames - Math.round(frames)) < WHOLE_FRAME_TOLERANCE;
@@ -79,6 +81,18 @@ export function clipPlayer(three: typeof Three, model: Three.Object3D, clips: Th
     },
     setSpeed(chosenSpeed: number) {
       speed = chosenSpeed;
+    },
+    rest() {
+      mixer.stopAllAction();
+      chosen = undefined;
+      isPlaying = false;
+      seconds = 0;
+    },
+    follow(index: number, held: HeldClip) {
+      if (index !== chosen) choose(index);
+      goTo(held.seconds);
+      loops = held.loops;
+      isPlaying = held.isPlaying;
     },
     advance(elapsed: number) {
       const duration = durationOf();
