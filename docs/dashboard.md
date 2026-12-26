@@ -360,6 +360,10 @@ The decisions file is the record the generator reads. It is written to a tempora
 
 The latest entry for an asset and round decides. A comment is written first without `notified`, which is added once the notify commands ran. The page has no login: serve it on a private network only.
 
+The page sends each decision with an id made at the click, in the `Decision-Id` header. A repeat of that id gets the first answer and records nothing. Two clicks are two decisions, also with the same words.
+
+Two equal redos of a stage that both wait give one job. A redo asked after the first has run gives a new one.
+
 ## Run it as a service
 
 A systemd user unit, `~/.config/systemd/user/thurcast-dashboard.service`:

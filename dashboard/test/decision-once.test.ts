@@ -44,19 +44,19 @@ describe("a decision is recorded once for each click", () => {
     });
     return { status: answer.status, body: await answer.json() };
   };
-  const redo = (asset: string) => ({
+  const redo = (asset: string, round = "r1") => ({
     asset,
-    round: "r1",
+    round,
     stage: "concept",
     decision: "redo",
     comment: "wider",
-    seen: Object.values(manifest(asset).rounds.r1?.stages.concept?.outputs ?? {}).map((sha) => sha.slice(0, 12)),
+    seen: Object.values(manifest(asset).rounds[round]?.stages.concept?.outputs ?? {}).map((sha) => sha.slice(0, 12)),
   });
   const comment = (asset: string) => ({ asset, round: "m1", decision: "comment", text: "wider" });
 
   before(async () => {
     world = makeWorld();
-    const assets = ["tin_cup", "tin_bowl", "tin_jug"];
+    const assets = ["tin_cup", "tin_bowl", "tin_jug", "tin_plate"];
     assert.equal(addBatch(world, batch(world, "r1", assets, [stage("concept")])).code, 0);
     assert.equal(cli(world, "run").code, 0);
     const folder = tempDir("dashboard-once");
@@ -129,6 +129,19 @@ describe("a decision is recorded once for each click", () => {
     assert.deepEqual(first.body, { recorded: 1, failed: [] });
     assert.deepEqual(await send("stage-reviews/bulk", "click-6", asked), first);
     assert.equal(entriesOf("reviews.json", "tin_bowl").length, 1);
+  });
+
+  test("two equal redos that both wait give one job, and one asked after the first has run gives a new one", async () => {
+    const roundsOf = () => Object.keys(manifest("tin_plate").rounds);
+    const askAndRun = async (round: string, clicks: string[]) => {
+      for (const click of clicks)
+        assert.equal((await send("stage-reviews", click, redo("tin_plate", round))).status, 200);
+      assert.equal(cli(world, "run").code, 0);
+    };
+    await askAndRun("r1", ["click-8", "click-9"]);
+    assert.equal(roundsOf().length, 2);
+    await askAndRun(roundsOf().at(-1) as string, ["click-10"]);
+    assert.equal(roundsOf().length, 3);
   });
 
   test("a refused decision can be sent again under its id", async () => {
