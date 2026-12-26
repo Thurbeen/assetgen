@@ -147,6 +147,25 @@ describe("what the Pipeline page says is true of the store", {
     assert.match(decision?.source ?? "", /\.glb\?.*still=/, "the model that waits, not the drawing it came from");
   });
 
+  test("the pictures are read again when a hidden tab comes back", async () => {
+    await open();
+    const hide = (hidden: boolean) =>
+      `Object.defineProperty(document, "hidden", { configurable: true, value: ${hidden} });
+       document.dispatchEvent(new Event("visibilitychange"));`;
+    await browser.evaluate(`(() => {
+      const read = window.fetch;
+      window.picturesRead = 0;
+      window.fetch = (...asked) => {
+        if (String(asked[0]).includes("paths?pictures")) window.picturesRead += 1;
+        return read(...asked);
+      };
+      ${hide(true)}
+      ${hide(false)}
+      return true;
+    })()`);
+    await browser.until("window.picturesRead > 0", "the pictures to be read again", 20_000);
+  });
+
   test("a command that rents says so, with the cost of the dry run beside it", async () => {
     await openKiln();
     const { projected_cost: cost } = answer<DryRunReport>(kiln, "batch", "run", "tiles-1", "--dry-run");
