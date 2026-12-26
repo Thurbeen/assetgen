@@ -2,6 +2,7 @@
 name = "thurcast-blender-worker"
 version = "0.1.0"
 description = "The Blender worker of thurcast: one operation per job, files in, files out"
+license = "MIT"
 requires-python = "==3.13.*"
 dependencies = []
 

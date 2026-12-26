@@ -120,4 +120,6 @@ A model or tool joins the pipeline only if its code and weights allow commercial
 - GVHMR and MotionStreamer: their licence excludes entertainment animation;
 - NVIDIA's nvdiffrast and nvdiffrec, which TRELLIS.2 and Pixal3D install by default: non-commercial. Textures are baked in Blender instead.
 
-A GPL tool, such as QuadWild-BiMDF, runs only as a separate process that writes a file thurcast reads; none of its code is linked or imported.
+Two GPL-3.0 packages are imported: Blender (`bpy`) by the `game` stage and the Blender worker, and PyMeshLab by the `shape` stage. The repository holds none of their code, and thurcast's own code stays [MIT](../LICENSE). A bundle of thurcast with these packages must follow the GPL.
+
+Every other GPL tool, such as QuadWild-BiMDF, runs only as a separate process that writes a file thurcast reads; none of its code is linked or imported.

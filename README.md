@@ -79,5 +79,10 @@ Renting is off until you turn it on and set a limit for all rentals together. Be
 - [All docs](docs/README.md)
 - [How a model is made](docs/local-pipeline.md), step by step
 - [The page in your browser](docs/dashboard.md)
-- Licences of the AI models: [on your card](docs/local-pipeline.md#models-and-licences), [rented, for pictures](docs/final-images.md#the-model-and-its-licence), [rented, for shapes](docs/dense-shapes.md#models-and-licences)
 - [Work on Thurcast itself](docs/ci.md)
+
+## Licence
+
+The program is under the [MIT licence](LICENSE). The AI models have their own licences: [on your card](docs/local-pipeline.md#models-and-licences), [rented, for pictures](docs/final-images.md#the-model-and-its-licence), [rented, for shapes](docs/dense-shapes.md#models-and-licences). The fonts of the page have [theirs](dashboard/web/fonts).
+
+The characters, pictures and models shown in the demo video, in the pictures of this README and in the media of the [releases](https://github.com/Thurbeen/thurcast/releases) are not covered by the MIT licence. They stay the property of their owner.

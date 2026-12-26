@@ -1,6 +1,7 @@
 {
   "name": "thurcast-tools",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@biomejs/biome": "2.6.11"
