@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { lock, runnerLockName } from "../../core/src/runner/lock.ts";
 import { addBatch, batch, cli, leaveARunningJob, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -86,6 +87,7 @@ describe("the shell, its navigation and its states", {
   before(async () => {
     const world = busyProject();
     await leaveARunningJob(world);
+    await lock(runnerLockName(world.store), "a runner");
     writeFileSync(
       join(world.store, "_pipeline", "settings.json"),
       JSON.stringify({ version: 2, rentals: { enabled: true } }),

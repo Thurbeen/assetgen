@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { lock, runnerLockName } from "../../core/src/runner/lock.ts";
 import { addBatch, batch, leaveARunningJob, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -29,6 +30,7 @@ describe("the queue position and the running count", () => {
       0,
     );
     await leaveARunningJob(world);
+    await lock(runnerLockName(world.store), "a runner");
     const config = join(tempDir("dashboard-queue"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
     ({ server, base } = await startDashboard(["--config", config]));

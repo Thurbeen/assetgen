@@ -95,6 +95,16 @@ describe("home", () => {
     assert.ok(waiting.every((item) => item.who === "you"));
   });
 
+  test("a step whose runner ended is not said to be stopped by you", () => {
+    const why = "stopped, not finished: its runner ended";
+    const cutShort = step({ state: "stopped", detail: why, cut_short: why });
+    const { blocked } = home(input({ assets: [asset("barrel", run("night-batch", [cutShort]))] }));
+    assert.deepEqual(
+      blocked.map(({ text }) => text),
+      [`Concept images for 1 asset: ${why}`],
+    );
+  });
+
   test("a stopped batch is blocked by you, with the reason", () => {
     const stopped = step({ state: "stopped", detail: "stopped: the GPU is needed for training" });
     const { blocked } = home(input({ assets: [asset("barrel", run("night-batch", [stopped]))] }));

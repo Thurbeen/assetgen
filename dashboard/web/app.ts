@@ -555,6 +555,7 @@ type BatchStanding = {
   reason?: string;
   step?: "release" | "start" | "stop waiting" | "review" | "limits" | "keys" | "rental settings" | "rerun" | "machine";
   later?: string;
+  cut_short?: string;
   refusal?: RefusedStart;
   failedCheck?: { asset: string; stage: string; count: number };
 };
@@ -5328,6 +5329,7 @@ function batchText(batch: BatchStanding, wait: RentalWait | undefined): string {
   if (standing === "failed") return failedText(batch);
   if (step === "release")
     return `<p>Nothing starts until you release it.${reason ? ` <span class="note">${esc(reason)}</span>` : ""}</p>`;
+  if (batch.cut_short) return `<p>${esc(batch.cut_short)}</p>`;
   const isExplainedBelow = standing === "ready to start" && batch.later !== undefined;
   return reason && !isExplainedBelow ? `<p>${esc(reason)}</p>` : "";
 }
