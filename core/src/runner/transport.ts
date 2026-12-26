@@ -38,6 +38,7 @@ const ZOMBIE = "Z";
 export class JobFailure extends Error {}
 export class JobOverdue extends JobFailure {}
 export class MachineSilent extends JobFailure {}
+export class WorkerToldToStop extends JobFailure {}
 
 export type JobRun = {
   dir: string;
@@ -60,15 +61,25 @@ function startTimeOf(pid: number): string | undefined {
   }
 }
 
-function leftWorkerStillRuns(dir: string): boolean {
+function leftWorker(dir: string): number | undefined {
   const pidFile = join(dir, WORKER_PID_FILE);
-  if (!existsSync(pidFile)) return false;
+  if (!existsSync(pidFile)) return undefined;
   const [pid, startTime] = readFileSync(pidFile, "utf8").split(" ");
-  return startTime !== undefined && startTimeOf(Number(pid)) === startTime;
+  return startTime && startTimeOf(Number(pid)) === startTime ? Number(pid) : undefined;
 }
 
 export async function leftWorkerEnds(dir: string) {
-  while (leftWorkerStillRuns(dir)) await sleep(LEFT_WORKER_POLL_MS);
+  while (leftWorker(dir) !== undefined) await sleep(LEFT_WORKER_POLL_MS);
+}
+
+export async function stopLeftWorker(dir: string) {
+  const pid = leftWorker(dir);
+  try {
+    if (pid !== undefined) process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
+  await leftWorkerEnds(dir);
 }
 
 function readResult(dir: string): JobResult | undefined {
@@ -106,12 +117,15 @@ export function spawnAndWait(
   });
 }
 
+const TOLD_TO_STOP = ["SIGTERM", "SIGINT", "SIGHUP"].map((signal) => `signal ${signal}`);
+
 async function runSubprocess(argv: string[], run: JobRun): Promise<JobResult> {
   const { dir } = run;
   const ending = await spawnAndWait([...argv, join(dir, JOB_FILE)], run);
   const result = readResult(dir);
   if (result) return result;
-  throw new JobFailure(`the worker ended with ${ending} and wrote no ${RESULT_FILE}: ${logTail(dir)}`);
+  const Failure = TOLD_TO_STOP.includes(ending) ? WorkerToldToStop : JobFailure;
+  throw new Failure(`the worker ended with ${ending} and wrote no ${RESULT_FILE}: ${logTail(dir)}`);
 }
 
 type Answer = { status: number; body: string };

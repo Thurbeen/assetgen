@@ -17,6 +17,8 @@ import { assetLineText } from "./asset-line-text.ts";
 import type { Comparison, StepFacts } from "./asset-versions.ts";
 import { assetList, type ListedAsset } from "./asset-list.ts";
 import type { Command } from "./cli.ts";
+import { forgetFailure, makeStill } from "../../core/src/model-still.ts";
+import { drawingOf, NOT_RECORDED, recordedModel, smallOf } from "./model-previews.ts";
 import type { Config } from "./config.ts";
 import { wrongUsage } from "./input.ts";
 import { absolute, located } from "./pictures.ts";
@@ -213,6 +215,28 @@ const addModel: Command["run"] = async ({ args, values, scope }): Promise<Added>
   };
 };
 
+type Stills = { made: string[]; had_one: number; without: { asset: string; why: string }[] };
+
+async function fillStills({ config }: Scope, named: string[], isAgain: boolean): Promise<Stills> {
+  const rows = assetList(config).flatMap(({ asset, model }) => (model ? [{ asset, path: model.model }] : []));
+  const unknown = named.find((name) => !rows.some(({ asset }) => asset === name));
+  if (unknown) throw new Refusal(`${unknown} has no 3D model in this project`);
+  const wanted = named.length ? rows.filter(({ asset }) => named.includes(asset)) : rows;
+  const stills: Stills = { made: [], had_one: 0, without: [] };
+  for (const { asset, path } of wanted) {
+    const recorded = recordedModel(config, path);
+    if (recorded && isAgain) await forgetFailure(recorded.sha256);
+    const drawing = recorded ? drawingOf(config, path, recorded) : { why: NOT_RECORDED };
+    if ((recorded?.still && smallOf(config, recorded.still)) || "made" in drawing) stills.had_one++;
+    else {
+      const why = "why" in drawing ? drawing.why : await makeStill(drawing.model);
+      if (why === undefined) stills.made.push(asset);
+      else stills.without.push({ asset, why });
+    }
+  }
+  return stills;
+}
+
 export const ASSET_COMMANDS: Record<string, Command> = {
   "asset list": {
     usage: "asset list",
@@ -245,6 +269,19 @@ export const ASSET_COMMANDS: Record<string, Command> = {
     run: ({ args: [asset, a, b], values, scope }) =>
       compareWithSheet(scope(), { asset: asset as string, a, b, previewsOnly: values.sheet ?? false }),
     line: comparisonLines,
+  },
+  "asset stills": {
+    usage: "asset stills [ASSET...]",
+    help: "make the preview of the current 3D model of every asset that has none, or of each ASSET, ahead of the page that asks for them: one at a time, on the processor of this computer and never on its GPU; the previews are kept in the cache and nothing is written in the store; a model that could not be drawn is left alone until its file changes, or tried once more with --again",
+    run: ({ args, values, scope }) => {
+      storeOf(scope());
+      return fillStills(scope(), args, values.again ?? false);
+    },
+    line: ({ made, had_one, without }: Stills) =>
+      [
+        `${made.length} made, ${had_one} had one, ${without.length} without`,
+        ...without.map(({ asset, why }) => `  ${asset}: ${why}`),
+      ].join("\n"),
   },
   "asset add-model": {
     usage: "asset add-model ASSET MODEL.glb",

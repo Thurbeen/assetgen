@@ -2,6 +2,7 @@ import { pipelineOf } from "../../core/src/pipeline.ts";
 import { ROUTES, type Scope, startOf } from "./api.ts";
 import type { Config } from "./config.ts";
 import { home } from "./home.ts";
+import { stillsMark } from "./model-previews.ts";
 import { monitor } from "./monitor.ts";
 import { forgetPictureSizes } from "./picture-size.ts";
 import { graphAsked } from "./pipeline-track.ts";
@@ -24,7 +25,8 @@ const CLOCK_KEPT_MS = 4000;
 const MONITOR_SHARED_MS = 4000;
 
 export type Answer = { body: string | Buffer; tag: string };
-type Kept = { signature: string; at: number; read: StoreRead; answers: Map<string, Answer> };
+type KeptAnswer = Answer & { mark: string };
+type Kept = { signature: string; at: number; read: StoreRead; answers: Map<string, KeptAnswer> };
 
 function homePage({ dashboard, config }: Scope) {
   const report = steps(config);
@@ -82,16 +84,24 @@ export function keptFor({ dashboard, config }: Scope, writes: number, files = si
 
 const tagged = (body: Answer["body"]): Answer => ({ body, tag: tagOf(body) });
 
-function keptAnswer({ answers }: Kept, name: string, make: () => Answer["body"]): Answer {
-  const answer = answers.get(name) ?? tagged(make());
+function keptAnswer({ answers }: Kept, name: string, make: () => Answer["body"], mark = ""): Answer {
+  const known = answers.get(name);
+  const answer = known?.mark === mark ? known : { ...tagged(make()), mark };
   answers.set(name, answer);
   return answer;
 }
 
+const SHOWS_MODELS = new Set<FromTheStore>(["board", "inbox"]);
+
 const isFromTheStore = (name: ReportName): name is FromTheStore => Object.hasOwn(FROM_THE_STORE, name);
 
 const answerFromTheStore = (kept: Kept, name: FromTheStore, scope: Scope, query = "") =>
-  keptAnswer(kept, `${name}?${query}`, () => JSON.stringify(FROM_THE_STORE[name](scope, new URLSearchParams(query))));
+  keptAnswer(
+    kept,
+    `${name}?${query}`,
+    () => JSON.stringify(FROM_THE_STORE[name](scope, new URLSearchParams(query))),
+    SHOWS_MODELS.has(name) ? stillsMark() : "",
+  );
 
 const monitors = new Map<string, { at: number; state: ReturnType<typeof monitor> }>();
 

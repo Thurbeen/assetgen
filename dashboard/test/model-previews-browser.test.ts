@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
+import { answer, type Side } from "./command-support.ts";
+import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
+import {
+  ADDED,
+  BROKEN,
+  DENSE,
+  LOST,
+  RENDERED,
+  SECOND,
+  type StandInBlender,
+  standInBlender,
+  storeOfModels,
+} from "./model-store.ts";
+
+const chromium = findChromium();
+const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
+const NOT_YET = "The picture, not the model yet";
+const SCREENSHOTS = process.env.PREVIEW_SCREENSHOTS;
+
+const tile = (asset: string) => `document.querySelector('.asset-tile[data-asset="${asset}"]')`;
+const source = (place: string) => `${place}?.querySelector('img')?.getAttribute('src')`;
+const says = (place: string) => `(${place}?.querySelector('.preview-says')?.textContent ?? "")`;
+const boardsAsked = `performance.getEntriesByType('resource').filter(({ name }) => name.endsWith('/api/board')).length`;
+const IS_QUIET = `performance.now() - Math.max(...performance.getEntriesByType('resource').map(({ responseEnd }) => responseEnd)) > 1000`;
+const isDrawn = (place: string) =>
+  `${place}?.querySelector('img')?.complete && ${place}.querySelector('img').naturalWidth > 1`;
+const FITS = "document.documentElement.scrollWidth <= innerWidth";
+
+for (const viewport of [sized("laptop"), sized("phone-390")])
+  describe(`the preview of a 3D model on every card, at ${viewport.width}`, {
+    skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, () => {
+    let at: Side;
+    let blender: StandInBlender;
+    let browser: Browser;
+    let dashboard: RunningDashboard;
+    let page: string;
+
+    const shoot = async (name: string) => {
+      if (!SCREENSHOTS) return;
+      const { data } = await browser.send("Page.captureScreenshot", { format: "png" });
+      mkdirSync(SCREENSHOTS, { recursive: true });
+      writeFileSync(join(SCREENSHOTS, `${name}-${viewport.width}.png`), Buffer.from(String(data), "base64"));
+    };
+
+    before(async () => {
+      blender = standInBlender();
+      at = await storeOfModels(blender);
+      const { id } = answer<{ id: string }>(at, "idea", "add", "--title", "Lamps", "--note", "warm light");
+      answer(at, "asset", "link", DENSE, "--use", id);
+      answer(at, "asset", "link", BROKEN, "--use", id);
+      dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
+      page = `${dashboard.base}/p/demo`;
+      browser = await Browser.launch(chromium as string);
+      await browser.viewport(viewport);
+    });
+    after(async () => {
+      await browser?.close();
+      dashboard?.server.kill();
+    });
+
+    test("a card shows the picture with the mark, then the still, without asking for the list again", async () => {
+      blender.hold();
+      await browser.open(`${page}/assets?type=3d`, isDrawn(tile(DENSE)));
+      assert.equal(await browser.evaluate(says(tile(DENSE))), NOT_YET);
+      assert.equal(await browser.evaluate(says(tile(RENDERED))), "");
+      assert.match(await browser.evaluate(source(tile(RENDERED))), /still\.png/);
+      assert.equal(
+        await browser.evaluate(says(tile(LOST))),
+        "The picture, not the model: the model file is not on this computer",
+      );
+      assert.match(await browser.evaluate(says(tile(ADDED))), /^No preview of the model yet/);
+      assert.ok(await browser.evaluate(`Boolean(${tile(ADDED)}.querySelector('.pic-blank'))`), "a placeholder");
+      assert.ok(await browser.evaluate(FITS), "no sideways scroll");
+      await shoot("assets-before");
+      await browser.until(IS_QUIET, "the page to have loaded all it needs");
+      const asked = await browser.evaluate<number>(boardsAsked);
+      blender.release();
+      for (const asset of [DENSE, SECOND]) {
+        await browser.until(`${source(tile(asset))}?.includes('&still=')`, `the still of ${asset}`, 20_000);
+        assert.equal(await browser.evaluate(says(tile(asset))), "");
+      }
+      assert.equal(await browser.evaluate(boardsAsked), asked, "the list was not asked for again");
+    });
+
+    test("every card says something: a still, or a picture or a placeholder with its reason", async () => {
+      await browser.evaluate(`${tile(BROKEN)}.scrollIntoView()`);
+      await browser.until(`${says(tile(BROKEN))}.includes('holds no mesh')`, "the reason of the broken model", 20_000);
+      await browser.evaluate(`${tile(ADDED)}.scrollIntoView()`);
+      await browser.until(
+        `${source(tile(ADDED))}?.includes('&still=') && ${isDrawn(tile(ADDED))}`,
+        "the still of the added model",
+        20_000,
+      );
+      const silent = `[...document.querySelectorAll('.asset-tile')].filter((one) => !one.querySelector('img') && !one.querySelector('.preview-says')).length`;
+      assert.equal(await browser.evaluate(silent), 0);
+      await shoot("assets-after");
+    });
+
+    test("Review and the Ideas panel show the same preview", async () => {
+      const shown = await browser.evaluate<string>(source(tile(DENSE)));
+      const film = `document.querySelector('.rv-film .inbox-item[data-asset="${DENSE}"]')`;
+      await browser.open(`${page}/review?type=3d&asset=${DENSE}`, film);
+      assert.equal(await browser.evaluate(source(film)), shown);
+      const broken = `document.querySelector('.rv-film .inbox-item[data-asset="${BROKEN}"]')`;
+      assert.match(
+        await browser.evaluate(`${broken}.getAttribute('aria-label')`),
+        /The picture, not the model: Blender/,
+      );
+      assert.equal(await browser.evaluate(`${broken}.querySelector('.film-says').textContent`), "picture");
+      await shoot("review");
+      const card = (asset: string) =>
+        `[...document.querySelectorAll('.idea-assets .asset-tile')].find((one) => one.querySelector('.asset-name').textContent === '${asset}')`;
+      await browser.open(`${page}/ideas`, source(card(DENSE)));
+      assert.equal(await browser.evaluate(source(card(DENSE))), shown);
+      assert.match(await browser.evaluate(says(card(BROKEN))), /^The picture, not the model: Blender/);
+      const spills = `[...document.querySelectorAll('.idea-assets .asset-tile')].filter((one) => one.scrollHeight > one.clientHeight + 1).length`;
+      assert.equal(await browser.evaluate(spills), 0, "the words fit the card");
+      assert.ok(await browser.evaluate(FITS), "no sideways scroll");
+      await browser.evaluate(`${card(BROKEN)}.scrollIntoView({ block: 'center' })`);
+      await shoot("ideas");
+    });
+  });

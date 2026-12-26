@@ -67,6 +67,7 @@ APP_ASSET_VERBS = (
     "steps",
     "versions",
     "compare",
+    "stills",
     "add-model",
     "regenerate",
     "requests",

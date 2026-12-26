@@ -98,6 +98,8 @@ import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
+import { type Modelled, type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
+import { showStill } from "./idea-assets.ts";
 import { NEXT_IN_RECIPE, shownStages, stageDoes } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
@@ -339,7 +341,7 @@ type InboxItem = {
   height: number | null;
   earlier?: { round: string; note: string; pictures: string[] };
   subject?: { picture: string } | { text: string };
-};
+} & Modelled;
 type InboxGroup = {
   stage: string;
   label: string;
@@ -366,7 +368,7 @@ type AssetBoard = {
     next?: string;
     types: ResultType[];
     picture?: string;
-    model?: { model: string; still?: string; made_from?: string; animations: string[] };
+    model?: { model: string; preview: ModelPreview; made_from?: string; animations: string[] };
   }[];
 };
 type ModelVersion = { round: string; stage: string; name: string; path: string };
@@ -2345,8 +2347,14 @@ let assetsShown = ASSET_PAGE;
 function assetTile(t: Tile): string {
   const row = boardRow(t.asset);
   const type = shownType();
-  const path = type === "3d" ? row?.model?.still : (t.image ?? row?.picture);
-  const blank = type === "3d" ? icon("prop") : esc(t.asset.charAt(0).toUpperCase());
+  const preview = type === "3d" ? row?.model?.preview : undefined;
+  const path = t.image ?? row?.picture;
+  const picture =
+    type === "3d"
+      ? modelPicture(preview, icon("prop"))
+      : path
+        ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">`
+        : `<span class="pic-blank" aria-hidden="true">${esc(t.asset.charAt(0).toUpperCase())}</span>`;
   const open = galleryAsset() === t.asset;
   const clips = type === "3d" ? (row?.model?.animations.length ?? 0) : 0;
   const other = otherType(type);
@@ -2355,8 +2363,8 @@ function assetTile(t: Tile): string {
     : "";
   const tick = row ? tickBox(t.asset) : "";
   return `<div class="asset-cell"><a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
-      <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">` : `<span class="pic-blank" aria-hidden="true">${blank}</span>`}</span>
-      <span class="asset-name">${esc(t.asset)}</span>
+      <span class="pic">${picture}</span>
+      <span class="asset-name">${esc(t.asset)}</span>${previewSays(preview)}
       <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}${clips ? `<span class="chip">${clips} ${clips === 1 ? "animation" : "animations"}</span>` : ""}</span>
       ${stageStrip(t.asset)}</a>${tick}${otherSide}</div>`;
 }
@@ -4122,6 +4130,14 @@ function connect() {
     }
     if (!typing) render();
   });
+  source.addEventListener("still", (event) => {
+    const { model, preview } = JSON.parse((event as MessageEvent).data) as { model: string; preview: ModelPreview };
+    for (const row of state.board?.assets ?? []) if (row.model?.model === model) row.model.preview = preview;
+    for (const { items, decided, failed } of state.inbox?.groups ?? [])
+      for (const image of [...items, ...decided, ...failed]) if (image.model === model) image.preview = preview;
+    showStill(model, preview);
+    render();
+  });
   source.onopen = () => {
     if (!state.live && state.lastUpdate) announcer.textContent = "Live updates are back.";
     state.live = true;
@@ -5857,6 +5873,9 @@ const sizeSwitch = () =>
 const GRID_KEYS = `<p class="rv-keys note">Click to select · <kbd>Shift</kbd> click for a range · <kbd>Enter</kbd> opens one · <kbd>A</kbd> approve · <kbd>R</kbd> ask for a redo · <kbd>Z</kbd> undo · <kbd>Esc</kbd> clear · <kbd>G</kbd> one by one</p>`;
 
 function tilePicture(item: InboxItem): TilePicture | undefined {
+  const { preview } = item;
+  if (preview?.shows === "model" && preview.address)
+    return { large: preview.address.replace("w=160", "w=320"), inGame: preview.address };
   const picture = inboxPictures(item)[0];
   if (!picture) return undefined;
   const hasThumbnail = picture.path.endsWith(".png");
@@ -5917,10 +5936,12 @@ function reviewHead(label: string, list: ReviewList, tools = ""): string {
   return `${head(`${countsLine(label, counts)}${gateTabs(label)}${tools}${progressBar(counts)}`)}<div class="rv-switches">${reviewTypes()}${listSwitch(list, counts)}</div>`;
 }
 
-const rowPicture = (path: string | null) =>
-  path
-    ? `<img loading="lazy" src="${esc(path.endsWith(".png") ? small(path, 160) : img(path))}" alt="">`
-    : icon("review");
+const rowPicture = (path: string | null, preview?: ModelPreview) =>
+  preview
+    ? modelPicture(preview, icon("prop"))
+    : path
+      ? `<img loading="lazy" src="${esc(path.endsWith(".png") ? small(path, 160) : img(path))}" alt="">`
+      : icon("review");
 
 function decidedActions(image: DecidedImage, key: string): string {
   if (image.decision === "redo") return "";
@@ -5936,7 +5957,7 @@ function decidedList(images: DecidedImage[]): string[] {
     const key = tileKey(image);
     const asks = state.redoOf === key && image.decision !== "redo";
     return decidedRow(image, {
-      picture: rowPicture(image.picture),
+      picture: rowPicture(image.picture, image.preview),
       when: clock(image.at),
       actions: decidedActions(image, key),
       note: asks ? redoNote(key, image, state.stepNotes[key] ?? "") : "",
@@ -5969,7 +5990,7 @@ function failedList(images: FailedImage[]): string[] {
     const run = state.steps?.assets.find(({ id }) => id === image.asset)?.runs.find((r) => r.batch === image.batch);
     const made = run?.steps.find((step) => step.kind === "stage" && step.stage === image.stage);
     const picture = made?.outputs.find(({ media }) => media === "image")?.path ?? null;
-    return failedRow(image, { picture: rowPicture(picture), ...failedNext(image) });
+    return failedRow(image, { picture: rowPicture(picture, image.preview), ...failedNext(image) });
   });
 }
 
@@ -6096,7 +6117,14 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
     .map((item) => {
       const [picture] = inboxPictures(item);
-      return `<button type="button" class="inbox-item" data-keep="film:${esc(tileKey(item))}" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
+      const { preview } = item;
+      const says = preview?.says ? `: ${preview.says}` : "";
+      const inside = preview
+        ? `${modelPicture(preview, icon("prop"))}${preview.shows === "picture" ? `<span class="film-says" aria-hidden="true">picture</span>` : ""}`
+        : picture
+          ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">`
+          : icon("review");
+      return `<button type="button" class="inbox-item" data-keep="film:${esc(tileKey(item))}" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(`${item.asset}${says}`)}">${inside}</button>`;
     })
     .join("")}</div>${ONE_BY_ONE_KEYS}`;
 }

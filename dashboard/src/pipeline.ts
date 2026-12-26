@@ -18,6 +18,8 @@ import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
 import { reportOf } from "./steps.ts";
+import { previewsInStore } from "./model-previews.ts";
+import { readQueue } from "../../core/src/runner/queue.ts";
 
 const PLACE_NAMES = {
   "local-gpu": "local GPU",
@@ -133,6 +135,7 @@ export function board(config: Config) {
   const report = boardOf(made, pipeline);
   const assets = new Map(made.assets.map((asset) => [asset.id, asset]));
   const finishing = pipeline.stages.at(-1)?.steps ?? [];
+  const previewOf = previewsInStore(config, readQueue(config.store));
   const runUrl = (asset: string, batch: string) =>
     `/p/${config.id}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
@@ -147,7 +150,15 @@ export function board(config: Config) {
         url: runUrl(row.asset, row.batch),
         types: asset ? typesOf(asset) : (["2d"] satisfies ResultType[]),
         ...(picture ? { picture } : {}),
-        ...(model ? { model: { ...model, animations: clipsOfModel(fileIn(config.store, model.model)) } } : {}),
+        ...(model
+          ? {
+              model: {
+                ...model,
+                preview: previewOf(model.model),
+                animations: clipsOfModel(fileIn(config.store, model.model)),
+              },
+            }
+          : {}),
       };
     }),
   };
