@@ -124,7 +124,7 @@ The files are in `~/.cache/thurcast/model-stills` (under `$XDG_CACHE_HOME` when 
 
 ### An opened asset
 
-On Assets, an asset opens over the whole window: its picture, or the model of its current version (read through `GET /file/PATH`) in the [3D viewer](#3d-viewer). `?asset=NAME` opens the same view directly.
+On Assets, an asset opens over the whole window: its picture, or the model of its newest version, else the one its card shows (read through `GET /file/PATH`) in the [3D viewer](#3d-viewer). `?asset=NAME` opens the same view directly.
 
 | Control | Key | What it does |
 | --- | --- | --- |
