@@ -200,6 +200,14 @@ const isHere = ({ place }: RecordedFile) => place !== "missing";
 export const picturesOf = ({ files }: ComparedStep) => files.filter((file) => file.media === "image" && isHere(file));
 const modelsOf = ({ files }: ComparedStep) => files.filter((file) => file.media === "model" && isHere(file));
 
+const RENDER = /^(still|preview|render)[._]/;
+const madeAModel = ({ files }: ComparedStep) => files.some(({ media }) => media === "model");
+
+function stillOfStep(step: ComparedStep): RecordedFile | undefined {
+  const pictures = picturesOf(step);
+  return madeAModel(step) ? pictures.find(({ name }) => RENDER.test(name)) : pictures[0];
+}
+
 export function resultPictures(steps: StepFacts[]): RecordedFile[] {
   const step = steps.findLast((each) => picturesOf(each).length && !modelsOf(each).length);
   return step ? picturesOf(step) : [];
@@ -587,9 +595,8 @@ export function comparisonView(
   const models = left && right ? { a: left, b: right } : undefined;
   const stillOf = (side: "a" | "b", name: string) => {
     const steps = found.steps.flatMap((each) => each[side] ?? []);
-    const drawn = steps.findLast((step) => picturesOf(step).length && !modelsOf(step).length);
     const preview = steps.flatMap(picturesOf).find(({ path }) => path === found[side].preview);
-    const picture = preview ?? (drawn && picturesOf(drawn)[0]);
+    const picture = preview ?? steps.flatMap((step) => stillOfStep(step) ?? []).at(-1);
     const shown = picture
       ? `<img decoding="async" width="640" height="640" src="${esc(drawing.picture(picture.path))}" alt="${name}">`
       : `<span class="pic-blank" aria-hidden="true">${drawing.blank}</span>`;

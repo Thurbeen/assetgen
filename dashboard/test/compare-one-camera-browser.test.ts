@@ -6,7 +6,7 @@ import { after, before, describe, test } from "node:test";
 import { batch, stage, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { addTallAsset, storeOfVersions, TALL, TEXTURED } from "./version-store.ts";
+import { addTallAsset, storeOfVersions, TALL, TEXTURED, WITHOUT_ITS_MODEL } from "./version-store.ts";
 
 const chromium = findChromium();
 const viewportOf = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
@@ -243,14 +243,28 @@ describe("Assets: two versions beside each other with one camera", {
       );
     });
 
+  test("no texture stands for a version whose model is not on this computer", async () => {
+    const sources = "[...document.querySelectorAll('.compare-picture img')].map((e) => decodeURIComponent(e.src))";
+    for (const type of ["2d", "3d"]) {
+      await browser.open(
+        `${assets}?type=${type}&asset=${TALL}&compare=1-${WITHOUT_ITS_MODEL}`,
+        `${sources}.length === 2`,
+      );
+      assert.match((await browser.evaluate<string[]>(sources))[1] ?? "", /picture\/r2\/front\.png/, type);
+    }
+  });
+
   test("a picture and a model, and two pictures, compare as stills and load no model", async () => {
     const STILLS = "document.querySelectorAll('.compare-picture img').length === 2";
-    for (const [pair, type] of [
-      ["1-2", "3d"],
-      ["2-3", "3d"],
-      ["3-5", "2d"],
+    const FILES =
+      "[...document.querySelectorAll('.compare-picture img')].map((e) => decodeURIComponent(new URL(e.src).pathname).split('/').slice(-3).join('/'))";
+    for (const [pair, type, files] of [
+      ["1-2", "3d", ["picture/r1/front.png", "picture/r2/front.png"]],
+      ["2-3", "3d", ["picture/r2/front.png", "shape/r2-2/still.png"]],
+      ["3-5", "2d", ["shape/r2-2/still.png", "game/final-5/still.png"]],
     ] as const) {
       await compare(LAPTOP, pair, STILLS, type);
+      assert.deepEqual(await browser.evaluate(FILES), files, pair);
       assert.equal(await browser.evaluate(`${VIEWS}.length`), 0, pair);
       const asked = "performance.getEntriesByType('resource').filter(({ name }) => name.includes('.glb')).length";
       assert.equal(await browser.evaluate(asked), 0, pair);

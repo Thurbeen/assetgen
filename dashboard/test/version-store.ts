@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sha256Of } from "../../core/src/references/library.ts";
 import { writeRiggedModel } from "../../core/test/mesh/rigged.ts";
@@ -235,6 +235,7 @@ export async function storeOfVersions(otherAssets = 0): Promise<{ world: World; 
 }
 export const TALL = "street-lamp";
 export const TEXTURED = 3;
+export const WITHOUT_ITS_MODEL = 4;
 
 export async function addTallAsset(world: World) {
   const folder = scratchFolder();
@@ -254,6 +255,14 @@ export async function addTallAsset(world: World) {
         { stage: "shape", from: ["picture/r2/front.png"], files: { "base_color.png": texture, "model.glb": model } },
       ],
     },
+    "r2-2": {
+      version: WITHOUT_ITS_MODEL,
+      at: at(4),
+      steps: [
+        { stage: "shape", from: ["picture/r2/front.png"], files: { "base_color.png": texture, "model.glb": model } },
+      ],
+    },
   });
+  rmSync(join(world.store, TALL, "shape", "r2-2", "model.glb"));
   listAssets(world, [TALL]);
 }
