@@ -937,7 +937,7 @@ async function loadInbox() {
   if (asked < inboxShown) return;
   inboxShown = asked;
   state.inbox = keepingPlaces(inbox);
-  dropEmptyStep();
+  settleReviewAddress();
 }
 
 async function loadTimeline(force: boolean) {
@@ -3300,14 +3300,20 @@ function forgetEmptyLists() {
     ]),
   );
   for (const scope of defaultModes.keys()) if (!waiting.has(scope)) defaultModes.delete(scope);
-  dropEmptyStep();
+  settleReviewAddress();
 }
 
-function dropEmptyStep() {
+function settleReviewAddress() {
+  if (route() !== "inbox") return;
   const params = filters();
-  if (route() !== "inbox" || !params.has("list") || reviewStep() !== undefined) return;
-  params.delete("list");
-  history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
+  const before = params.toString();
+  for (const [key, value] of [
+    ["list", reviewStep()],
+    ["type", reviewType()],
+  ] as const)
+    value === undefined ? params.delete(key) : params.set(key, value);
+  if (params.toString() !== before)
+    history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
 }
 
 const imageCount = (n: number) => `${n} ${n === 1 ? "image" : "images"}`;
@@ -3650,6 +3656,7 @@ function showList(label: string | undefined, list: ReviewList = "waiting") {
   );
   if (list !== "waiting" || (label && isEmpty)) params.set("show", list);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
+  settleReviewAddress();
   state.inboxView = 0;
   render();
 }
@@ -6100,12 +6107,25 @@ function inboxPictures(item: InboxItem): Picture[] {
     }));
 }
 
-const itemsOfAsked = () => {
-  const asset = filters().get("asset");
-  return (state.inbox?.groups ?? []).flatMap(({ label, items }) =>
-    items.flatMap((item) => (item.asset === asset ? [{ item, label }] : [])),
+function namedByAddress(items: Listed[], leftOut: Listed[]): Listed[] {
+  const [asset, batch, stage] = ["asset", "batch", "stage"].map((key) => filters().get(key));
+  const own = items.filter(({ item }) => item.asset === asset);
+  const inItsBatch = own.filter(({ item }) => item.batch === batch);
+  const exact = inItsBatch.filter(({ item }) => item.stage === stage);
+  if (exact.length) return exact;
+  const replaced = leftOut.filter(
+    ({ item }) => item.asset === asset && item.batch === batch && (stage === null || item.stage === stage),
   );
-};
+  if (stage !== null && replaced.length) return replaced;
+  if (inItsBatch.length) return inItsBatch;
+  return replaced.length ? replaced : own;
+}
+
+const itemsOfAsked = () =>
+  namedByAddress(
+    (state.inbox?.groups ?? []).flatMap(({ label, items }) => items.map((item) => ({ item, label }))),
+    (state.inbox?.replaced ?? []).map(listedReplaced),
+  );
 
 type ReviewFilter = { type?: ResultType; step?: string };
 
@@ -6220,19 +6240,7 @@ function listedInInbox(): Listed | undefined {
   const items = waitingItems();
   const shown = stillShown(items);
   if (shown) return shown;
-  const asked = filters().get("asset");
-  if (asked !== null) {
-    const own = items.filter(({ item }) => item.asset === asked);
-    const batch = filters().get("batch");
-    const stage = filters().get("stage");
-    const replaced = replacedItems().find(
-      (item) => item.asset === asked && item.batch === batch && (stage === null || item.stage === stage),
-    );
-    const named = own.find(({ item }) => item.batch === batch && item.stage === stage);
-    if (named) return named;
-    if (stage !== null && replaced) return listedReplaced(replaced);
-    return own.find(({ item }) => item.batch === batch) ?? (replaced ? listedReplaced(replaced) : own[0]);
-  }
+  if (filters().has("asset")) return namedByAddress(items, replacedItems().map(listedReplaced))[0];
   return items[0];
 }
 

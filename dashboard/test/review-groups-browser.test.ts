@@ -293,4 +293,58 @@ describe("a step of Review that makes pictures and models is in both groups", {
     assert.match((await texts("[data-held]"))[0] ?? "", new RegExp(`Approved ${tiles} images`));
     await browser.key("z");
   });
+
+  describe("with a step that has only models, a left-out model and an asset with both", () => {
+    before(() => {
+      const both = [
+        stage("concept", { label: "Drafts", gate: "owner", params: { files: ["concept.png"] } }),
+        stage("shape", { label: "Shape", gate: "owner", params: { files: ["try-1.glb"] } }),
+      ];
+      const tub = (seed: number) => [
+        stage("shape", { label: "Shape", gate: "owner", params: { seed, files: ["try-1.glb"] } }),
+      ];
+      for (const spec of [
+        batch(world, "jug-1", ["jug"], both),
+        batch(world, "tub-1", ["tub"], tub(1)),
+        batch(world, "tub-2", ["tub"], tub(2), { round: "r2" }),
+      ])
+        assert.equal(addBatch(world, spec).code, 0);
+      assert.equal(cli(world, "run").code, 0);
+    });
+
+    test("an address opens the step it names, also beside a filter that does not hold it", async () => {
+      const shown = "document.querySelector('.inbox-detail h2')";
+      for (const named of ["asset=tub&batch=tub-1&stage=shape", "asset=jug&batch=jug-1&stage=shape"])
+        for (const filter of ["", "list=Shape&", "list=Drafts&", "type=2d&", "type=2d&list=Drafts&"]) {
+          await browser.open(page(`/review?${filter}${named}`), `${shown} || document.querySelector('.inbox-missing')`);
+          const open = await texts(".inbox-detail h2, .inbox-gate, [data-replaced]");
+          assert.ok(
+            open.includes(named.slice(6, 9)) && open.includes("Shape · round r1"),
+            `${filter}${named}: ${open}`,
+          );
+          assert.equal(open.length, named.includes("tub") ? 3 : 2, `${filter}${named}: ${open}`);
+        }
+    });
+
+    test("a picture that reaches the step of the model on screen takes neither the page nor the note", async () => {
+      await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
+      await browser.open(page("/review?list=Shape"), NOTE);
+      const [asset] = await texts(".inbox-detail h2");
+      const filter = await browser.evaluate("location.search");
+      assert.equal(filter, "?list=Shape&type=3d");
+      const pictures = Number((await texts('.rv-types [data-value="2d"] .count'))[0]);
+      await browser.evaluate(`${NOTE}.focus()`);
+      await browser.type("darker");
+      add("shape-pictures-1", ["quill"], "shape", "Shape");
+      await browser.until(
+        `Number(document.querySelector('.rv-types [data-value="2d"] .count').textContent) === ${pictures + 1}`,
+        "the new picture to be counted",
+        LIVE_UPDATE_MS,
+      );
+      assert.deepEqual(await texts(".inbox-detail h2"), [asset]);
+      assert.equal(await browser.evaluate(`${NOTE}.value`), "darker");
+      assert.deepEqual(await pressed(), ["Shape 2", "3D 4"]);
+      await browser.evaluate("localStorage.clear()");
+    });
+  });
 });
