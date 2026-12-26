@@ -33,6 +33,13 @@ const TAB = `document.querySelector('.idea-tabs a[aria-current="page"]')?.textCo
 const DOT = `document.querySelector('.side-nav a[data-entry="Ideas"] .waits-dot')`;
 const VERSIONS = `[...document.querySelectorAll(".direction-card h2")].map((h) => h.textContent)`;
 const CORAL = `[...document.querySelectorAll("main .btn.approve")].map((b) => b.textContent.trim())`;
+const WEARS_CORAL = `(() => {
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.color = "var(--coral)";
+  const coral = getComputedStyle(probe).color;
+  probe.remove();
+  return getComputedStyle(document.querySelector("main .btn.approve")).backgroundColor === coral;
+})()`;
 const button = (action: string) => `main [data-action="direction-${action}"]`;
 
 describe("the Direction tab", {
@@ -211,6 +218,59 @@ describe("the Direction tab", {
     await openTab(`/ideas that lead changed/.test(${MAIN})`);
     assert.equal(await browser.evaluate(`document.querySelector('${button("confirm")}').disabled`), true);
     assert.equal(await browser.evaluate(`document.querySelector('${button("dismiss")}').disabled`), false);
+    assert.equal(await browser.evaluate(WEARS_CORAL), true, "an action that cannot run stays coral");
+  });
+
+  test("a direction in force whose leading ideas changed says so, and a proposal marks its new ones", async () => {
+    await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    await lead("Ember", "#c82828");
+    await openTab(`/changed since this was confirmed/.test(${MAIN})`);
+    const { palette, ...others } = RULES;
+    const colours = palette.map(({ name, hex }) => ({ hex, name }));
+    await proposeDirection(store, { ...others, palette: colours }, "agent painter");
+    await openTab(`document.querySelector('${button("confirm")}')`);
+    assert.doesNotMatch(await browser.evaluate<string>(MAIN), /changed since/);
+    assert.deepEqual(
+      await browser.evaluate(
+        `[...document.querySelectorAll(".direction-part:has(.is-changed)")].map((part) => part.dataset.part)`,
+      ),
+      ["references"],
+    );
+  });
+
+  test("with only dismissed versions the tab says there is none, and keeps them in the history", async () => {
+    await lead("Lagoon", "#19827d");
+    const { version } = await proposeDirection(store, RULES, "agent painter");
+    await decideDirection(store, version, "dismissed", by);
+    await openTab("document.querySelector('.empty-state')");
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('.direction-history').textContent"),
+      /v1dismissed/,
+    );
+  });
+
+  test("a dashboard that takes no changes shows the proposal, with both decisions off and the reason", async () => {
+    await lead("Lagoon", "#19827d");
+    await proposeDirection(store, RULES, "agent painter");
+    const config = fileOf("dashboard.json", { projects: [{ id: "orchard", name: "Orchard", store }] });
+    const closed = await startDashboard(["--config", config]);
+    try {
+      await browser.open(
+        `${closed.base}/p/orchard/ideas?tab=direction`,
+        `document.querySelector('${button("confirm")}')`,
+      );
+      assert.deepEqual(
+        await browser.evaluate(`[...document.querySelectorAll(".direction-acts button")].map((b) => b.disabled)`),
+        [true, true],
+      );
+      assert.match(
+        await browser.evaluate<string>("document.querySelector('.action-reason').textContent"),
+        /fleet\.access/,
+      );
+    } finally {
+      closed.server.kill();
+    }
   });
 
   test("leading ideas that change while the dialog is open refuse the confirmation, with the reason", async () => {
@@ -227,6 +287,9 @@ describe("the Direction tab", {
     );
     assert.equal(confirmed(), undefined);
     assert.notEqual(await browser.evaluate("document.activeElement.tagName"), "BODY");
+    await proposeDirection(store, RULES, "agent painter");
+    await browser.until(`document.querySelector('.direction-card[data-version="2"]')`, "the new proposal", 15_000);
+    assert.equal(await browser.evaluate(`document.querySelector('main [role="alert"]')`), null, "the reason is gone");
   });
 
   test("Settings shows the direction in force and links to it", async () => {

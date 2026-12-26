@@ -52,6 +52,7 @@ export async function loadDirection(): Promise<boolean> {
   const reason = res.ok ? "" : (answer.error ?? `the dashboard answered ${res.status}`);
   if (reason === unreadable && (reason || JSON.stringify(answer) === JSON.stringify(found))) return false;
   unreadable = reason;
+  refused = "";
   if (!reason) found = answer;
   return true;
 }
@@ -130,18 +131,21 @@ const swatches = (palette: Rules["palette"]) =>
 
 function decisions({ version }: Version): string {
   const blocked = blockedBy();
-  const off = (when: boolean) => (working || when ? " disabled" : "");
-  const act = (decision: string, label: string, tone: string, disabled: string) =>
-    `<button type="button" class="btn ${tone}" data-action="direction-${decision}" data-value="${version}"${disabled}>${label}</button>`;
-  return `<div class="direction-acts">${act("confirm", `Confirm direction v${version}`, "approve", off(blocked !== "" || found?.pins_changed === true))}${act("dismiss", "Dismiss", "ghost", off(blocked !== ""))}</div>${blocked ? `<p class="action-reason muted">${esc(blocked)}</p>` : ""}`;
+  const cannotConfirm = blocked !== "" || found?.pins_changed === true;
+  const act = (decision: string, label: string, tone: string, off: boolean) =>
+    `<button type="button" class="btn ${tone}" data-action="direction-${decision}" data-value="${version}"${off ? " disabled" : ""}>${label}</button>`;
+  return `<div class="direction-acts">${act("confirm", `Confirm direction v${version}`, cannotConfirm ? "approve main-action" : "approve", working || cannotConfirm)}${act("dismiss", "Dismiss", "ghost", working || blocked !== "")}</div>${blocked ? `<p class="action-reason muted">${esc(blocked)}</p>` : ""}`;
 }
+
+const contentOf = ({ rules, references }: Version, part: Part) => {
+  if (part === "references") return JSON.stringify(references);
+  return JSON.stringify(part === "palette" ? rules.palette.map(({ name, hex }) => [name, hex]) : rules[part]);
+};
 
 function card(shown: Version, page: string): string {
   const { version, rules, references } = shown;
   const waits = shown === found?.waiting;
   const before = waits ? found?.in_force : null;
-  const contentOf = (from: Version, part: Part) =>
-    JSON.stringify(part === "references" ? from.references : from.rules[part]);
   const part = (name: Part, label: string, content: string) =>
     `<section class="direction-part" data-part="${name}"><h3>${label}${before && contentOf(shown, name) !== contentOf(before, name) ? ` <span class="is-changed">changed from v${before.version}</span>` : ""}</h3>${content}</section>`;
   const chip = waits ? ["waiting-for-you", "Waiting for you"] : ["done", "In force"];
