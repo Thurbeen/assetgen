@@ -92,7 +92,7 @@ Some pictures are made from the store and kept outside it, in `~/.cache/thurcast
 | Folder | Holds |
 | --- | --- |
 | `thumbnails/` | the small sizes of pictures |
-| `model-stills/` | `<sha256 of the model file>.<maker>.png`, the [preview](dashboard.md#preview-of-a-3d-model) of a model, or the same name in `.json` with the reason it could not be drawn. `<maker>` changes when the look of the previews does |
+| `model-stills/` | `<sha256 of the model file>.<maker>.png`, the [preview](dashboard.md#preview-of-a-3d-model) of a model, or the same name in `.json` with the reason it could not be drawn. `<maker>` changes when the look of the previews does, and is `look-2-glow` for a model with a glow texture; a failure keeps `look-2` for every model |
 | `model-still-jobs/` | the work folder of the still being drawn, removed when it ends; one that a killed process left is removed before the next drawing |
 
 ## Layout

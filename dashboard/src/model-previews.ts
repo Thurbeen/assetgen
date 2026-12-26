@@ -5,12 +5,11 @@ import { ContractError } from "../../core/src/contract.ts";
 import type { Manifest } from "../../core/src/documents.ts";
 import {
   failureOf,
-  isStillMade,
   lightEnough,
   type ModelFile,
-  STILL_MAKER,
-  stillFile,
+  type Still,
   stillFolder,
+  stillOf,
   whyNothingCanDraw,
 } from "../../core/src/model-still.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
@@ -36,7 +35,7 @@ export type ModelPreview = {
   says: string | null;
 };
 
-type Drawing = { made: string } | { why: string } | { model: ModelFile };
+type Drawing = Still | { why: string } | { model: ModelFile };
 type PreviewOf = (path: string) => ModelPreview;
 
 const NOT_THE_MODEL = "The picture, not the model";
@@ -59,9 +58,14 @@ export function smallOf({ id, store }: Config, path: string): SmallPreview | und
 }
 
 export function drawingOf({ store }: Config, path: string, { sha256, lighter }: RecordedModel): Drawing {
-  if (isStillMade(sha256)) return { made: stillFile(sha256) };
-  const files = [path, ...(lighter && lighter !== path ? [lighter] : [])].map((each) => fileIn(store, each));
-  const drawable = lightEnough(files);
+  const toDraw = () =>
+    lightEnough([path, ...(lighter && lighter !== path ? [lighter] : [])].map((each) => fileIn(store, each)));
+  const still = stillOf(sha256, () => {
+    const found = toDraw();
+    return "file" in found ? found.file : undefined;
+  });
+  if (still) return still;
+  const drawable = toDraw();
   if ("why" in drawable) return drawable;
   const model = { sha256, file: drawable.file };
   const why = failureOf(model) ?? whyNothingCanDraw();
@@ -75,7 +79,7 @@ function previewOfModel(config: Config, path: string, recorded: RecordedModel | 
   if ("made" in drawing)
     return {
       shows: "model",
-      address: `${address}&still=${recorded.sha256.slice(0, KEY_SHOWN)}-${STILL_MAKER}`,
+      address: `${address}&still=${recorded.sha256.slice(0, KEY_SHOWN)}-${drawing.maker}`,
       tag: pictureTag(versionOf(drawing.made, PREVIEW_WIDTH)),
       says: null,
     };
