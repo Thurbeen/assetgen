@@ -51,6 +51,7 @@ function removeCopy(store: string, path: string, sha256: string | undefined): st
   if (bulk === undefined) return "no bulk folder is given, so this may be the only one";
   if (!isTheFile(join(bulk, path), sha256)) return "the bulk folder does not have the same file now";
   if (!isTheFile(copy, sha256)) return "it was changed since it was copied";
+  if (existsSync(asideOf(copy))) return "a file that an earlier undo moved aside is still there and is not the same";
   return removeUnlessItIsTheOnlyFile(copy, join(bulk, path), sha256);
 }
 

@@ -288,22 +288,24 @@ test("a mount of the project folder that still answers for the moved file does n
   assert.equal(existsSync(copy), true);
 });
 
+type Bulk = "away" | "present" | "the project folder itself";
+
 test("a file left aside stays when it may be the last one: the copy is a link to it, or one of the two was changed", () => {
   const picture = pictureOf("lantern");
-  const leftAside = (repair: (copy: string, aside: string) => void) => {
+  const afterAnUndoOf = (repair: (copy: string, aside: string) => void, bulkIs: Bulk) => {
     const { store, bulk } = storeWithABulkFolder(["lantern"]);
     const { call } = approve(store, "lantern");
     const copy = join(store, picture);
     const aside = `${copy}.being-removed`;
-    const drawn = readFileSync(copy, "utf8");
     renameSync(copy, aside);
     repair(copy, aside);
-    const [before, atCopy] = [readFileSync(aside, "utf8"), readFileSync(copy, "utf8")];
-    renameSync(bulk, `${bulk}-away`);
+    const read = () => [copy, aside].map((path) => existsSync(path) && readFileSync(path, "utf8"));
+    const before = read();
+    if (bulkIs !== "present") renameSync(bulk, `${bulk}-away`);
+    if (bulkIs === "the project folder itself") symlinkSync(store, bulk);
     const { copies_removed, copies_left } = undo(store, call);
-    assert.deepEqual([copies_removed, existsSync(aside) && readFileSync(aside, "utf8")], [[], before]);
-    assert.equal(readFileSync(copy, "utf8"), atCopy);
-    return [before === drawn, copies_left[0]?.reason ?? ""] as const;
+    assert.deepEqual([copies_removed, read()], [[], before], `${repair.name}, bulk folder ${bulkIs}`);
+    assert.match(copies_left[0]?.reason ?? "", /one\.png\.being-removed is beside it/);
   };
   const repairs = {
     link: (copy: string, aside: string) => symlinkSync(aside, copy),
@@ -313,6 +315,6 @@ test("a file left aside stays when it may be the last one: the copy is a link to
       writeFileSync(aside, "changed since");
     },
   };
-  for (const repair of Object.values(repairs))
-    assert.match(leftAside(repair)[1], /one\.png\.being-removed is beside it/);
+  for (const bulkIs of ["away", "present", "the project folder itself"] as const)
+    for (const repair of Object.values(repairs)) afterAnUndoOf(repair, bulkIs);
 });
