@@ -552,14 +552,15 @@ test("a batch that is refused now changes no answer: status and the version line
   cli(world, "run");
   say(world, "kettle", 1, "game");
   const at = { world, config: configFileOf(world) };
-  const line = () => lines(at, "asset", "versions", "kettle").match(/covered by the 3D approval of Version 1/)?.[0];
-  assert.ok(line());
+  const line = () => lines(at, "asset", "versions", "kettle");
+  const before = line();
+  assert.match(before, /^ *1 .* approved /m);
 
   const file = join(world.store, "_pipeline", "queue", "b1.json");
   const entry = JSON.parse(readFileSync(file, "utf8"));
   entry.batch.stages.at(-1).placement = "rented";
   writeFileSync(file, JSON.stringify(entry));
 
-  assert.ok(line());
+  assert.equal(line(), before);
   assert.deepEqual(answer<{ waiting: unknown[] }>(at, "status").waiting, []);
 });

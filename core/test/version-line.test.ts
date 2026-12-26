@@ -187,50 +187,95 @@ describe("the versions of an asset as one line", () => {
     assert.deepEqual([only(later.versions, 3).why, only(later.versions, 3).fault], [null, null]);
   });
 
-  describe("a version whose 3D result is approved", () => {
-    const approvedOn = (day: number, stage = "shape"): Review => ({
+  describe("a version whose 3D result a person approved", () => {
+    const on = (day: number) => `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`;
+    const approval = (day: number, by = "owner", stage = "shape"): Review => ({
       ...redo("r1", ""),
       stage,
       decision: "approved",
-      at: `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`,
+      by,
+      at: on(day),
     });
+    const redoOn = (day: number, stage = "picture"): Review => ({ ...redo("r1", "taller"), stage, at: on(day) });
     const shape: Step = { files: ["model.glb"], state: "approved" };
-    const stop = { at: "2026-11-02T10:00:00.000Z", reason: "the limit was reached" };
-    const besides: Record<string, Step> = {
-      "a redo of its picture": { ...picture(1), state: "redo" },
-      "a failed step": { state: "failed", error: "out of GPU memory" },
-      "a stopped step": { state: "stopped", stop },
-      "a step that only its checks passed": picture(1),
-    };
+    const redone: Step = { ...picture(1), state: "redo" };
+    const failed: Step = { state: "failed", error: "out of GPU memory" };
+    const stopped: Step = { state: "stopped", stop: { at: on(2), reason: "the limit was reached" } };
+    const usesTheModel = { from: ["shape/r1/model.glb"] };
+    const stateWith = (steps: Record<string, Step>, reviews: Review[]) =>
+      lineOf({ r1: { day: 1, steps } }, reviews).versions[0]?.state;
 
-    test("is approved, whatever a step before it says, and it is the current one", () => {
-      for (const [what, step] of Object.entries(besides)) {
-        const steps = { picture: step, shape };
-        const { versions, current } = lineOf(
-          { r1: { day: 1, version: 1, steps: { shape: { files: ["old.glb"] } } }, r2: { day: 2, version: 2, steps } },
-          [redo("r2", "taller"), { ...approvedOn(3), round: "r2" }],
-        );
-        assert.deepEqual([only(versions, 2).state, current], ["approved", 2], what);
-      }
+    test("is approved, whatever a step before it says or a later step that asks nothing", () => {
+      const cases: [string, Record<string, Step>, Review[]][] = [
+        ["redo of the picture", { picture: redone, shape }, [redoOn(2)]],
+        ["failed step", { badge: failed, shape }, []],
+        ["stopped step", { badge: stopped, shape }, []],
+        ["later render", { shape, clay: { files: ["still.png"], ...usesTheModel } }, []],
+        [
+          "later model on checks",
+          { picture: redone, shape, game: { files: ["game.glb"], ...usesTheModel } },
+          [redoOn(2)],
+        ],
+        ["later QA", { shape, qa: { state: "qa-passed", ...usesTheModel } }, []],
+      ];
+      assert.deepEqual(
+        cases.map(([what, steps, reviews]) => [what, stateWith(steps, [...reviews, approval(3)])]),
+        cases.map(([what]) => [what, "approved"]),
+      );
     });
 
-    test("has failed when a step after the approved model failed", () => {
-      const steps = { shape, polish: besides["a failed step"] as Step };
-      const [version] = lineOf({ r1: { day: 1, steps } }, [approvedOn(3)]).versions;
-      assert.deepEqual([version?.state, version?.fault?.said], ["failed", "out of GPU memory"]);
+    test("says what came after the approval", () => {
+      const startedOn = (day: number) => ({ run: { started_at: on(day) } }) as Partial<Step>;
+      const cases: [string, Record<string, Step>, Review[]][] = [
+        ["redo asked", { picture: redone, shape }, [redoOn(4)]],
+        ["redo asked", { picture: redone, shape }, [redoOn(3)]],
+        ["redo asked", { shape: { ...shape, state: "redo" } }, [redoOn(4, "shape")]],
+        ["failed", { shape, game: { ...failed, ...usesTheModel } }, []],
+        ["stopped", { shape, game: { ...stopped, ...usesTheModel } }, []],
+        ["failed", { badge: { ...failed, ...startedOn(4) }, shape }, []],
+        ["running", { shape, game: { state: "running", ...usesTheModel } }, []],
+        ["queued", { shape, game: { state: "queued", ...usesTheModel } }, []],
+      ];
+      assert.deepEqual(
+        cases.map(([, steps, reviews]) => stateWith(steps, [approval(3), ...reviews])),
+        cases.map(([state]) => state),
+      );
     });
 
-    test("asks for a redo again when the redo of its picture came after the approval", () => {
-      const steps = { picture: besides["a redo of its picture"] as Step, shape };
-      const [version] = lineOf({ r1: { day: 1, steps } }, [approvedOn(1), redo("r1", "taller")]).versions;
-      assert.equal(version?.state, "redo asked");
+    test("is not approved while a later model waits for the person", () => {
+      const manifest = manifestOf({
+        r1: { day: 1, steps: { shape, game: { files: ["game.glb"], ...usesTheModel } } },
+      });
+      const asked = whatReviewAsks("lantern", versionsOf(manifest), {
+        waiting: [{ round: "r1", stage: "game" }],
+        settled: [],
+        approvedIn3d: [],
+      });
+      assert.equal(versionLine(manifest, [approval(3)], asked).versions[0]?.state, "checked");
     });
 
-    test("runs while a step of it runs", () => {
-      const [version] = lineOf({ r1: { day: 1, steps: { shape, polish: { state: "running" } } } }, [
-        approvedOn(1),
-      ]).versions;
-      assert.equal(version?.state, "running");
+    test("an agent's choice does not hide the redo of the person or a failed step, and neither does an approval that no longer counts", () => {
+      const waits: Step = { ...shape, state: "checked" };
+      assert.deepEqual(
+        [
+          stateWith({ picture: redone, shape }, [redoOn(2), approval(3, "session abc")]),
+          stateWith({ badge: failed, shape }, [approval(3, "session abc")]),
+          stateWith({ picture: redone, shape: waits }, [redoOn(2)]),
+          stateWith({ picture: redone, shape: waits }, [redoOn(2), approval(3)]),
+        ],
+        ["redo asked", "failed", "redo asked", "redo asked"],
+      );
+    });
+
+    test("still tells the fault, and does not change which version is current", () => {
+      const rounds = {
+        r1: { day: 1, version: 1, steps: { shape: { files: ["old.glb"] } } },
+        r2: { day: 2, version: 2, steps: { badge: failed, shape } },
+      };
+      const { versions, current } = lineOf(rounds, [{ ...approval(3), round: "r2" }]);
+      const { state, fault } = only(versions, 2);
+      assert.deepEqual([state, fault?.said, current], ["approved", "out of GPU memory", 1]);
+      assert.equal(currentModel(manifestOf(rounds)), "lantern/shape/r1/old.glb");
     });
   });
 
