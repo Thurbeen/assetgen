@@ -1,49 +1,64 @@
 # Thurcast
 
-<img src="brand/icon.svg" width="96" height="96" alt="">
+<img src="brand/icon.svg" width="72" height="72" alt="">
 
-Thurcast turns a text prompt, or a concept image, into a game-ready low-poly 3D model on one local GPU. It draws a concept, redraws it from the other sides, cuts each view out, builds a mesh from them, and bakes a light model (2,000 triangles by default) that carries its detail in a texture, a normal map and an outline. It uses open-weight models only: no paid service and no account.
+**Tell your coding agent what your game needs. Approve the picture. Get a 3D model you can use.**
 
-A web dashboard follows every run step by step, and a person reviews and approves the drawn views there.
+Thurcast is a workshop for game assets that runs on your computer. Your agent does the work from the chat, and a page in your browser shows every picture, model and version.
 
-## Pipeline
+## What it does for you
 
-```text
-prompt ──► concept ──► views ──────────► cutout ──► shape ──► game ──► game.glb
-image  ─┘  FLUX.2     FLUX.2 klein:      BiRefNet   TripoSG   Blender: decimate, UV unwrap,
-           klein 4B   back, left, right             1.5B      texture bake, normal map,
-                                                              outline, humanoid rig
-                           │
-                           └──► dashboard: pipeline, review, assets
-```
+### Start with a sentence
 
-Each stage runs as its own process and records its params, outputs and checks, so the GPU is free between stages and a stage can be re-run alone.
+Ask for a character or a prop in the chat you already use. Your agent collects ideas, proposes an art direction and draws the pictures.
 
-## Quick start
+### You decide what goes on
 
-[`examples/tabletop`](examples/tabletop/README.md) is a made-up board-game project. Its demo runs the concept and views stages on the image worker's stand-in model, which draws flat test pictures and needs no GPU. It needs Node 26 or later and [uv](https://docs.astral.sh/uv/).
+You confirm the direction, approve the pictures and approve the models, in the chat or on the page. Say what is wrong, and you get a new version. The old ones stay.
+
+### Look at it from every side
+
+Turn the model, see its mesh and its texture, and play its movements in the browser. The result is a `.glb` file, which game engines and Blender open.
+
+### Rent a big GPU, with a limit
+
+Small models are made on your own graphics card. For detailed ones, Thurcast can rent a GPU and delete the machine when the work is done. You set the most it may spend.
+
+## Try it
+
+This example needs no graphics card and no account. It draws flat test pictures, so you can look around first. You need git, [Node 26 or later](https://nodejs.org/) and [uv](https://docs.astral.sh/uv/).
 
 ```sh
+git clone https://github.com/Thurbeen/thurcast.git && cd thurcast
 (cd workers/klein && uv sync --locked)
 (cd core && npm ci) && (cd dashboard && npm ci && npm run build)
-node examples/tabletop/demo.ts /tmp/tabletop          # a new folder
-node dashboard/src/server.ts --config /tmp/tabletop/_pipeline/dashboard.json
+node examples/tabletop/demo.ts ~/tabletop          # a new folder
+node dashboard/src/server.ts --config ~/tabletop/_pipeline/dashboard.json
 ```
 
-Then open <http://127.0.0.1:8780>: Ideas collects what the project should look like, Pipeline the steps that ran, Review every decision waiting for you, Assets every asset, and Activity each step of the run.
+Open <http://127.0.0.1:8780>.
 
-To run the real models on an NVIDIA GPU (measured on an RTX 2080, 8 GB):
+To make real models, [set up your graphics card](docs/local-pipeline.md#install): Linux and an NVIDIA card with 8 GB or more. Then give your coding agent the command and the skill:
 
 ```sh
-uv sync
-uv run thurcast setup        # model code and weights, about 30 GB
-uv run thurcast asset new dwarf --prompt "a stocky dwarf blacksmith with a leather apron" --run
+uv tool install --editable .
+npx skills add Thurbeen/thurcast
 ```
 
-## Docs
+## What it costs
 
-[docs/README.md](docs/README.md) lists every page: install, the stages and their outputs, storage, rented GPUs, CI and the private-content check. `thurcast capabilities --json` lists every page, file, command and route.
+| | |
+| --- | --- |
+| Thurcast | Nothing. No account. |
+| Models on your own graphics card | Nothing. They are open-weight models. |
+| A rented GPU | What the provider bills. One [measured run](docs/dense-shapes.md#time-and-cost) made 12 detailed shapes for $0.73, on a GPU at $0.59 an hour. |
 
-## Contributing
+Renting is off until you turn it on and set a limit for all rentals together. Before Thurcast asks for a machine, it checks the expected cost, and it does not rent when that would pass your limit. A machine also has a longest running time. Your agent starts no rental until you allow it an amount, and the commands that change your limits are for a person only. [How the limits work](docs/rental.md)
 
-`just gate` runs every check CI runs; [docs/ci.md](docs/ci.md) lists them. [AGENTS.md](AGENTS.md) holds the rules for agents, and [.agents/skills/thurcast](.agents/skills/thurcast/SKILL.md) tells an agent how to run the pipeline. The repository is public, so a private project's names stay out of it: see [docs/private-content.md](docs/private-content.md).
+## Read more
+
+- [All docs](docs/README.md)
+- [How a model is made](docs/local-pipeline.md), step by step
+- [The page in your browser](docs/dashboard.md)
+- [Models and their licences](docs/local-pipeline.md#models-and-licences)
+- [Work on Thurcast itself](docs/ci.md)

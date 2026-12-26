@@ -96,7 +96,7 @@ An asset created with `--project <config> --kind <kind>` takes its concept, redr
 
 ## VRAM
 
-Each stage peaks under 6 GiB on an 8 GB card (TripoSG shape is the largest, at 5.6 GiB), so only one GPU stage runs at a time. Blender runs on the CPU.
+Measured on an NVIDIA RTX 2080 with 8 GB: each stage peaks under 6 GiB (TripoSG shape is the largest, at 5.6 GiB), so only one GPU stage runs at a time. Blender runs on the CPU.
 
 ## Models and licences
 
