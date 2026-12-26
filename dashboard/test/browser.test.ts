@@ -672,7 +672,7 @@ describe("thurcast dashboard in a browser", {
       const json = (value) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
       if (options?.method === "POST") {
         window.sent.push(JSON.parse(options.body));
-        return json({});
+        return window.holdsDecisions ? new Promise(() => {}) : json({});
       }
       const answer = await ask(url, options);
       if (window.holdsSummary && String(url).endsWith("/api/summary")) {
@@ -805,9 +805,65 @@ describe("thurcast dashboard in a browser", {
       );
       assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a thinner neck");
       assert.match(await browser.evaluate<string>(TOASTS), new RegExp(`${commented} has a new version`));
+      if (focus === "blur") return;
       await browser.key("Enter", 2);
       assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /Comment sent/);
     });
+
+  describe("a new version that arrives while a comment is being sent", () => {
+    let identifier: unknown;
+    before(async () => {
+      ({ identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: KEEPS_THE_LIVE_UPDATE }));
+    });
+    after(() => browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }));
+
+    const sendAComment = async () => {
+      await at(desktop, "/review/all?asset=rusted_gate");
+      await browser.until(`window.lastUpdate && ${COMMENT_BOX}`, "the comment box");
+      await browser.evaluate(
+        answersInThePage(
+          `(item) => item.asset === "rusted_gate" ? { ...item, round: item.round + (window.version ?? "") } : item`,
+        ),
+      );
+      await browser.evaluate(`${COMMENT_BOX}.focus()`);
+      await browser.type("a wider base");
+      await browser.key("Enter", 2);
+    };
+    const theNewVersionArrives = () =>
+      browser.evaluate(`{
+        window.version = "-new";
+        const update = JSON.parse(window.lastUpdate);
+        update.summary.counts.changedElsewhere = 1;
+        window.live.dispatchEvent(new MessageEvent("update", { data: JSON.stringify(update) }));
+      }`);
+
+    test("shows the text it takes over in the box the person is in", async () => {
+      await sendAComment();
+      await browser.evaluate(`${COMMENT_BOX}.focus()`);
+      await browser.type(" and a latch");
+      const written = await browser.evaluate(`${COMMENT_BOX}.value`);
+      await browser.evaluate(`${COMMENT_BOX}.blur()`);
+      await theNewVersionArrives();
+      await browser.until(`${COMMENT_BOX}?.dataset.belongsTo.endsWith("-new")`, "the new version", 8000);
+      await browser.evaluate(`${COMMENT_BOX}.focus()`);
+      await browser.until(`/rusted_gate has a new version/.test(${TOASTS})`, "the take-over", 15_000);
+      await browser.type("x");
+      assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), written);
+    });
+
+    test("does not take over the comment that is on its way", async () => {
+      await sendAComment();
+      await browser.evaluate("window.holdsDecisions = true");
+      await browser.key("k");
+      await browser.key("a");
+      await browser.until("window.sent.length", "the comment on its way");
+      await browser.evaluate(`document.querySelector("[data-action=next-asset]:not(:disabled)")?.click()`);
+      await theNewVersionArrives();
+      await browser.until(`${COMMENT_BOX}?.dataset.belongsTo === "rusted_gate|m1-new"`, "the new version", 8000);
+      assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "");
+      assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /has a new version/);
+    });
+  });
 
   for (const when of ["before", "after"])
     test(`text typed ${when} an approval is kept, and said to be not sent`, async () => {

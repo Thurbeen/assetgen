@@ -1527,8 +1527,9 @@ function patch(region: HTMLElement, html: string) {
   if (commented && again instanceof HTMLTextAreaElement && again.dataset.belongsTo !== commented) {
     leaveComment(commented, again);
   } else if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
-    again.value = typed.value;
-    again.readOnly = typed.readOnly;
+    const wasTakenOver = Boolean(commented && again.value && again.value !== typed.value);
+    if (!commented) again.value = typed.value;
+    again.readOnly = typed.readOnly || wasTakenOver;
     again.focus({ preventScroll: true });
     if (typed.caret !== null) again.setSelectionRange(typed.caret, typed.end);
   } else again.focus({ preventScroll: true });
@@ -2034,14 +2035,17 @@ function draft() {
   return state.drafts[key];
 }
 
+const onItsWay = new Set<string>();
+const isRigPoseRound = (round: string) => round.startsWith("rig-pose:");
+
 function takeOverComment(item: ReviewItem) {
   const shown = reviewKey(item);
   if (state.drafts[shown]?.text.trim()) return;
   const pending = state.pending && `${state.pending.asset}|${state.pending.round}`;
   const earlier = Object.keys(state.drafts).findLast((key) => {
     const [asset, round] = key.split("|");
-    const isSameImage = asset === item.asset && round.startsWith("rig-pose:") === (item.role === "rig-pose");
-    return isSameImage && key !== shown && key !== pending && state.drafts[key].text.trim();
+    const isSameImage = asset === item.asset && isRigPoseRound(round) === isRigPoseRound(item.round);
+    return isSameImage && key !== shown && key !== pending && !onItsWay.has(key) && state.drafts[key].text.trim();
   });
   if (!earlier) return;
   state.drafts[shown] = state.drafts[earlier];
@@ -2946,6 +2950,8 @@ function toast(message: string, tone = "", action?: ToastAction, lastsMs = actio
 }
 
 async function commit(pending: Pending) {
+  const decided = `${pending.asset}|${pending.round}`;
+  onItsWay.add(decided);
   let recorded = false;
   try {
     const res = await post(`${BASE}/api/decisions`, {
@@ -2963,13 +2969,13 @@ async function commit(pending: Pending) {
   } catch {
     toast(`Not recorded: ${pending.asset} could not reach the dashboard. Try again.`, "error");
   }
-  const decided = `${pending.asset}|${pending.round}`;
+  onItsWay.delete(decided);
   const written = state.drafts[decided]?.text.trim();
   if (!recorded) showAsset(pending.asset, pending.round);
   else if (written === pending.body.text) delete state.drafts[decided];
   else if (written && pending.body.decision === "approve")
     toast(
-      `${pending.asset} is approved. Your comment on it was not sent. It is kept on the page of the asset.`,
+      `${pending.asset} is approved. Your comment on it was not sent.${isRigPoseRound(pending.round) ? "" : " It is kept on the page of the asset."}`,
       "error",
     );
   if (state.pending === pending) state.pending = undefined;
