@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { GENERIC_PROJECT } from "../../src/project/index.ts";
 import { createAsset, originOf, usesByEntry } from "../../src/references/create.ts";
 import { addReference } from "../../src/references/library.ts";
-import { linkAssets, linkToIdeasOfPictures, unlinkAsset } from "../../src/references/links.ts";
+import { addLinks, linkAssets, unlinkAsset } from "../../src/references/links.ts";
 import { createProposed, proposeAssets, proposeFromIdeas } from "../../src/references/proposals.ts";
 import { MAX_PROPOSALS, readProposals, saveProposals } from "../../src/references/proposals-file.ts";
 import { LIMITS, type Proposal } from "../../src/schema/references.ts";
@@ -122,7 +122,7 @@ test("a group is not proposed when two links together name exactly its ideas", a
     JSON.stringify({ id: "rope-coil", kind: "prop", rounds: {} }),
   );
   await linkAssets(store, [{ asset: "rope-coil", entries: [written.id] }], PERSON);
-  await linkToIdeasOfPictures(store, [{ asset: "rope-coil", sha256s: [drawn.picture?.sha256 ?? ""] }], AGENT);
+  await addLinks(store, [{ asset: "rope-coil", entries: [drawn.id] }], AGENT);
   assert.equal(rowsFor(store, "rope-coil").length, 2);
   assert.deepEqual((await proposeFromIdeas(store, PROJECT, AGENT)).added, []);
 });
@@ -135,6 +135,6 @@ test("a group is not proposed when the list and a link together name exactly its
   const [row] = (await proposeAssets(store, PROJECT, [lantern([written.id])], PERSON)).added;
   assert.ok(row);
   await createProposed(store, PROJECT, row);
-  await linkToIdeasOfPictures(store, [{ asset: "lantern", sha256s: [drawn.picture?.sha256 ?? ""] }], AGENT);
+  await addLinks(store, [{ asset: "lantern", entries: [drawn.id] }], AGENT);
   assert.deepEqual((await proposeFromIdeas(store, PROJECT, AGENT)).added, []);
 });

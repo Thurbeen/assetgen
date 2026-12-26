@@ -33,7 +33,7 @@ Before queueing a list, record it with `thurcast asset propose FILE`, naming the
 
 For a list, you write the style: run `thurcast direction show` and put the style, palette and rules in force into each prompt of the file. `final queue` does not add them. It prints the direction in force, or "no direction is confirmed": check your prompts against it before the batch is released. A picked preview keeps the style it was drawn with.
 
-A picture in the list is the ID of a ready idea or a file. A file is not checked: it may be a draft idea. When it is the picture of an idea, the asset is linked to that idea. For an idea you name by its ID, record the link yourself with `thurcast asset link`.
+A picture in the list is the ID of a ready idea or a file. A file is not checked: it may be a draft idea. The asset is linked to each idea you name by its ID, and to an idea whose picture the file is. Name other ideas the asset comes from in `"entries": ["ID"]`, drafts and written ideas too: they are linked and nothing is drawn from them. An unknown ID there is refused and nothing is queued.
 
 1. `thurcast final queue [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. Without `--list` it takes the picked previews. `--any-gpu` lets it use any listed GPU type that holds the model, the cheapest first, and `--max-price USD` leaves out those above a price per hour. Always pass `--hold`.
 2. `thurcast batch run BATCH --dry-run --text` prints the projected cost against each limit. Give it to the person.

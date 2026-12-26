@@ -12,7 +12,7 @@ import { drawnByHand } from "./ideas-store.ts";
 const SESSION = ["--session", "evening chat"];
 const STYLE = "Painted clay with soft edges";
 
-type Row = { id: string; styles?: string[]; subject?: string };
+type Row = { id: string; styles?: string[]; subject?: string; entries?: string[] };
 type Idea = { id: string; used_by: { assets: string[]; links: { asset: string; by: string }[] } };
 type Queued = {
   added: string;
@@ -138,5 +138,52 @@ describe("a picture file given to final queue", () => {
     writeFileSync(join(at.world.store, "_pipeline", "proposals.json"), "{");
     refusal(at, ...queueing({ id: "lantern", styles: [glass] }));
     assert.deepEqual(readQueue(at.world.store), []);
+  });
+});
+
+describe("an idea named in a list given to final queue", () => {
+  async function ideas(at: Side) {
+    const photo = join(tempDir("pictures"), "glass.png");
+    writeFileSync(photo, await flatPng("#207040", 900));
+    return {
+      glass: addIdea(at, photo, "--title", "Glass", "--note", "Green glass"),
+      rope: addIdea(at, "--title", "Rope", "--note", "Thick rope"),
+    };
+  }
+
+  test("as a picture links the asset, by its ID or its short name, and a draft is refused there", async () => {
+    const at = emptyProject();
+    const { glass } = await ideas(at);
+    assert.match(refusal(at, ...queueing({ id: "lantern", styles: [glass] })).error, /not ready/);
+    assert.deepEqual(readQueue(at.world.store), []);
+    answer(at, "idea", "ready", glass, ...SESSION);
+    assert.deepEqual(queue(at, { id: "lantern", styles: [glass.slice(0, 5)] }).linked, [
+      { asset: "lantern", entries: [glass] },
+    ]);
+    assert.deepEqual(queue(at, { id: "rope-coil", subject: glass }).linked, [{ asset: "rope-coil", entries: [glass] }]);
+  });
+
+  test("in entries links the asset to drafts and written ideas, once each, and draws nothing from them", async () => {
+    const at = emptyProject();
+    const { glass, rope } = await ideas(at);
+    const plain = queue(at, { id: "rope-coil" });
+    const named = queue(at, { id: "rope-coil", entries: [glass, rope.slice(0, 5), rope] });
+    assert.deepEqual(named.linked, [{ asset: "rope-coil", entries: [glass, rope] }]);
+    assert.deepEqual(usedBy(at, rope), {
+      directions: [],
+      assets: ["rope-coil"],
+      links: [{ asset: "rope-coil", by: "session evening chat" }],
+    });
+    const [before, after] = [queuedAsset(at, plain.added), queuedAsset(at, named.added)];
+    assert.deepEqual([after.params, after.inputs], [before.params, before.inputs]);
+  });
+
+  test("in entries is refused by name when it is unknown, and nothing is queued", async () => {
+    const at = emptyProject();
+    const { rope } = await ideas(at);
+    const { error } = refusal(at, ...queueing({ id: "lantern", entries: [rope, "no-such-idea"] }));
+    assert.match(error, /lantern: no idea no-such-idea in the library/);
+    assert.deepEqual(readQueue(at.world.store), []);
+    assert.deepEqual(readProposals(at.world.store), []);
   });
 });

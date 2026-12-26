@@ -8,7 +8,7 @@ import { readLibrary, referencePath, sha256Of } from "./references/library.ts";
 import { writeFileAtomic } from "./runner/files.ts";
 import { Refusal } from "./runner/queue.ts";
 import { Name } from "./schema/common.ts";
-import { SubjectPose } from "./schema/references.ts";
+import { type Reference, SubjectPose } from "./schema/references.ts";
 import type { PinnedFile } from "./workers/klein/style.ts";
 
 const closed = { additionalProperties: false } as const;
@@ -26,6 +26,11 @@ const FinalRow = Type.Object(
     width: Type.Optional(Side),
     height: Type.Optional(Side),
     seed: Type.Optional(Type.Integer({ minimum: 0 })),
+    entries: Type.Optional(
+      Type.Array(Name, {
+        description: "ids of the ideas the image comes from, drafts too; nothing is drawn from them",
+      }),
+    ),
   },
   closed,
 );
@@ -34,7 +39,7 @@ const FinalList = Type.Object({ images: Type.Array(FinalRow, { minItems: 1 }) },
 
 export type FinalRow = Static<typeof FinalRow>;
 export type PinnedPictures = Record<string, PinnedFile>;
-export type ListedImage = { row: FinalRow; subject: PinnedPictures; styles: PinnedPictures };
+export type ListedImage = { row: FinalRow; subject: PinnedPictures; styles: PinnedPictures; ideas: string[] };
 
 const PICTURES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
@@ -85,6 +90,20 @@ export function picturePinner(store: string, listFile: string) {
   return { pinned, keepPictures };
 }
 
+function ideasNamedIn(library: Reference[], { id, subject, styles = [], entries = [] }: FinalRow): string[] {
+  const isKnown = (idea: string) => library.some((known) => known.id === idea);
+  const listed = entries.map((given) => fullIdeaId(library, given));
+  const unknown = listed.filter((idea) => !isKnown(idea));
+  if (unknown.length) throw new Refusal(`${id}: no idea ${unknown.join(", ")} in the library: nothing was queued`);
+  const drawnFrom = [...(subject === undefined ? [] : [subject]), ...styles].map((given) => fullIdeaId(library, given));
+  return [...drawnFrom.filter(isKnown), ...listed];
+}
+
+const ideasPictured = (library: Reference[], pins: PinnedPictures): string[] =>
+  library
+    .filter(({ picture }) => Object.values(pins).some(({ sha256 }) => sha256 === picture?.sha256))
+    .map(({ id }) => id);
+
 export async function readFinalList(
   store: string,
   listFile: string,
@@ -92,6 +111,7 @@ export async function readFinalList(
   const listed = readListFile(listFile);
   const { pinned, keepPictures } = picturePinner(store, listFile);
   const images: ListedImage[] = [];
+  const library = readLibrary(store);
   for (const row of parse(FinalList, listed, listFile).images) {
     const asked = [...(row.subject === undefined ? [] : [row.subject]), ...(row.styles ?? [])];
     const pins: PinnedPictures = {};
@@ -105,6 +125,7 @@ export async function readFinalList(
       row,
       subject: Object.fromEntries(Object.entries(pins).slice(0, subjects)),
       styles: Object.fromEntries(Object.entries(pins).slice(subjects)),
+      ideas: [...new Set([...ideasNamedIn(library, row), ...ideasPictured(library, pins)])],
     });
   }
   return { images, keepPictures };

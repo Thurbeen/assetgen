@@ -81,21 +81,12 @@ export const linkAssets = (store: string, links: AssetLink[], by: string): Promi
     return { linked };
   });
 
-export type GivenPictures = { asset: string; sha256s: string[] };
-
-export async function linkToIdeasOfPictures(store: string, given: GivenPictures[], by: string): Promise<Linked[]> {
-  if (!given.some(({ sha256s }) => sha256s.length)) return [];
+export async function addLinks(store: string, links: Linked[], by: string): Promise<Linked[]> {
+  if (!links.some(({ entries }) => entries.length)) return [];
   return changingStyle(store, () => {
-    const library = readLibrary(store);
     const proposals = readProposals(store);
-    const linked = given
-      .map(({ asset, sha256s }) => {
-        const known = new Set(ideasOf(proposals, asset));
-        const entries = library
-          .filter(({ id, picture }) => picture && sha256s.includes(picture.sha256) && !known.has(id))
-          .map(({ id }) => id);
-        return { asset, entries };
-      })
+    const linked = links
+      .map(({ asset, entries }) => ({ asset, entries: without(entries, new Set(ideasOf(proposals, asset))) }))
       .filter(({ asset, entries }) => entries.length && FITS_A_ROW.test(asset));
     if (!linked.length) return [];
     const queued = queuedKinds(store);
