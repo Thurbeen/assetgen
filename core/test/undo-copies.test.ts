@@ -247,3 +247,43 @@ test("a copy that a stopped undo had moved aside is found again", () => {
   assert.deepEqual(undo(store, call).copies_removed, [pictureOf("lantern")]);
   assert.deepEqual([isCopied("lantern"), existsSync(`${copy}.being-removed`)], [false, false]);
 });
+
+test("a file that could be moved aside but not removed is named where it is, and the same undo finishes", () => {
+  const { store, isCopied } = storeWithABulkFolder(["lantern"]);
+  const { call } = approve(store, "lantern");
+  const { rmSync: remove } = fs;
+  const failing = mock.method(fs, "rmSync", (path: string, options: object) => {
+    if (path.endsWith(".being-removed")) throw new Error("EIO: i/o error");
+    return remove(path, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.match(undo(store, call).copies_left[0]?.reason ?? "", /EIO.*one\.png\.being-removed now.*same undo/);
+  } finally {
+    failing.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(undo(store, call).copies_removed, [pictureOf("lantern")]);
+  assert.equal(isCopied("lantern"), false);
+});
+
+test("a mount of the project folder that still answers for the moved file does not lose the only file", () => {
+  const { store, bulk } = storeWithABulkFolder(["lantern"]);
+  const { call } = approve(store, "lantern");
+  const copy = join(store, pictureOf("lantern"));
+  const original = join(bulk, pictureOf("lantern"));
+  const { renameSync: rename } = fs;
+  const mounted = mock.method(fs, "renameSync", (from: string, to: string) => {
+    rename(from, to);
+    if (from === copy) cpSync(to, `${original}.being-removed`);
+    if (to === copy) rmSync(`${original}.being-removed`, { force: true });
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(undo(store, call).copies_removed, []);
+  } finally {
+    mounted.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(existsSync(copy), true);
+});

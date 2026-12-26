@@ -12,8 +12,10 @@ const isTheFile = (path: string, sha256: string | undefined) => existsSync(path)
 
 const asideOf = (copy: string) => `${copy}.being-removed`;
 
-function putBackWhatAStoppedUndoMoved(copy: string) {
-  if (existsSync(asideOf(copy)) && !existsSync(copy)) renameSync(asideOf(copy), copy);
+function putBackWhatAStoppedUndoMoved(copy: string, sha256: string | undefined) {
+  if (!existsSync(asideOf(copy))) return;
+  if (!existsSync(copy)) renameSync(asideOf(copy), copy);
+  else if (isTheFile(copy, sha256) && isTheFile(asideOf(copy), sha256)) rmSync(asideOf(copy));
 }
 
 function canStillBeRead(path: string, sha256: string | undefined): boolean {
@@ -26,7 +28,8 @@ function canStillBeRead(path: string, sha256: string | undefined): boolean {
 
 function removeUnlessItIsTheOnlyFile(copy: string, original: string, sha256: string | undefined): string | undefined {
   renameSync(copy, asideOf(copy));
-  if (canStillBeRead(original, sha256)) {
+  const isOneFolder = existsSync(asideOf(original));
+  if (!isOneFolder && canStillBeRead(original, sha256)) {
     rmSync(asideOf(copy));
     return undefined;
   }
@@ -54,10 +57,15 @@ function whyItFailed(error: unknown): string {
   return error instanceof AnotherIsRecorded ? "another decision was being recorded" : (error as Error).message;
 }
 
+const whereItIsNow = (copy: string) =>
+  existsSync(asideOf(copy)) && !existsSync(copy)
+    ? `; it is at ${asideOf(copy)} now, and the same undo puts it back first`
+    : "";
+
 export function takeBackCopies(store: string, withdrawn: Copied[]): CopiesTakenBack {
   const taken: CopiesTakenBack = { copies_removed: [], copies_left: [] };
   const takeBack = (path: string, sha256: string | undefined): string | undefined => {
-    putBackWhatAStoppedUndoMoved(join(store, path));
+    putBackWhatAStoppedUndoMoved(join(store, path), sha256);
     if (!existsSync(join(store, path))) return undefined;
     const stays = removeCopy(store, path, sha256);
     if (!stays) taken.copies_removed.push(path);
@@ -69,7 +77,7 @@ export function takeBackCopies(store: string, withdrawn: Copied[]): CopiesTakenB
       try {
         stays = withReviewsLocked(store, () => takeBack(path, outputs[path.slice(asset.length + 1)]));
       } catch (error) {
-        stays = whyItFailed(error);
+        stays = whyItFailed(error) + whereItIsNow(join(store, path));
       }
       if (stays) taken.copies_left.push({ asset, reason: `${path}: ${stays}` });
     }
