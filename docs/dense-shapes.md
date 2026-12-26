@@ -108,7 +108,7 @@ One run of 12 jobs with both models was measured, on one A40 at resolution 1536 
 
 | Measured | |
 | --- | --- |
-| Billed, in all | 4468 s |
+| Billed, in all | 4468 s, $0.73 |
 | Start of the machine | 59 s |
 | Loading the models | 148 s |
 | Waiting for transfers | 500 s |

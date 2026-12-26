@@ -29,6 +29,7 @@ Stages and workers:
 
 The repository:
 
+- [AGENTS.md](../AGENTS.md) holds the rules for agents that work on the code. [The skill](../.agents/skills/thurcast/SKILL.md) tells an agent how to run the pipeline. `just gate` runs every check that CI runs.
 - [CI and the gate](ci.md): the checks and how to add one.
 - [Private content check](private-content.md): how a private project's names stay out.
 - [Deprecations](deprecations.md): the former names still read, and when they go.
