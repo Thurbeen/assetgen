@@ -5606,8 +5606,27 @@ body:has(.rv-bar) .toasts {
 .version-diff ins {
   text-decoration: none;
 }
-.version-compare {
+.version-compare,
+.current-under-row {
   display: none;
+}
+.version-told {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+}
+.version-told > p {
+  max-width: 76ch;
+  margin: 0 0 6px;
+}
+.version-told .note {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.version-told [role="alert"] {
+  color: var(--state-failed-line);
+}
+.version-told [tabindex="-1"]:focus {
+  outline: none;
 }
 .version-now {
   color: var(--muted);
@@ -5867,6 +5886,14 @@ html:has(.asset-view) {
   }
   .version-reading > div {
     grid-template-columns: 74px minmax(0, 1fr);
+  }
+  .current-in-bar {
+    display: none;
+  }
+  .current-under-row {
+    display: inline-flex;
+    margin-right: 10px;
+    padding-left: 0;
   }
   .version-compare {
     display: inline-flex;

@@ -9,6 +9,13 @@ import {
   secondsText,
 } from "./asset-steps.ts";
 import { esc } from "./labels.ts";
+import {
+  currentUnderRow,
+  currentWords,
+  forgetTheQuestion,
+  keptWords as keptByYou,
+  mayBecomeCurrent,
+} from "./make-current.ts";
 import { MODEL_STILL, type ModelPreview, previewSays } from "./model-preview.ts";
 import type { ChipState } from "./states.ts";
 
@@ -72,7 +79,12 @@ export type LineEntry = {
   fault: { label: string; state: "failed" | "stopped" | "check not passed"; said: string } | null;
   made_with: MadeWith | null;
 };
-export type AssetLine = { asset: string; current: number | null; versions: LineEntry[] };
+export type AssetLine = {
+  asset: string;
+  current: number | null;
+  kept_version?: { version: number; kept_at: string; kept_by: string; session?: string };
+  versions: LineEntry[];
+};
 
 const openedLine = latestAnswer<{ line?: AssetLine; problem?: string }>();
 export const forgetLine = openedLine.forget;
@@ -391,7 +403,8 @@ function readingLine(entry: LineEntry, view: RowView): string {
   const compare = view.compareWithCurrent
     ? `<a class="version-link version-compare" data-nav href="${esc(view.compareWithCurrent)}">Compare with current</a>`
     : "";
-  return `<dl class="version-reading">${drawn.join("")}</dl>${compare}`;
+  const makeCurrent = mayBecomeCurrent(view.line, entry) ? currentUnderRow(entry.version) : "";
+  return `<dl class="version-reading">${drawn.join("")}</dl>${makeCurrent}${compare}`;
 }
 
 type Filter = { id: string; label: string; has: (entry: LineEntry) => boolean };
@@ -486,13 +499,14 @@ export function versionRow(view: RowView): string {
   const entries = line.versions.map((each) =>
     entryMarkup(each, view, { month: months.get(each) ?? "", isVisible: visible.includes(each) }),
   );
-  return `<section class="version-row" aria-label="Versions of the asset" data-asset="${esc(line.asset)}" data-shown="${shown}" data-current="${line.current ?? ""}">${rowHead(line, visible.length)}<ol class="version-list" data-keep-scroll="versions:${esc(line.asset)}"><li class="version-older" hidden><button type="button" class="version-link" data-versions="older"></button></li>${entries.join("")}</ol>${readingLine(entry, view)}</section>`;
+  return `<section class="version-row" aria-label="Versions of the asset" data-asset="${esc(line.asset)}" data-shown="${shown}" data-current="${line.current ?? ""}">${rowHead(line, visible.length)}<ol class="version-list" data-keep-scroll="versions:${esc(line.asset)}"><li class="version-older" hidden><button type="button" class="version-link" data-versions="older"></button></li>${entries.join("")}</ol>${currentWords(line, entry, view.waitsForYou)}${readingLine(entry, view)}</section>`;
 }
 
-export function versionNow({ versions, current }: AssetLine, shown: number): string {
+export function versionNow(line: AssetLine, shown: number): string {
+  const { versions, current } = line;
   const mark =
     current === null ? "no version has a result" : current === shown ? "current" : `Version ${current} is current`;
-  return `Version ${shown} of ${versions.length} · ${mark}`;
+  return `Version ${shown} of ${versions.length} · ${mark}${keptByYou(line, shown)}`;
 }
 
 const rowOnPage = () => document.querySelector<HTMLElement>(".version-row");
@@ -574,6 +588,7 @@ function bringIntoView(row: HTMLElement, list: HTMLElement) {
 export function settleVersionRow() {
   const row = rowOnPage();
   const list = row && listIn(row);
+  if (!row?.closest(".asset-hero")) forgetTheQuestion();
   if (!row || !list) {
     previews?.disconnect();
     placedAt = undefined;

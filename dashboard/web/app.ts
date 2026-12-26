@@ -108,6 +108,7 @@ import {
   versionRow,
 } from "./version-row.ts";
 import { NEXT_ON_OTHERS } from "./labels.ts";
+import { closeCurrentWords, currentInBar, initMakeCurrent, mayBecomeCurrent } from "./make-current.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
 import { type DecidedToo, tooInFull, tooInShort, tooInTotal, tooOnATile } from "./decides-too.ts";
@@ -154,6 +155,7 @@ type Summary = {
   assets: number;
   neverRun: number;
   reviewDigest?: string;
+  keptAt?: Record<string, string>;
   track: Track;
   next: NextDecision | null;
 };
@@ -975,9 +977,24 @@ async function loadAssetVersions(force: boolean) {
     pair && loadComparison(wanted, pair, force, getJson).then(renderIfOpen),
   ]);
   if (galleryAsset() !== wanted) return;
+  if (lineMissesAChoice()) await loadLine(wanted, true, getJson);
   const shown = shownNumber(wanted);
   if (galleryAsset() === wanted && isRecorded(wanted, shown)) await loadVersions(wanted, shown, false, getJson);
   renderIfOpen();
+}
+
+let choiceReadFor: string | undefined;
+
+function lineMissesAChoice(): boolean {
+  const asset = galleryAsset();
+  const line = asset === null ? undefined : lineOf(asset);
+  const { keptAt } = state.summary ?? {};
+  if (!line || !keptAt) return false;
+  const kept = Object.hasOwn(keptAt, line.asset) ? keptAt[line.asset] : undefined;
+  const choice = kept === line.kept_version?.kept_at ? undefined : `${line.asset} ${kept}`;
+  const isNews = choice !== undefined && choice !== choiceReadFor;
+  choiceReadFor = choice;
+  return isNews;
 }
 
 async function readStillsMissedOffline() {
@@ -2891,7 +2908,11 @@ function assetWindow(id: string, listed: string[], { meta = "", decide = "", her
     !pair && line && number !== undefined && line.versions.length > 1
       ? `<span class="version-now">${esc(versionNow(line, number))}</span>`
       : "";
-  const controls = pair ? "" : `${regenerateOf(id)}${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
+  const entry = shownEntry(id);
+  const makeCurrent = line && entry && mayBecomeCurrent(line, entry) ? currentInBar(entry.version) : "";
+  const controls = pair
+    ? ""
+    : `${makeCurrent}${regenerateOf(id)}${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
   const closeHref = pair ? hrefHere({ compare: null }) : assetHref(undefined, "gallery");
   const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div>${now}</div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div>${pair ? "" : openRequests(id)}</header>`;
   if (pair) return `${bar}${comparedVersions(id, pair)}`;
@@ -4224,7 +4245,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 function assetKey(event: KeyboardEvent) {
-  if (event.key === "Escape") return closeAsset();
+  if (event.key === "Escape") return closeCurrentWords() ? undefined : closeAsset();
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const press = (selector: string) => document.querySelector<HTMLElement>(`.asset-view ${selector}`)?.click();
   const next = () => press("[data-go=next]");
@@ -4389,7 +4410,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && liveSource) leave();
 });
 
-const whatIsCounted = ({ counts, reviewDigest }: Summary) => JSON.stringify([counts, reviewDigest]);
+const whatIsCounted = ({ counts, reviewDigest, keptAt }: Summary) => JSON.stringify([counts, reviewDigest, keptAt]);
 
 let liveSource: EventSource | undefined;
 let isAway = false;
@@ -4446,7 +4467,7 @@ function connect() {
       load(readsAgain).catch(() => {
         isAway ||= cameBack;
       });
-    }
+    } else if (lineMissesAChoice()) void loadAssetVersions(true);
     void refreshWorkflow();
     if (state.switcherOpen && changed) toggleSwitcher(true);
     const active = document.activeElement;
@@ -4531,6 +4552,15 @@ async function refreshWorkflow() {
 
 initSettings({ base: BASE, toast, refresh: () => void load(true) });
 initVersionRow(render);
+initMakeCurrent({
+  base: BASE,
+  toast,
+  render,
+  refresh: async () => {
+    void load(true, false);
+    await loadAssetVersions(true);
+  },
+});
 initRental({ base: BASE, toast, refresh: render });
 initCapabilities({ base: BASE, toast, render });
 initNewAsset({

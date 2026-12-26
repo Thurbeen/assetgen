@@ -33,6 +33,7 @@ export type CurrentChange = {
   was_kept: boolean;
   follows_newest: boolean;
   changed: boolean;
+  kept_at: string | null;
   newer: number[];
   state: VersionState | null;
   by: string;
@@ -86,6 +87,7 @@ function change(scope: Scope, { asset, version: wanted, session, said }: Asked):
     was_kept: kept !== undefined,
     follows_newest: wanted === "newest",
     changed: !isTheSame,
+    kept_at: keptVersion(store, asset)?.kept_at ?? null,
     newer: versions.map(({ version }) => version).filter((version) => current !== null && version > current),
     state: after.find(({ version }) => version === current)?.state ?? null,
     by: isTheSame && kept ? keptBy(kept) : by,

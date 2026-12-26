@@ -4,6 +4,7 @@ import { NAME } from "../../core/src/compat.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import type { Said } from "../../core/src/said.ts";
 import { capabilityTable } from "../../core/src/capabilities.ts";
+import { keptVersions } from "../../core/src/current-version.ts";
 import { board } from "./board.ts";
 import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
@@ -123,6 +124,9 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     next: nextDecisionOf(config, queue, review),
     workflowDigest: digestOf(workflow(config)),
     reviewDigest: digestOf([...queue.groups.flatMap(({ items }) => items), ...queue.replaced]),
+    keptAt: Object.fromEntries(
+      Object.entries(keptVersions(config.store)).map(([asset, { kept_at }]) => [asset, kept_at]),
+    ),
   };
 }
 

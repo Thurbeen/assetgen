@@ -18,7 +18,7 @@ type Kept = CurrentVersions["assets"];
 
 const lastRead = new Map<string, { mark: string; kept: Kept }>();
 
-function readKept(store: string): Kept {
+export function keptVersions(store: string): Kept {
   const path = currentPath(store);
   if (!existsSync(path)) return {};
   const { ino, size, mtimeNs } = statSync(path, { bigint: true });
@@ -30,7 +30,7 @@ function readKept(store: string): Kept {
   return kept;
 }
 
-export const keptVersion = (store: string, asset: string): KeptVersion | undefined => own(readKept(store), asset);
+export const keptVersion = (store: string, asset: string): KeptVersion | undefined => own(keptVersions(store), asset);
 
 export const sessionNamed = (session: string | undefined) => (session === undefined ? undefined : `session ${session}`);
 
@@ -81,12 +81,12 @@ function note(store: string, asset: string, data: Change) {
 }
 
 export function keepVersion(store: string, asset: string, asked: Omit<KeptVersion, "kept_at">) {
-  save(store, { ...readKept(store), [asset]: { ...asked, kept_at: new Date().toISOString() } });
+  save(store, { ...keptVersions(store), [asset]: { ...asked, kept_at: new Date().toISOString() } });
   note(store, asset, { version: asked.version, was: asked.was, by: keptBy(asked) });
 }
 
 export function followNewest(store: string, asset: string, { was, by }: Pick<Change, "was" | "by">) {
-  const { [asset]: _kept, ...others } = readKept(store);
+  const { [asset]: _kept, ...others } = keptVersions(store);
   save(store, others);
   note(store, asset, { version: null, was, by });
 }
