@@ -9,14 +9,16 @@ export const BULK_ROOT_VARIABLE = "BULK_ROOT";
 
 export type Place = "synced" | "bulk" | "missing";
 
-const bulkRoots = new Map<string, string>();
+const bulkRoots = new Map<string, string | undefined>();
 
 export function useBulkRoot(store: string, bulk: string | undefined) {
-  if (!bulk) bulkRoots.delete(resolve(store));
-  else bulkRoots.set(resolve(store), resolve(bulk));
+  bulkRoots.set(resolve(store), bulk ? resolve(bulk) : undefined);
 }
 
-export const bulkRootOf = (store: string): string | undefined => bulkRoots.get(resolve(store));
+export function bulkRootOf(store: string): string | undefined {
+  if (!bulkRoots.has(resolve(store))) useBulkRoot(store, bulkRootNamedFor(store));
+  return bulkRoots.get(resolve(store));
+}
 
 export const newFileIn = (store: string, relativePath: string): string =>
   existsSync(join(store, relativePath)) ? join(store, relativePath) : join(bulkRootOf(store) ?? store, relativePath);
@@ -68,23 +70,35 @@ const text = (value: unknown): string | undefined =>
 export const projectsConfigFile = (env: NodeJS.ProcessEnv): string =>
   envVar(env, "DASHBOARD_CONFIG") || join(configRoot(env), "dashboard.json");
 
-export function bulkRootInConfig(store: string, configFile: string): string | undefined {
+function readProjectsConfig(configFile: string): ProjectsConfig | undefined {
   if (!existsSync(configFile)) return undefined;
-  let config: ProjectsConfig;
   try {
-    config = JSON.parse(readFileSync(configFile, "utf8")) as ProjectsConfig;
+    return JSON.parse(readFileSync(configFile, "utf8")) as ProjectsConfig;
   } catch (error) {
     throw new Error(`the projects config ${configFile} cannot be read: ${(error as Error).message}`);
   }
+}
+
+const isEntryOf = (store: string) => (entry: ProjectEntry) => {
+  const entryStore = text(entry.store);
+  return entryStore !== undefined && resolve(entryStore) === resolve(store);
+};
+
+export function bulkRootInConfig(store: string, configFile: string): string | undefined {
+  const config = readProjectsConfig(configFile);
+  if (!config) return undefined;
   const machineRoot = text(config.bulk_root);
-  const sameStore = (entry: ProjectEntry) => {
-    const entryStore = text(entry.store);
-    return entryStore !== undefined && resolve(entryStore) === resolve(store);
-  };
   if (!Array.isArray(config.projects))
-    return config.store === undefined || sameStore(config) ? (text(config.bulk) ?? machineRoot) : undefined;
-  const project = (config.projects as ProjectEntry[]).find(sameStore);
+    return config.store === undefined || isEntryOf(store)(config) ? (text(config.bulk) ?? machineRoot) : undefined;
+  const project = (config.projects as ProjectEntry[]).find(isEntryOf(store));
   if (!project) return undefined;
   const id = typeof project.id === "string" ? project.id : undefined;
   return text(project.bulk) ?? (machineRoot && id ? join(machineRoot, id) : undefined);
+}
+
+function bulkRootNamedFor(store: string): string | undefined {
+  const configFile = projectsConfigFile(process.env);
+  const config = readProjectsConfig(configFile);
+  const entries = Array.isArray(config?.projects) ? (config.projects as ProjectEntry[]) : config ? [config] : [];
+  return entries.some(isEntryOf(store)) ? bulkRootInConfig(store, configFile) : undefined;
 }
