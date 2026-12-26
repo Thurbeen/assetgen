@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { isAnAgentsChoice } from "./decided-by.ts";
 import { parseAdapterRegistry, parseBatch, type StageRecord } from "./documents.ts";
 import { own, writeJsonAtomic } from "./runner/files.ts";
 import { GATE_NEEDS, loadManifest, RANK, readReviews } from "./runner/plan.ts";
@@ -27,7 +28,7 @@ const writeRegistry = (store: string, registry: AdapterRegistry) =>
   writeJsonAtomic(registryPath(store), parseAdapterRegistry(registry, registryPath(store)));
 
 export function approvalCount(store: string): number {
-  const approved = readReviews(store).filter((entry) => entry.decision === "approved");
+  const approved = readReviews(store).filter((entry) => entry.decision === "approved" && !isAnAgentsChoice(entry));
   return new Set(approved.map((entry) => `${entry.asset}\n${entry.stage}\n${entry.round}`)).size;
 }
 

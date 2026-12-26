@@ -37,6 +37,8 @@ Regenerating approves nothing. Each new result waits for its review as its gate 
 
 An asset with shape tries gets one texture job. While that texture stands, no other cutout seed or shape try can be picked and the texture is not repeated, so a new version stops before that pick. `--dry-run` says so before anything runs.
 
+A picture that a 3D approval covers can be kept. The new batch then asks only for its checks, also when that 3D approval is taken back later.
+
 Several assets take one comment and share one title. Assets with the same steps go in one batch, the others in a batch each.
 
 ## Requests

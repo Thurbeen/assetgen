@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
-import { WILL_RUN } from "./added-model.ts";
+import { WILL_RUN } from "./queued-work.ts";
 import { PREVIEW_STAGE } from "./designs.ts";
 import { parseBatch } from "./documents.ts";
 import { bytesOf, copied, keepCopies, type Pinned, pinsOf } from "./pinned-copies.ts";

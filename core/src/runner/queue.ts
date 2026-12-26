@@ -7,7 +7,10 @@ import { IN_PROCESS_STAGES } from "../stages/index.ts";
 import { isCarriedOver, markCarriedOver, waitsForCarryOver, withSavedSettings } from "./carry-over.ts";
 import { own, writeJsonAtomic } from "./files.ts";
 import { isHeld, runnerLockName } from "./lock.ts";
+import { PIPELINE } from "./pipeline-folder.ts";
 import type { Batch, QueueEntry } from "./schema.ts";
+
+export { PIPELINE } from "./pipeline-folder.ts";
 
 export class Refusal extends Error {
   readonly details: Record<string, unknown>;
@@ -17,7 +20,6 @@ export class Refusal extends Error {
   }
 }
 
-export const PIPELINE = "_pipeline";
 export const MARKER = `${PIPELINE}/store.json`;
 const MANIFEST = "manifest.json";
 

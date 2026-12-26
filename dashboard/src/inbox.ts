@@ -1,3 +1,4 @@
+import { isAnAgentsChoice } from "../../core/src/decided-by.ts";
 import { designFile, pickedBy } from "../../core/src/designs.ts";
 import type { Review } from "../../core/src/documents.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
@@ -14,7 +15,7 @@ import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./rev
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
 import type { NotAsked } from "../../core/src/review-asks.ts";
-import { isLeftOut, waitsForAPerson } from "../../core/src/undecided.ts";
+import { isLeftOut, waitsForAPerson, waitsInReview } from "../../core/src/undecided.ts";
 
 export type Modelled = { model?: string; preview?: ModelPreview };
 export type InboxItem = {
@@ -157,9 +158,13 @@ function decidedImages(config: Config, report: Report, failed: Placed[], modelle
       .filter(({ step }) => step.kind === "stage" && step.state === "queued")
       .map(({ asset, step }) => imageKey(asset, step.stage)),
   );
-  const reviews = new Map(readReviews(config.store).map((review) => [imageKey(review.asset, review.stage), review]));
+  const byStage = (reviews: Review[]) =>
+    new Map(reviews.map((review) => [imageKey(review.asset, review.stage), review]));
+  const recorded = readReviews(config.store);
+  const reviewed = byStage(recorded);
+  const byAPerson = byStage(recorded.filter((review) => !isAnAgentsChoice(review)));
   const decidedElsewhere = rows.filter(
-    ({ asset, step }) => isDecidedByAPerson(step) && !reviews.has(imageKey(asset, step.stage)),
+    ({ asset, step }) => isDecidedByAPerson(step) && !reviewed.has(imageKey(asset, step.stage)),
   );
   const in3d = new Set(
     rows
@@ -168,7 +173,7 @@ function decidedImages(config: Config, report: Report, failed: Placed[], modelle
   );
   const typeOf = ({ asset, stage }: Review) => (in3d.has(imageKey(asset, stage)) ? "3d" : "2d");
   return [
-    ...[...reviews.values()].map((review) => imageOfReview(config, review, typeOf(review), modelled)),
+    ...[...byAPerson.values()].map((review) => imageOfReview(config, review, typeOf(review), modelled)),
     ...decidedElsewhere.flatMap((row) => imageOfGate(config, row, modelled)),
   ].flatMap((image) => {
     const key = imageKey(image.asset, image.stage);
@@ -282,6 +287,7 @@ function readInbox(config: Config): Inbox {
   const report = steps(config);
   const decisions = new Set<string>();
   const modelled = modelledFrom(config);
+  const forQa = new Set<string>();
   const drawnFromOf = report.runner ? drawnFromInRuns(config) : () => ({});
   const itemOf = (asset: Report["assets"][number], run: ReportRun, gate: ReportStep): InboxItem => ({
     asset: asset.id,
@@ -306,10 +312,12 @@ function readInbox(config: Config): Inbox {
             version: step.notAsked.version,
             why: step.notAsked.why,
           });
-      for (const gate of run.steps.filter((step) => waitsForAPerson(run, step))) {
+      for (const gate of run.steps.filter((step) => waitsInReview(run, step))) {
+        const isForQa = !waitsForAPerson(run, gate);
         const decision = `${asset.id}|${typeOfStage(run.steps, gate.stage)}`;
-        if (decisions.has(decision)) continue;
-        decisions.add(decision);
+        const listed = isForQa ? forQa : decisions;
+        if (listed.has(decision)) continue;
+        listed.add(decision);
         groupOf(gate.stage, gate.label).items.push(itemOf(asset, run, gate));
       }
     }

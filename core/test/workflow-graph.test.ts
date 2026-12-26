@@ -99,11 +99,11 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     });
     assert.deepEqual(node("gate-2")?.counts, {
       queued: 0,
-      "waiting-for-you": 1,
+      "waiting-for-you": 0,
       running: 0,
       done: 1,
       failed: 0,
-      blocked: 2,
+      blocked: 3,
     });
     assert.deepEqual(node("shape")?.counts, {
       queued: 0,

@@ -1,3 +1,4 @@
+import { isNotContinued } from "./review-asks.ts";
 import type { AssetSteps, Run, Step, StepsReport } from "./steps.ts";
 import { waitsForAPerson } from "./undecided.ts";
 import { positionsOf, stageAfterPreviews, type WorkflowSpec } from "./workflow.ts";
@@ -124,7 +125,7 @@ function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: 
       stages.flatMap((stage) => {
         const run = latestRun(asset, stage);
         const step = run && pick(run, stage);
-        return run && step && !step.notAsked ? [{ asset, run, step }] : [];
+        return run && step && (!step.notAsked || isNotContinued(step.notAsked)) ? [{ asset, run, step }] : [];
       }),
     )
     .map(({ asset, run, step }) => ({

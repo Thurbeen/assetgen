@@ -54,7 +54,7 @@ describe("Review leaves replaced versions out, and takes new ones in while it is
     assert.deepEqual(await names(".rv-tile"), ["anvil", "oil-lamp", "kettle"]);
     const year = String(new Date().getFullYear() % 100);
     assert.ok((await text(".rv-tile-date")).includes(year));
-    assert.equal(await text(".rv-left-out"), "4 replaced versions are left out. Show them");
+    assert.equal(await text(".rv-left-out"), "4 results are left out. Show them");
     for (const viewport of [PHONE, DESKTOP]) {
       await browser.viewport(viewport);
       assert.equal(await browser.evaluate("document.documentElement.scrollWidth"), viewport.width);

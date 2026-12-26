@@ -496,6 +496,7 @@ describe("the versions of an asset as one line", () => {
     const asked = whatReviewAsks("lantern", versionsOf(manifest), {
       waiting: [{ round: "r1", stage: "shape" }],
       settled: [],
+      approvedIn3d: [],
     });
     const { versions, current } = versionLine(manifest, [], asked);
     assert.deepEqual([current, only(versions, 1).state], [1, "replaced by Version 2"]);
