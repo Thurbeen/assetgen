@@ -52,10 +52,11 @@ export function readerThatChecksOnce<Document>(check: (value: unknown, path: str
   return (path: string): Document => {
     const text = readText(path);
     const value = jsonIn(text, path);
-    if (textThatPassed.get(path) === text) return value as Document;
-    const document = check(value, path);
-    textThatPassed.set(path, text);
-    return document;
+    if (textThatPassed.get(path) !== text) {
+      check(value, path);
+      textThatPassed.set(path, text);
+    }
+    return value as Document;
   };
 }
 
