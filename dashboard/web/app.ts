@@ -2234,7 +2234,7 @@ function reviewView(): string {
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
       ${approvedViews.length ? `<p class="meta" id="reopen-rule">Only the views you tag with @ are redrawn: the other approved views stay as they are. A comment with no tag reopens every view.</p>` : ""}
-      <textarea id="comment-text" data-belongs-to="${esc(reviewKey(item))}" ${approvedViews.length ? `aria-describedby="reopen-rule" ` : ""}enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">${esc(draft().text)}</textarea>
+      <textarea id="comment-text" data-belongs-to="${esc(reviewKey(item))}" ${approvedViews.length ? `aria-describedby="reopen-rule" ` : ""}enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">\n${esc(draft().text)}</textarea>
       <div class="tag-menu" id="tag-menu" hidden></div>
       <div class="tag-help" id="tag-help"></div>
       <button class="btn reject block" data-action="comment">${icon("comment")} Send comment <kbd>Ctrl ↵</kbd></button>

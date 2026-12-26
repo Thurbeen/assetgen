@@ -810,7 +810,7 @@ describe("thurcast dashboard in a browser", {
       assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /Comment sent/);
     });
 
-  describe("a new version that arrives while a comment is being sent", () => {
+  describe("a live update that arrives while a person comments", () => {
     let identifier: unknown;
     before(async () => {
       ({ identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: KEEPS_THE_LIVE_UPDATE }));
@@ -829,9 +829,10 @@ describe("thurcast dashboard in a browser", {
       await browser.type("a wider base");
       await browser.key("Enter", 2);
     };
-    const theNewVersionArrives = () =>
+    const theNewVersionArrives = () => aLiveUpdateArrives("-new");
+    const aLiveUpdateArrives = (version: string) =>
       browser.evaluate(`{
-        window.version = "-new";
+        window.version = "${version}";
         const update = JSON.parse(window.lastUpdate);
         update.summary.counts.changedElsewhere = 1;
         window.live.dispatchEvent(new MessageEvent("update", { data: JSON.stringify(update) }));
@@ -849,6 +850,17 @@ describe("thurcast dashboard in a browser", {
       await browser.until(`/rusted_gate has a new version/.test(${TOASTS})`, "the take-over", 15_000);
       await browser.type("x");
       assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), written);
+    });
+
+    test("leaves the person typing when their comment starts with an empty line", async () => {
+      await at(desktop, "/review/all?asset=rusted_gate");
+      await browser.until(`window.lastUpdate && ${COMMENT_BOX}`, "the comment box");
+      await browser.evaluate(`window.firstBox = ${COMMENT_BOX}; ${COMMENT_BOX}.focus()`);
+      await browser.type("\n a wider");
+      await aLiveUpdateArrives("");
+      await browser.until(`${COMMENT_BOX} !== window.firstBox`, "the page to be drawn again");
+      await browser.type(" base");
+      assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "\n a wider base");
     });
 
     test("does not take over the comment that is on its way", async () => {
