@@ -49,9 +49,12 @@ export function withReviewsLocked<Result>(store: string, work: () => Result): Re
   }
 }
 
-const stateOf = (store: string) =>
-  ["reviews.json", "review-notes.json"]
-    .map((name) => statSync(join(store, PIPELINE, name), { bigint: true, throwIfNoEntry: false }))
+const stateOf = (store: string, assets: string[]) =>
+  [
+    ...["reviews.json", "review-notes.json"].map((name) => join(store, PIPELINE, name)),
+    ...assets.map((asset) => join(store, asset, "manifest.json")),
+  ]
+    .map((path) => statSync(path, { bigint: true, throwIfNoEntry: false }))
     .map((file) => (file ? [file.ino, file.size, file.mtimeNs].join("/") : "none"))
     .join(" ");
 
@@ -59,11 +62,14 @@ export function recordUnlessMoved<Read, Result>(
   store: string,
   read: () => Read,
   record: (found: Read) => Result,
+  assets: string[] = [],
 ): Result {
   for (let reads = 0; reads < MOST_READS; reads++) {
-    const before = stateOf(store);
+    const before = stateOf(store, assets);
     const found = read();
-    const done = withReviewsLocked(store, () => (stateOf(store) === before ? { result: record(found) } : undefined));
+    const done = withReviewsLocked(store, () =>
+      stateOf(store, assets) === before ? { result: record(found) } : undefined,
+    );
     if (done) return done.result;
   }
   throw new AnotherIsRecorded();

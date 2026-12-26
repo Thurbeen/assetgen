@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { writeJsonAtomic } from "../../src/runner/files.ts";
@@ -58,4 +58,23 @@ test("a decision that finds a new one each time it reads gives up, and says to t
   const { store } = makeWorld();
   const alwaysAnother = () => writeJsonAtomic(join(store, "_pipeline", "reviews.json"), []);
   assert.throws(() => recordUnlessMoved(store, alwaysAnother, () => assert.fail("recorded")), /try again/i);
+});
+
+test("a decision is read again when something was drawn for its asset after the read", () => {
+  const { store } = makeWorld();
+  const manifest = join(store, "anvil", "manifest.json");
+  mkdirSync(join(store, "anvil"));
+  writeJsonAtomic(manifest, ["picture"]);
+  let reads = 0;
+  const seen = recordUnlessMoved(
+    store,
+    () => {
+      const found = JSON.parse(readFileSync(manifest, "utf8")) as string[];
+      if (++reads === 1) writeJsonAtomic(manifest, ["picture", "a later picture"]);
+      return found;
+    },
+    (found) => found,
+    ["anvil"],
+  );
+  assert.deepEqual([reads, seen], [2, ["picture", "a later picture"]]);
 });

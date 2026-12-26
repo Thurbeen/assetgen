@@ -58,7 +58,9 @@ function notKept(store: string, reviews: NotedReview[]): NotedReview[] {
   const kept = new Map(readReviews(store).map((entry) => [keyOf(entry), entry]));
   return reviews.filter((entry) => {
     const found = kept.get(keyOf(entry));
-    return found?.decision !== entry.decision || found.call !== entry.call;
+    return (
+      found?.decision !== entry.decision || found.call !== entry.call || found.file_was_lost !== entry.file_was_lost
+    );
   });
 }
 

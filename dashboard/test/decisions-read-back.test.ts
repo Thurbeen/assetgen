@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -135,4 +136,44 @@ test("a call that gives up on the lock says to try again", () => {
   lock.close();
   assert.equal(code, 1);
   assert.match(stderr, /another decision is being recorded.*try again/i);
+});
+
+test("an undo says what it finished of one that was cut short, also when the rest cannot be undone", () => {
+  const at = drawn();
+  const listed = listOf(at);
+  answer(at, "approve", "--all", "--listed", listed, ...AS_SAID);
+  const redo = ["review", "redo", "lantern", "r1", "concept", ...shownNow(at, "lantern", "concept")];
+  answer(at, ...redo, "--comment", "rounder");
+  const folder = join(at.world.store, "_pipeline");
+  const read = (name: string) => JSON.parse(readFileSync(join(folder, name), "utf8"));
+  const review = read("reviews.json").entries.find(({ asset }: { asset: string }) => asset === "anvil");
+  const cutShort = read("review-notes.json").notes.map((note: { asset: string }) =>
+    note.asset === "anvil" ? { ...note, withdrawn: { at: review.at, by: "owner", review } } : note,
+  );
+  writeFileSync(join(folder, "review-notes.json"), JSON.stringify({ version: 1, notes: cutShort }));
+
+  const undone = answer<{ withdrawn: { asset: string }[]; kept: { asset: string; reason: string }[] }>(
+    at,
+    "approve",
+    "undo",
+    listed,
+    "--session",
+    "props",
+  );
+  assert.deepEqual(undone.withdrawn, [{ asset: "anvil" }]);
+  assert.deepEqual(
+    undone.kept.map(({ asset }) => asset),
+    ["lantern"],
+  );
+  assert.match(undone.kept[0]?.reason ?? "", /has a later decision/);
+});
+
+test("a redo of a missing file whose note was overwritten is not reported as recorded", () => {
+  const at = drawn();
+  rmSync(join(at.world.store, "anvil", "concept"), { recursive: true });
+  const redo = ["review", "redo", "anvil", "r1", "concept", "--comment", "draw it again"];
+  const { code, stderr } = thurcast(whileAnotherOverwrites(at, "review-notes.json"), ...redo);
+  assert.equal(code, 1);
+  assert.match(stderr, LOST);
+  assert.deepEqual(reviewsOf(at), []);
 });

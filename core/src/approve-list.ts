@@ -191,6 +191,7 @@ export function approveListed(store: string, asked: Selection, listed: string, s
       return askedNow(store, list.selection);
     },
     (now) => recordTheList(store, list, { before, checked, now }, { ...said, call: listed }),
+    list.approves.map(({ asset }) => asset),
   );
   return { call: listed, ...done, not_copied: copyPictures(store, done.approved, tell) };
 }
@@ -291,19 +292,32 @@ export function undoApprovals(store: string, call: string, by: string): Undone {
   const cutShort = withReviewsLocked(store, () => finishWithdrawal(store));
   const finished = cutShort.withdrawn.filter(isOfTheCall);
   const notFinished = cutShort.lost.filter(isOfTheCall);
-  return recordUnlessMoved(
-    store,
-    () => approvalsToWithdraw(store, call, finished.length + notFinished.length > 0),
-    (judged) => {
-      const goes = judged.filter(({ reason }) => reason === undefined).map(({ entry }) => entry);
-      const { withdrawn, lost } = goes.length ? withdrawReviews(store, goes, by) : { withdrawn: [], lost: [] };
-      return {
-        withdrawn: namesOf([...finished, ...withdrawn]),
-        kept: judged.flatMap(({ entry: { asset }, reason }) => (reason === undefined ? [] : [{ asset, reason }])),
-        not_recorded: overwritten([...notFinished, ...lost]),
-      };
-    },
-  );
+  const undoTheRest = () =>
+    recordUnlessMoved(
+      store,
+      () => approvalsToWithdraw(store, call, finished.length + notFinished.length > 0),
+      (judged) => {
+        const goes = judged.filter(({ reason }) => reason === undefined).map(({ entry }) => entry);
+        const { withdrawn, lost } = goes.length ? withdrawReviews(store, goes, by) : { withdrawn: [], lost: [] };
+        return {
+          withdrawn: namesOf([...finished, ...withdrawn]),
+          kept: judged.flatMap(({ entry: { asset }, reason }) => (reason === undefined ? [] : [{ asset, reason }])),
+          not_recorded: overwritten([...notFinished, ...lost]),
+        };
+      },
+    );
+  try {
+    return undoTheRest();
+  } catch (error) {
+    if (!(error instanceof Refusal) || finished.length === 0) throw error;
+    const { message: reason } = error;
+    const rest = readReviews(store).filter((entry) => entry.call === call);
+    return {
+      withdrawn: namesOf(finished),
+      kept: rest.map(({ asset }) => ({ asset, reason })),
+      not_recorded: overwritten(notFinished),
+    };
+  }
 }
 
 type ToWithdraw = { entry: NotedReview; reason: string | undefined };
