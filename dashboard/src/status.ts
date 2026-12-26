@@ -7,6 +7,7 @@ import {
   type PathStep,
   pathsOf,
 } from "../../core/src/paths.ts";
+import { cannotBeJudged, MISSING_COMMAND, resultsWithoutFiles, type WithoutFile } from "./missing-files.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
 import { type GrantState, grantState } from "../../core/src/rental/allowance.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
@@ -72,6 +73,7 @@ export type Status = {
   batches: BatchStanding[];
   running: RunningStage[];
   waiting: Waiting[];
+  without_files: WithoutFile[];
   requests: RequestToAnswer[];
   failed: FailedStage[];
   spend: {
@@ -215,6 +217,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
     batches,
     running: runnerWorks ? rows.filter(({ step }) => step.state === "running").map(runningStage) : [],
     waiting,
+    without_files: resultsWithoutFiles(config.store, rows),
     requests,
     failed: rows.filter((row) => isFailed(rows, row)).map((row) => failedStage(rows, row)),
     spend: {
@@ -298,6 +301,9 @@ export function statusLines(found: Status, now = new Date(), titleOf: TitleOf = 
     ...found.waiting.map((each) =>
       row(`waiting for ${each.for}`, `${each.asset ?? ""}  ${each.what}: ${each.next}`.trim()),
     ),
+    ...(found.without_files.length
+      ? [row("file missing", `${cannotBeJudged(found.without_files.length)}. The list: ${MISSING_COMMAND}`)]
+      : []),
     ...found.requests.flatMap((each) => [
       row("asked to regenerate", `${each.assets.join(", ")}  "${firstLine(each.comment)}"`),
       row("", `next: ${each.next}`),

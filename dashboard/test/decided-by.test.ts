@@ -1,3 +1,4 @@
+import { shownIn } from "./command-support.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -34,13 +35,15 @@ function reviewedProject(assets: string[]): Side {
   return at;
 }
 
+const shown = (at: Side, asset: string) => shownIn(JSON.parse(thurcast(at, {}, "sheet", "asset", asset)));
+
 const decidedBy = (at: Side) => Object.fromEntries(readReviews(at.world.store).map((entry) => [entry.asset, entry.by]));
 
 test("a decision typed on the command line is recorded as the owner's through the session that typed it", () => {
   const at = reviewedProject(["anvil", "crate", "stool"]);
-  thurcast(at, { FLEET_TASK: "lantern-builder" }, "review", "approve", "anvil", "r1", "concept");
-  thurcast(at, {}, "review", "approve", "crate", "r1", "concept", "--session", "evening chat");
-  thurcast(at, {}, "review", "redo", "stool", "r1", "concept", "--comment", "rounder");
+  thurcast(at, { FLEET_TASK: "lantern-builder" }, "review", "approve", "anvil", "r1", "concept", ...shown(at, "anvil"));
+  thurcast(at, {}, "review", "approve", "crate", "r1", "concept", ...shown(at, "crate"), "--session", "evening chat");
+  thurcast(at, {}, "review", "redo", "stool", "r1", "concept", ...shown(at, "stool"), "--comment", "rounder");
   assert.deepEqual(decidedBy(at), {
     anvil: "owner, through Fleet Task lantern-builder",
     crate: "owner, through session evening chat",

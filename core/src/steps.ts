@@ -19,10 +19,19 @@ import {
   readReviews,
   runOrder,
   type StagePlan,
+  behindTheGateOf,
 } from "./runner/plan.ts";
 import { isAnAgentsChoice } from "./decided-by.ts";
 import { modelsOnlyChecked, undecidedIn } from "./asked-steps.ts";
-import { isSameStep, type NotAsked, type StepOfRound, type UndecidedSteps, whatReviewAsks } from "./review-asks.ts";
+import {
+  isSameStep,
+  type NotAsked,
+  type StepOfRound,
+  type UndecidedSteps,
+  whatReviewAsks,
+  isNotContinued,
+  NOT_CONTINUED,
+} from "./review-asks.ts";
 import { isAPlainPicture } from "./two-decisions.ts";
 import { type AssetVersion, versionsOf } from "./versions.ts";
 import { own } from "./runner/files.ts";
@@ -36,7 +45,7 @@ import { runnerSeenSince, type WhatIsAlive, whyCutShort } from "./runner/cut-sho
 import type { RentalWait } from "./rental/schema.ts";
 import { readWaits } from "./rental/waiting.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
-import { fileIn } from "./bulk.ts";
+import { fileIn, notFoundIn } from "./bulk.ts";
 import type { MadeSteps } from "./result-type.ts";
 import type { VersionStep } from "./versions.ts";
 import { readingManifestsOnce } from "./store.ts";
@@ -471,7 +480,19 @@ function checksOfTheStepsBetween(versions: AssetVersion[], model: StepOfRound): 
     );
 }
 
+function sayWhyTheNextStepsWait(runs: AssetSteps["runs"], held: StepOfRound, manifest: Manifest) {
+  const record = own(own(manifest.rounds, held.round)?.stages ?? {}, held.stage);
+  if (!record) return;
+  const isItsGate = ({ kind, round, stage }: Step) =>
+    kind === "gate" && round !== undefined && isSameStep(held)({ round, stage });
+  for (const { steps } of runs.filter((run) => run.steps.some(isItsGate)))
+    for (const step of steps)
+      if (step.kind === "stage" && step.detail === behindTheGateOf(held.stage, record, "owner"))
+        step.detail = `${held.stage}: ${NOT_CONTINUED}`;
+}
+
 function markWhatReviewAsks(
+  store: string,
   { id, runs }: AssetSteps,
   manifest: Manifest,
   undecided: UndecidedSteps,
@@ -483,8 +504,8 @@ function markWhatReviewAsks(
     const isIt = isSameStep(waiting);
     const isForQa = waiting.gate === "qa";
     const notAsked = asksNothing.find((item) => isIt(item) && (item.gate === "qa") === isForQa);
-    const asksFor3d = !isForQa && asks.some((item) => item.group === "3d" && isIt(item));
-    const checksBefore = asksFor3d ? checksOfTheStepsBetween(versions, waiting) : [];
+    const inReview = isForQa ? undefined : asks.find((item) => item.group === "3d" && isIt(item));
+    const checksBefore = inReview ? checksOfTheStepsBetween(versions, waiting) : [];
     const gates = runs
       .flatMap(({ steps }) => steps)
       .filter(({ kind, round, stage }) => kind === "gate" && round !== undefined && isIt({ round, stage }));
@@ -494,11 +515,14 @@ function markWhatReviewAsks(
       if (!isForQa && (step.gate !== "owner" || step.state === "done")) Object.assign(step, ASKS_A_PERSON);
       if (!isForQa && asks.some((item) => item.asKept && isIt(item))) step.askedAsKept = true;
       step.checks = [...checksBefore, ...step.checks];
+      if (inReview?.picture?.void) step.detail = `${step.detail}; its picture: ${inReview.picture.void}`;
       if (!notAsked) continue;
       const { version, by, why, next, because } = notAsked;
       step.notAsked = { version, by, why, ...(next ? { next } : {}), ...(because ? { because } : {}) };
-      step.detail = step.detail.replace(GATE_WAITS[step.gate ?? "owner"], why);
+      const reason = why === "file missing" ? `${why}: ${notFoundIn(store)}` : why;
+      step.detail = step.detail.replace(GATE_WAITS[step.gate ?? "owner"], reason);
     }
+    if (notAsked && isNotContinued(notAsked)) sayWhyTheNextStepsWait(runs, waiting, manifest);
   }
 }
 
@@ -599,9 +623,10 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     if (manifest) {
       const planned = plannedFor(asset.id);
       markWhatReviewAsks(
+        store,
         asset,
         manifest,
-        undecidedIn(manifest, planned, decisions),
+        undecidedIn(store, manifest, planned, decisions),
         keptVersion(store, asset.id)?.version,
       );
       sayWhatOnlyItsChecksDecided(asset, modelsOnlyChecked(manifest, planned));

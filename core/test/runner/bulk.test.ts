@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { jobsFolder, newFileIn, placeOf, useBulkRoot } from "../../src/bulk.ts";
+import { jobsFolder, keepApprovedImages, newFileIn, placeOf, useBulkRoot } from "../../src/bulk.ts";
 import { recordReview } from "../../src/runner/reviews.ts";
 import type { VerifyReport } from "../../src/verify.ts";
 import { addBatch, batch, cli, cliJson, makeWorld, readManifestJson, stage, tempDir } from "./support.ts";
@@ -120,4 +120,32 @@ test("bulk paths in the project config expand ~/, and a broken config is a clear
   const broken = cli(world, "status");
   assert.equal(broken.code, 2, broken.stderr);
   assert.match(broken.stderr, /cannot be read/);
+});
+
+test("a picture that changed in the bulk folder is not copied, and one that cannot be copied leaves the approval", () => {
+  const world = makeWorld();
+  const bulk = tempDir("bulk-changed");
+  const env = { ...world.env, BULK_ROOT: bulk };
+  const concept = stage("concept", { params: { files: ["picture.png", "side.png"] } });
+  assert.equal(addBatch(world, batch(world, "b1", ["anvil", "kettle"], [concept])).code, 0);
+  assert.equal(cli({ ...world, env }, "run").code, 0);
+  useBulkRoot(world.store, bulk);
+  const picture = (asset: string) => join(asset, "concept", "r1", "picture.png");
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.concept?.outputs ?? {};
+  writeFileSync(join(bulk, picture("anvil")), "another picture");
+  assert.throws(() => keepApprovedImages(world.store, "anvil", outputs), /changed since it was made/);
+  assert.equal(existsSync(join(world.store, picture("anvil"))), false);
+  assert.ok(existsSync(join(world.store, "anvil", "concept", "r1", "side.png")), "the others are copied");
+
+  mkdirSync(join(world.store, "kettle"), { recursive: true });
+  writeFileSync(join(world.store, "kettle", "concept"), "in the way");
+  const asked = {
+    asset: "kettle",
+    round: "r1",
+    stage: "concept",
+    decision: "approved",
+    comment: "",
+    by: "owner",
+  } as const;
+  assert.match(recordReview(world.store, asked).not_copied ?? "", /kettle/);
 });

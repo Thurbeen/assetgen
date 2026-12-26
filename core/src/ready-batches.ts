@@ -1,3 +1,4 @@
+import { withoutWhatNobodyContinued } from "./asked-steps.ts";
 import { machineRefusal } from "./estimate.ts";
 import { usd } from "./rental/budget.ts";
 import { dryRun } from "./rental/dry-run.ts";
@@ -58,16 +59,17 @@ export const canStart = (plan: StagePlan) => plan.kind === "runnable" && !isStop
 
 export const willRun = (plan: StagePlan) => canStart(plan) || (plan.kind === "waiting" && !plan.blockedByFailure);
 
-export function plansOf(store: string, entry: QueueEntry): StagePlan[] {
+export function plansOf(store: string, entry: QueueEntry, entries = queueAsRun(store)): StagePlan[] {
   const manifests = loadManifests(store, [entry]);
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const held = stagesHeldAfter(entry.batch);
-  return planBatch(store, entry.batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
+  const plans = planBatch(store, entry.batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
+  return withoutWhatNobodyContinued(store, plans, { entries, manifests, decisions });
 }
 
-function plansIfReadable(store: string, entry: QueueEntry): StagePlan[] | undefined {
+function plansIfReadable(store: string, entry: QueueEntry, queue: QueueEntry[]): StagePlan[] | undefined {
   try {
-    return plansOf(store, entry);
+    return plansOf(store, entry, queue);
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof ContractError)) throw error;
     return undefined;
@@ -94,16 +96,17 @@ function costOf(
 function readyOrRefused(
   store: string,
   entry: QueueEntry,
+  queue: QueueEntry[],
   heldToTheAgentCap: boolean,
 ): Omit<ReadyBatch, "title" | "command"> | undefined {
   const { batch } = entry;
   const row = { batch: batch.name, rents: rentsAMachine(batch) };
-  const readable = plansIfReadable(store, entry);
+  const readable = plansIfReadable(store, entry, queue);
   const jobs = readable?.filter(canStart).length;
   if (jobs === 0) return undefined;
   const refusals = entryProblems(store, batch);
   if (refusals.length) return { ...row, jobs: 0, where: [], projected_cost: null, problem: refusals.join("; ") };
-  const plans = readable ?? plansOf(store, entry);
+  const plans = readable ?? plansOf(store, entry, queue);
   const where = [...new Set(plans.filter(willRun).map(({ stage }) => whereItRuns(batch, stage)))];
   return { ...row, jobs: plans.filter(canStart).length, where, ...costOf(store, batch, heldToTheAgentCap) };
 }
@@ -113,7 +116,7 @@ export function readyBatches(store: string, { named, heldToTheAgentCap }: RunCom
   const queue = queueAsRun(store);
   const titles = batchTitles(queue);
   return queue.flatMap((entry) => {
-    const ready = entry.state === "stopped" ? undefined : readyOrRefused(store, entry, heldToTheAgentCap);
+    const ready = entry.state === "stopped" ? undefined : readyOrRefused(store, entry, queue, heldToTheAgentCap);
     if (!ready) return [];
     return [{ ...ready, title: titles.get(ready.batch) ?? ready.batch, command: named(ready.batch) }];
   });

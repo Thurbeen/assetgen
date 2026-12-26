@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { lock, runnerLockName } from "../../core/src/runner/lock.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
-import { answer, emptyProject, fileOf, lines, refusal, snapshot } from "./command-support.ts";
+import { answer, emptyProject, fileOf, lines, refusal, snapshot, shownNow } from "./command-support.ts";
 import {
   type StageRecord,
   PROMPT,
@@ -183,7 +183,7 @@ describe("regenerate a whole asset", () => {
     const gated = [stage("picture", { params: PICTURE, gate: "owner" }), ...twoSteps().slice(1)];
     answer(at, "batch", "add", fileOf("one.json", batch(at.world, "props-1", ["lantern"], gated)));
     answer(at, "batch", "run", "props-1");
-    answer(at, "review", "approve", "lantern", "r1", "picture");
+    answer(at, "review", "approve", "lantern", "r1", "picture", ...shownNow(at, "lantern", "picture"));
     answer(at, "batch", "run", "props-1");
     const reviews = readFileSync(join(at.world.store, "_pipeline", "reviews.json"), "utf8");
     const done = regenerate(at, "lantern", "--comment", "x", "--new-seed");

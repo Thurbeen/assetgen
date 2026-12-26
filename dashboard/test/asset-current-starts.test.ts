@@ -1,3 +1,4 @@
+import { shownNow } from "./command-support.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
@@ -66,7 +67,8 @@ test("a version whose picture was sent back in its own batch is still shown, and
     ["lantern"],
     [stage("picture", { params: drawn }), stage("shape", { needs: ["picture"], params: modelled, placement: "cpu" })],
   );
-  answer(at, "review", "redo", "lantern", "r1", "picture", "--comment", "the handle is too thick");
+  const shown = shownNow(at, "lantern", "picture");
+  answer(at, "review", "redo", "lantern", "r1", "picture", ...shown, "--comment", "the handle is too thick");
   answer(at, "batch", "run", "props-1");
   assert.deepEqual(
     lineOf(at).versions.map(({ version }) => version),

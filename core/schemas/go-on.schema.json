@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/go-on.schema.json",
+  "type": "object",
+  "required": ["version", "entries"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["asset", "round", "stage", "outputs", "words", "by", "at"],
+        "properties": {
+          "asset": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+            "description": "a name that is also a file name: letters, digits, dot, underscore, plus and hyphen"
+          },
+          "round": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "outputs": {
+            "type": "object",
+            "patternProperties": {
+              "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$": {
+                "$ref": "common.schema.json#/$defs/sha256"
+              }
+            },
+            "additionalProperties": false,
+            "description": "the files of the picture, each with its sha256; another picture is not covered by this entry"
+          },
+          "words": {
+            "type": "string",
+            "minLength": 1,
+            "description": "what the person said, in their words"
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1,
+            "description": "who decided it: owner, or owner, through session NAME"
+          },
+          "at": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "Pictures to go on with",
+  "description": "_pipeline/go-on.json: the waiting pictures a person said to make the 3D model from before they decide on them; an entry approves nothing"
+}

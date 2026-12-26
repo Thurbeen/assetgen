@@ -1,3 +1,4 @@
+import { shownIn } from "./command-support.ts";
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -156,16 +157,17 @@ describe("the command line does what the app does", () => {
   });
 
   test("gate pick, repick and restore answer as the pick route does", async () => {
+    const seen = shownIn(json(cli, "sheet", "previews", "kettle"));
     const pick = (design: number, replace: boolean, restore = false) =>
       post(`${base}/p/demo/api/designs/pick`, { asset: "kettle", round: "r1", design, replace, restore });
-    assert.deepEqual(json(cli, "gate", "pick", "kettle", "r1", "2"), await pick(2, false));
-    assert.deepEqual(json(cli, "gate", "repick", "kettle", "r1", "3"), await pick(3, true));
-    assert.deepEqual(json(cli, "gate", "restore", "kettle", "r1", "2"), await pick(2, true, true));
+    assert.deepEqual(json(cli, "gate", "pick", "kettle", "r1", "2", ...seen), await pick(2, false));
+    assert.deepEqual(json(cli, "gate", "repick", "kettle", "r1", "3", ...seen), await pick(3, true));
+    assert.deepEqual(json(cli, "gate", "restore", "kettle", "r1", "2", ...seen), await pick(2, true, true));
     assert.deepEqual(whatWaits(json(cli, "gate", "list") as Gate[]), whatWaits(await gatesOfRoute()));
   });
 
   test("a refused pick exits 1 with the route's error as JSON on stderr", async () => {
-    const done = run(cli, "gate", "pick", "kettle", "r1", "9");
+    const done = run(cli, "gate", "pick", "kettle", "r1", "9", ...shownIn(json(cli, "sheet", "previews", "kettle")));
     assert.equal(done.code, 1);
     const res = await fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
@@ -177,7 +179,7 @@ describe("the command line does what the app does", () => {
   });
 
   test("restore refuses a design that was never picked, as the route does", async () => {
-    const done = run(cli, "gate", "restore", "kettle", "r1", "1");
+    const done = run(cli, "gate", "restore", "kettle", "r1", "1", ...shownIn(json(cli, "sheet", "previews", "kettle")));
     assert.equal(done.code, 1);
     const res = await fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
@@ -276,7 +278,12 @@ describe("a command and its route share one function", () => {
             profile: "generic",
             store: "/nowhere",
           },
-          scope: () => ({}) as Scope,
+          scope: () =>
+            ({
+              config: { id: "demo", store: import.meta.dirname },
+              dashboard: { projects: [] },
+              env: {},
+            }) as unknown as Scope,
         });
         assert.equal(calls.length, 1, `${name} did not call the ${route} operation`);
         assert.deepEqual(result, answer);
@@ -420,6 +427,8 @@ describe("the command line warns of the agent cap as the route does", () => {
       seconds_per_job: 30,
     },
   });
+  const shown = async (sheet: string, asset: string) =>
+    shownIn(JSON.parse((await runAs({}, "sheet", sheet, asset)).stdout));
   const pickRoute = (headers: Record<string, string>) =>
     fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
@@ -470,7 +479,15 @@ describe("the command line warns of the agent cap as the route does", () => {
   after(() => server?.kill());
 
   test("a Fleet Task's pick that would rent is queued with the same estimate and warning as on the route", async () => {
-    const done = await runAs({ FLEET_TASK: "kettle-builder" }, "gate", "pick", "kettle", "r1", "1");
+    const done = await runAs(
+      { FLEET_TASK: "kettle-builder" },
+      "gate",
+      "pick",
+      "kettle",
+      "r1",
+      "1",
+      ...(await shown("previews", "kettle")),
+    );
     const route = await pickRoute({ "x-thurcast-task": "kettle-builder" });
     assert.equal(route.status, 200);
     assert.equal(done.code, 0, done.stderr);
@@ -481,7 +498,7 @@ describe("the command line warns of the agent cap as the route does", () => {
   });
 
   test("a command line call that names no Task counts as an agent's too", async () => {
-    const done = await runAs({}, "gate", "pick", "kettle", "r1", "1");
+    const done = await runAs({}, "gate", "pick", "kettle", "r1", "1", ...(await shown("previews", "kettle")));
     assert.equal(done.code, 0, done.stderr);
     assert.match(warningOf(done.stdout), WARNING);
   });
@@ -542,6 +559,7 @@ describe("the command line warns of the agent cap as the route does", () => {
       "stool",
       "r1",
       "shape",
+      ...(await shown("asset", "stool")),
       "--comment",
       "again",
     );

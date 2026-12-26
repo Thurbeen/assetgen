@@ -55,20 +55,25 @@ function reasonOf(error: unknown): string {
   return "internal error";
 }
 
+const isHeldByAnother = (error: unknown) => error instanceof Refused && error.status === 503;
+
 async function recordAll(config: Config, { groups, comment }: ReturnType<typeof requestOf>) {
   const failed: (Image & { error: string })[] = [];
+  const not_copied: string[] = [];
   let recorded = 0;
   for (const group of groups)
     for (const asset of group.assets)
       try {
-        await recordOne(config, group, asset, comment);
+        const answer: object = await recordOne(config, group, asset, comment);
+        if ("not_copied" in answer) not_copied.push(String(answer.not_copied));
         recorded++;
       } catch (error) {
+        if (isHeldByAnother(error) && recorded + failed.length === 0) throw error;
         failed.push({ asset, round: group.round, stage: group.stage, error: reasonOf(error) });
       } finally {
         await setImmediate();
       }
-  return { recorded, failed };
+  return { recorded, failed, ...(not_copied.length ? { not_copied } : {}) };
 }
 
 const writing = new Map<string, Promise<unknown>>();
@@ -81,7 +86,10 @@ export function bulkReview(config: Config, body: unknown, agentTask?: string) {
   if (agentTask) throw new Refused(403, "only the Review page sends many decisions at once: send one at a time");
   const request = requestOf(body);
   const written = bulkReviewsWritten(config).then(() => recordAll(config, request));
-  writing.set(config.store, written);
+  writing.set(
+    config.store,
+    written.catch(() => undefined),
+  );
   return written;
 }
 

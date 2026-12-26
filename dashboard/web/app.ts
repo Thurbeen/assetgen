@@ -58,6 +58,7 @@ import {
   type FailedImage,
   failedRow,
   leftOutLine,
+  missingLine,
   listRows,
   listSwitch,
   nothingIn,
@@ -123,7 +124,7 @@ import {
   stepPercent,
   withPercent,
 } from "./states.ts";
-import { untilAnswered } from "./decision-answer.ts";
+import { AnotherIsRecorded, unlessAnotherIsRecorded, untilAnswered } from "./decision-answer.ts";
 import { forgetReads, readShared, post } from "./requests.ts";
 
 type Counts = {
@@ -2035,7 +2036,7 @@ function draft() {
 }
 
 const onItsWay = new Set<string>();
-const sendAgainFor = new Map<string, () => void>();
+const sendAgainFor = new Map<string, { again: () => void; why: string }>();
 const isRigPoseRound = (round: string) => round.startsWith("rig-pose:");
 
 function takeOverComment(item: ReviewItem) {
@@ -3035,31 +3036,33 @@ function sendDecision<Answer>(
     bar?.remove();
     for (const image of images) sendAgainFor.delete(image);
   };
-  return untilAnswered(send, (sendAgain) => {
-    const again = () => {
+  return untilAnswered(
+    () => unlessAnotherIsRecorded(send),
+    (sendAgain, broken) => {
+      const why = (on: string) =>
+        broken instanceof AnotherIsRecorded
+          ? `Another decision is being recorded, so your decision on ${on} is not recorded yet. Try again in a moment.`
+          : `The dashboard has not answered your decision on ${on}. ${MAY_BE_RECORDED}`;
+      const again = () => {
+        forget();
+        sendAgain();
+        render();
+        regions.main.focus({ preventScroll: true });
+      };
       forget();
-      sendAgain();
+      for (const image of images) sendAgainFor.set(image, { again, why: why("this image") });
+      bar = toast(why(what), "error", { label: "Try again", icon: "send", run: again }, Number.POSITIVE_INFINITY);
+      unanswered();
       render();
-      regions.main.focus({ preventScroll: true });
-    };
-    forget();
-    for (const image of images) sendAgainFor.set(image, again);
-    bar = toast(
-      `The dashboard has not answered your decision on ${what}. ${MAY_BE_RECORDED}`,
-      "error",
-      { label: "Try again", icon: "send", run: again },
-      Number.POSITIVE_INFINITY,
-    );
-    unanswered();
-    render();
-  }).finally(forget);
+    },
+  ).finally(forget);
 }
 
 const MAY_BE_RECORDED = "It may be recorded or not. Try again: it is recorded only once.";
 
 const unansweredNote = (image: string) =>
   sendAgainFor.has(image)
-    ? `<div class="unanswered"><p class="problem">The dashboard has not answered your decision on this image. ${MAY_BE_RECORDED}</p><button class="btn block" data-action="send-again" data-image="${esc(image)}">${icon("send")} Try again</button></div>`
+    ? `<div class="unanswered"><p class="problem">${esc(sendAgainFor.get(image)?.why ?? "")}</p><button class="btn block" data-action="send-again" data-image="${esc(image)}">${icon("send")} Try again</button></div>`
     : "";
 
 function refuseWhileUnanswered(asset: string) {
@@ -3435,6 +3438,9 @@ function toastNotRecorded(lost: number, sent: number, reason: string) {
   toastUntilClosed(`${count} ${lost === 1 ? "was" : "were"} not recorded: ${reason}. Decide again.`);
 }
 
+const toastNotCopied = (reason: string) =>
+  toastUntilClosed(`Recorded, but not every picture was copied into the project folder: ${reason}`);
+
 async function sendHeld({ click, images, comment }: Held): Promise<NotRecorded[]> {
   const allFailed = (error: string): NotRecorded[] =>
     images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
@@ -3461,7 +3467,12 @@ async function sendHeld({ click, images, comment }: Held): Promise<NotRecorded[]
       },
     );
     if (!res) throw new Error("no connection");
-    const answer = (await res.json().catch(() => ({}))) as { failed?: NotRecorded[]; error?: string };
+    const answer = (await res.json().catch(() => ({}))) as {
+      failed?: NotRecorded[];
+      not_copied?: string[];
+      error?: string;
+    };
+    if (answer.not_copied) toastNotCopied(answer.not_copied.join("; "));
     return res.ok && answer.failed ? answer.failed : allFailed(answer.error ?? `the dashboard answered ${res.status}`);
   } catch {
     return allFailed("this page could not reach the dashboard").map((image) => ({ ...image, unanswered: true }));
@@ -3901,7 +3912,7 @@ document.addEventListener("click", (event) => {
     case "comment":
       return decide("comment");
     case "send-again":
-      return sendAgainFor.get(target.dataset.image ?? "")?.();
+      return sendAgainFor.get(target.dataset.image ?? "")?.again();
     case "focus-comment":
       return document.getElementById("comment-text")?.focus();
     case "prev-view":
@@ -6617,29 +6628,44 @@ const sizeText = ({ type, width, height }: InboxItem) =>
   type === "2d" && width && height ? ` · ${width} × ${height} px` : "";
 
 const REPLACED_LIST = "replaced";
+const MISSING_LIST = "missing";
 const typeAsked = (): { type?: ResultType } => {
   const type = reviewType();
   return type ? { type } : {};
 };
-const leftOut = () => leftOutLine(replacedItems().length, routeHref("inbox", { show: REPLACED_LIST, ...typeAsked() }));
+const isMissing = ({ missing }: ReplacedImage) => missing !== undefined;
+const leftOutHref = (show: string) => routeHref("inbox", { show, ...typeAsked() });
 
-function replacedList(): string {
-  const rows = replacedItems().map((item) =>
-    replacedRow(item, {
-      picture: rowPicture(inboxPictures(item)[0]?.path ?? null, item.preview),
-      when: clock(item.at ?? undefined),
-      open: routeHref("inbox", { asset: item.asset, batch: item.batch, stage: item.stage }),
-    }),
-  );
+function leftOut(): string {
+  const items = replacedItems();
+  const missing = items.filter(isMissing).length;
+  return `${missingLine(missing, leftOutHref(MISSING_LIST))}${leftOutLine(items.length - missing, leftOutHref(REPLACED_LIST))}`;
+}
+
+function replacedList(isOfMissing: boolean): string {
+  const isListed = (item: ReplacedImage) => isMissing(item) === isOfMissing;
+  const rows = replacedItems()
+    .filter(isListed)
+    .map((item) =>
+      replacedRow(item, {
+        picture: rowPicture(inboxPictures(item)[0]?.path ?? null, item.preview),
+        when: clock(item.at ?? undefined),
+        open: routeHref("inbox", { asset: item.asset, batch: item.batch, stage: item.stage }),
+      }),
+    );
   const back = `<a class="btn ghost" data-nav href="${esc(routeHref("inbox", typeAsked()))}">${icon("back")} Back to the queue</a>`;
-  const count = `<p class="rv-counts">${rows.length} ${rows.length === 1 ? "result" : "results"} left out, newest first. None is approved or rejected.</p>`;
-  return `${head(count)}<div class="rv-switches">${reviewTypes(everythingLeftOut())}${back}</div>${rows.length ? listRows("Results left out", rows) : ""}`;
+  const says = isOfMissing
+    ? `${rows.length} without ${rows.length === 1 ? "its file" : "their files"}. Bring the file back and it asks again, or open it and ask for a redo.`
+    : `${rows.length} ${rows.length === 1 ? "result" : "results"} left out, newest first. None is approved or rejected.`;
+  const label = isOfMissing ? "Results without a file" : "Results left out";
+  return `${head(`<p class="rv-counts">${says}</p>`)}<div class="rv-switches">${reviewTypes(everythingLeftOut().filter(isListed))}${back}</div>${rows.length ? listRows(label, rows) : ""}`;
 }
 
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
   const list = shownList();
-  if (filters().get("show") === REPLACED_LIST) return replacedList();
+  const show = filters().get("show");
+  if (show === REPLACED_LIST || show === MISSING_LIST) return replacedList(show === MISSING_LIST);
   if (!state.inbox.groups.length && !listedInInbox()) return `${head()}${leftOut()}${caughtUp()}`;
   if (list !== "waiting") return `${reviewHead(list)}${settledList(list)}`;
   if (!listedInInbox() && !waitingItems().length)
@@ -6890,8 +6916,13 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement, unanswered
         unanswered();
       },
     );
-    const answer = (await res.json().catch(() => ({}))) as { error?: string; waiting?: string };
+    const answer = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      waiting?: string;
+      not_copied?: string;
+    };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
+    if (answer.not_copied) toastNotCopied(answer.not_copied);
     const written = (state.stepNotes[key] ?? "").trim();
     forgetNotes(key);
     if (written) toastUntilClosed(`A design of ${asset} was picked. Your note was not sent: “${written}”`);

@@ -4,8 +4,18 @@ import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { lock, runnerLockName } from "../../core/src/runner/lock.ts";
-import { batch, stage } from "../../core/test/runner/support.ts";
-import { answer, fileOf, lines, projectWithRules, refusal, type Side, snapshot, thurcast } from "./command-support.ts";
+import { batch, readManifestJson, stage } from "../../core/test/runner/support.ts";
+import {
+  answer,
+  fileOf,
+  lines,
+  projectWithRules,
+  refusal,
+  type Side,
+  snapshot,
+  thurcast,
+  shownNow,
+} from "./command-support.ts";
 
 type Listed = {
   assets: {
@@ -155,7 +165,17 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
 
   test("a redo asks for a new file, because no stage here can make the model again", () => {
     const added = answer<Added>(at, ...add(DRAWN));
-    answer(at, "review", "redo", DRAWN, added.round, added.stage, "--comment", "a thicker handle");
+    answer(
+      at,
+      "review",
+      "redo",
+      DRAWN,
+      added.round,
+      added.stage,
+      ...shownNow(at, DRAWN, added.stage),
+      "--comment",
+      "a thicker handle",
+    );
     const again = thurcast(at, "batch", "run", added.batch, "--json");
     assert.equal(again.code, 1);
     assert.match(again.stdout, /made outside.*asset add-model/i);
@@ -222,5 +242,47 @@ describe("2D and 3D results, told apart from the files each stage made", () => {
     const wrong = await whileARunnerWorks(still);
     answer(at, "batch", "stop", wrong.batch, "--reason", "the wrong picture");
     assert.equal((await whileARunnerWorks(picture)).state, "queued");
+  });
+});
+
+describe("a model added with a cutout of the picture that waits, another file with another hash", () => {
+  const LANTERN = "tin-lantern";
+  const FINAL = { round: "final-1", stage: "concept" };
+  let at: Side;
+  const asked = () => answer<Inbox>(at, "status").waiting.map(({ stage: step }) => step);
+  const drawn = (name: string, drawing: string) => {
+    const params = { concept: { copies: { "concept.png": drawing } } };
+    const stages = [stage("concept", { gate: "owner" })];
+    const spec = batch(at.world, name, [{ id: LANTERN, kind: KIND, params }], stages, { round: name });
+    answer(at, "batch", "add", fileOf(`${name}.json`, spec));
+    answer(at, "batch", "run", name);
+  };
+
+  before(async () => {
+    at = projectWithRules();
+    const outside = scratchFolder();
+    drawn(
+      "final-1",
+      writePng(outside, "drawing", 48, 48, (x, y) => [x * 4, y * 4, 140, 255]),
+    );
+    const cutout = writePng(outside, "cutout", 48, 48, (x, y) => [x * 4, y * 4, 140, x > 24 ? 255 : 0]);
+    const still = writePng(outside, "render", 48, 48, (x, y) => [x * 4, 90, y * 4, 255]);
+    const model = await writeGlb(outside, "lantern", [cube()]);
+    answer(at, "asset", "add-model", LANTERN, model, "--still", still, "--picture", cutout);
+  });
+
+  test("waits with that picture as one item, and its record names the picture", () => {
+    assert.deepEqual(asked(), ["game"]);
+    const { rounds } = readManifestJson(at.world, LANTERN);
+    assert.deepEqual(
+      Object.values(rounds).flatMap(({ stages }) => stages.game?.metrics?.made_from_picture ?? []),
+      [FINAL],
+    );
+  });
+
+  test("a picture drawn after it is a question of its own", () => {
+    const later = writePng(scratchFolder(), "later", 48, 48, (x, y) => [y * 4, x * 4, 60, 255]);
+    drawn("final-2", later);
+    assert.deepEqual(asked().toSorted(), ["concept", "game"]);
   });
 });

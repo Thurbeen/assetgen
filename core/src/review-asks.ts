@@ -1,11 +1,13 @@
 import { makesOrJudgesAModel, type ResultType } from "./result-type.ts";
+import { needsAPick } from "./needs-a-pick.ts";
 import { mediaOf } from "./steps.ts";
 import type { Gate } from "./runner/schema.ts";
-import { coveringVersion } from "./two-decisions.ts";
+import { recordedSource } from "./source-picture.ts";
+import { coveringVersion, isCoveredInItsVersion, isSameStep, type StepOfRound } from "./two-decisions.ts";
 import { hasItsResult } from "./version-line.ts";
 import type { AssetVersion, VersionStep } from "./versions.ts";
 
-export type StepOfRound = Pick<VersionStep, "round" | "stage">;
+export { isSameStep, type StepOfRound };
 export const NOT_CONTINUED = "nothing asked, not continued";
 export type NotAsked = {
   version: number;
@@ -15,14 +17,22 @@ export type NotAsked = {
     | `asked after Version ${number}, which you keep`
     | `covered by the 3D approval of Version ${number}`
     | `a later picture of Version ${number} is the one to decide`
+    | `decided with the 3D result of Version ${number}`
+    | "file missing"
     | typeof NOT_CONTINUED;
 } & Partial<Record<"next" | "because", string>>;
 export type Continuation = { next: string } | { because: string };
 export const isNotContinued = ({ why }: Pick<NotAsked, "why">) => why === NOT_CONTINUED;
-export type ReviewItem = StepOfRound & { version: number | null; group: ResultType; gate?: "qa"; asKept?: true };
+export type PictureDecidedToo = StepOfRound & { void?: string };
+export type ReviewItem = StepOfRound & {
+  version: number | null;
+  group: ResultType;
+  gate?: "qa";
+  asKept?: true;
+  picture?: PictureDecidedToo;
+  settles?: PictureDecidedToo[];
+};
 export type ReviewAsks = { asks: ReviewItem[]; asksNothing: (ReviewItem & NotAsked)[] };
-
-export const isSameStep = (a: StepOfRound) => (b: StepOfRound) => a.round === b.round && a.stage === b.stage;
 
 const filesOf = (names: string[]) => names.map((name) => ({ media: mediaOf(name) }));
 
@@ -42,12 +52,13 @@ function replaces(newer: AssetVersion, older: AssetVersion, waiting: VersionStep
   return ran.some((step) => !before.has(step.stage) && groupOf(step) === groupOf(waiting) && hasIt(step));
 }
 
-export type Undecided = StepOfRound & { gate?: Gate; isAnEarlierPicture?: true; goesOn?: Continuation };
+export type Undecided = StepOfRound & { gate?: Gate; isAnEarlierPicture?: true; goesOn?: Continuation; void?: string };
 export type UndecidedSteps = {
   waiting: Undecided[];
   settled: StepOfRound[];
   approvedIn3d: StepOfRound[];
   chosen?: StepOfRound[];
+  withoutFiles?: StepOfRound[];
 };
 
 const isDecided = ({ record }: VersionStep) => record.state === "approved" || record.state === "redo";
@@ -82,23 +93,84 @@ function keptFirst(found: ReviewAsks, askedIfNewest: ReviewItem[], kept: AssetVe
   };
 }
 
+const needsItsOwnAnswer = ({ stage, record }: VersionStep) => needsAPick({ stage, outputs: record.outputs });
+
+function isMadeFrom(versions: AssetVersion[], model: StepOfRound, picture: StepOfRound): boolean {
+  const steps = versions.flatMap((version) => version.steps);
+  const drawn = steps.find(isSameStep(picture));
+  if (!drawn || needsItsOwnAnswer(drawn)) return false;
+  const record = steps.find(isSameStep(model))?.record;
+  const source = record && recordedSource(record);
+  return source ? isSameStep(source)(picture) : isCoveredInItsVersion(versions, [model], picture);
+}
+
+function withoutTheMissing({ asks, asksNothing }: ReviewAsks, withoutFiles: StepOfRound[]): ReviewAsks {
+  const isMissing = (item: ReviewItem) => item.version !== null && withoutFiles.some(isSameStep(item));
+  const missing = asks.filter(isMissing).flatMap((item) => {
+    const { version } = item;
+    return version === null ? [] : [{ ...item, version, by: version, why: "file missing" as const }];
+  });
+  return { asks: asks.filter((item) => !isMissing(item)), asksNothing: [...asksNothing, ...missing] };
+}
+
+function decidedTogether(found: ReviewAsks, versions: AssetVersion[], waiting: Undecided[]): ReviewAsks {
+  const forQa = waiting.filter(({ gate }) => gate === "qa");
+  const isForAPerson = (item: ReviewItem) => !forQa.some(isSameStep(item));
+  const model = found.asks.find((item) => item.group === "3d" && isForAPerson(item));
+  const picture = found.asks.find((item) => item.group === "2d" && isForAPerson(item));
+  if (!model || picture?.version == null || !isMadeFrom(versions, model, picture)) return found;
+  const by = coveringVersion(versions, [model], picture);
+  if (by === undefined) return found;
+  const { round, stage, version } = picture;
+  const voided = waiting.find(isSameStep(picture))?.void;
+  const itsPicture = { round, stage, ...(voided ? { void: voided } : {}) };
+  return {
+    asks: found.asks.flatMap((item) => {
+      if (item === picture) return [];
+      return item === model ? [{ ...item, picture: itsPicture }] : [item];
+    }),
+    asksNothing: [
+      ...found.asksNothing,
+      { ...picture, version, by, why: `decided with the 3D result of Version ${by}` },
+    ],
+  };
+}
+
+function sayingWhatItSettles({ asks, asksNothing }: ReviewAsks, versions: AssetVersion[]): ReviewAsks {
+  const isAskedLater = ({ by, why }: NotAsked) => why === "file missing" || why === askedAfter(by).why;
+  const undecided = [...asks, ...asksNothing.filter(isAskedLater)];
+  const isSettledBy = (model: ReviewItem) => (item: ReviewItem) =>
+    item.group === "2d" && item.gate !== "qa" && coveringVersion(versions, [model], item) !== undefined;
+  const settledWith = (model: ReviewItem) =>
+    model.group === "3d" && model.gate !== "qa"
+      ? undecided.filter(isSettledBy(model)).map(({ round, stage }) => ({ round, stage }))
+      : [];
+  return {
+    asks: asks.map((item) => {
+      const settles = settledWith(item);
+      return settles.length ? { ...item, settles } : item;
+    }),
+    asksNothing,
+  };
+}
+
 export function whatReviewAsks(
   asset: string,
   versions: AssetVersion[],
   undecided: UndecidedSteps,
   keptNumber?: number,
 ): ReviewAsks {
-  const found = whatTheNewestAsks(asset, versions, undecided);
+  const newest = whatTheNewestAsks(asset, versions, undecided);
   const kept = versions.find(({ number }) => number === keptNumber);
-  if (!kept) return found;
-  const upToKept = versions.filter(({ number }) => number <= kept.number);
-  return keptFirst(found, whatTheNewestAsks(asset, upToKept, undecided).asks, kept);
+  const upToKept = versions.filter(({ number }) => kept && number <= kept.number);
+  const found = kept ? keptFirst(newest, whatTheNewestAsks(asset, upToKept, undecided).asks, kept) : newest;
+  return sayingWhatItSettles(decidedTogether(found, versions, undecided.waiting), versions);
 }
 
 function whatTheNewestAsks(
   asset: string,
   versions: AssetVersion[],
-  { waiting, settled, approvedIn3d, chosen = [] }: UndecidedSteps,
+  { waiting, settled, approvedIn3d, chosen = [], withoutFiles = [] }: UndecidedSteps,
 ): ReviewAsks {
   const askable = waiting.filter(({ goesOn }) => goesOn === undefined);
   const coveredBy = (step: VersionStep) =>
@@ -139,5 +211,5 @@ function whatTheNewestAsks(
       });
     else found.asks.push(item);
   }
-  return found;
+  return withoutTheMissing(found, withoutFiles);
 }

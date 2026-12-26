@@ -12,7 +12,10 @@ import {
   rentedGroupOf,
   rentedGroupsOf,
 } from "../rental/provisioner.ts";
+import { gatesOf } from "../asked-steps.ts";
 import type { Starter } from "../rental/allowance.ts";
+import { sourcePicture, withSource } from "../source-picture.ts";
+import { makesAModel } from "../two-decisions.ts";
 import { readJson } from "../store.ts";
 import { type Stamp, stampedBytes } from "../stamp.ts";
 import { canonicalJson } from "./key.ts";
@@ -548,6 +551,12 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     return { state: "failed", error };
   };
 
+  const pictureBehind = (job: PlannedJob) => {
+    const manifest = manifests.get(job.asset);
+    const gateOf = gatesOf(everyValidEntry.map(({ batch }) => ({ batch, plans: [] })));
+    return manifest && sourcePicture(manifest, { round: job.round, stage: job.stage }, gateOf);
+  };
+
   const finish = async (
     job: PlannedJob,
     dir: string,
@@ -560,10 +569,11 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     if (result.status === "failed")
       throw new JobFailure(result.error ?? "the worker reported a failure and gave no error");
     const outputs = await adoptOutputs(store, dir, job.batch.name, document, result, definitionOf(job)?.storage);
+    const picture = makesAModel({ outputs }) ? pictureBehind(job) : undefined;
     const produced = {
       outputs,
       ...(result.checks ? { checks: result.checks } : {}),
-      ...reported(job, result, producedAtCommit),
+      ...reported(job, { ...result, metrics: withSource(result.metrics, picture) }, producedAtCommit),
       run,
     };
     const notPassed = (result.checks ?? []).filter((check) => !check.passed);

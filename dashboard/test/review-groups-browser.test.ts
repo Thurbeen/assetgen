@@ -305,6 +305,7 @@ describe("a step of Review that makes pictures and models is in both groups", {
       ];
       for (const spec of [
         batch(world, "jug-1", ["jug"], both),
+        batch(world, "kiln-1", ["kiln"], both.slice(0, 1)),
         batch(world, "tub-1", ["tub"], tub(1)),
         batch(world, "tub-2", ["tub"], tub(2), { round: "r2" }),
       ])
@@ -329,15 +330,18 @@ describe("a step of Review that makes pictures and models is in both groups", {
     test("a newer picture of the asset on screen leaves the filter as the person set it", async () => {
       await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
       await browser.open(page("/review?type=2d&list=Drafts"), NOTE);
-      const jug = `document.querySelector('.inbox-item[data-asset="jug"]')`;
-      await browser.evaluate(`${jug}.click()`);
-      await browser.until("document.querySelector('.inbox-detail h2').textContent === 'jug'", "the picture of the jug");
+      const kiln = `document.querySelector('.inbox-item[data-asset="kiln"]')`;
+      await browser.evaluate(`${kiln}.click()`);
+      await browser.until(
+        "document.querySelector('.inbox-detail h2').textContent === 'kiln'",
+        "the picture of the kiln",
+      );
       const filters = await pressed();
       const drawn = stage("concept", { label: "Drafts", gate: "owner", params: { seed: 2, files: ["concept.png"] } });
-      assert.equal(addBatch(world, batch(world, "jug-2", ["jug"], [drawn], { round: "r2" })).code, 0);
+      assert.equal(addBatch(world, batch(world, "kiln-2", ["kiln"], [drawn], { round: "r2" })).code, 0);
       assert.equal(cli(world, "run").code, 0);
       await browser.until("document.querySelector('[data-replaced]')", "the note that it was replaced", LIVE_UPDATE_MS);
-      assert.deepEqual(await texts(".inbox-detail h2"), ["jug"]);
+      assert.deepEqual(await texts(".inbox-detail h2"), ["kiln"]);
       assert.deepEqual(await pressed(), filters);
       await browser.evaluate("localStorage.clear()");
     });

@@ -43,6 +43,8 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, version 2 | the [runner](runner.md) |
 | `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file | the dashboard and the QA agents |
+| `review-notes` | `_pipeline/review-notes.json`: the call and the words of an approval from a chat, and the entries that were undone | `thurcast approve` and `review redo` |
+| `go-on` | `_pipeline/go-on.json`: the waiting pictures a person said to go on with, each with its files, their sha256 and the words | `thurcast asset go-on` |
 | `findings` | `_pipeline/findings.json` | the runner |
 | `settings` | `_pipeline/settings.json`, such as the [rental](rental.md#settings) settings | the owner |
 | `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md) | `thurcast adapters init`, and the core |
@@ -58,6 +60,10 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 
 The version 1 writers are outside this repository: a production store is driven by scripts in its own `_pipeline/` folder. The version 1 schemas require the fields those scripts always write and allow others. The version 2 schemas are closed: an unknown field is an error. Neither layout is the `asset.json` work folder that `uv run thurcast` writes.
 
+`_pipeline/.reviews.lock` is empty and stays: every write of `reviews.json` and `review-notes.json` holds a lock on it. The store is read before the lock is taken, and read again when a decision was written meanwhile. A command waits up to 15 seconds for the lock and then says to try again; the dashboard does not wait. Do not delete it. A process that waits for a deleted file is refused, or writes at the same time as another one. An older version takes no lock. So each write is read back under the lock, and a decision that is no longer there is reported as `not recorded`.
+
+`_pipeline/review-notes.json` holds what is known about an entry of `reviews.json` beyond its own fields: the `call` and the `words` of an approval from a chat, the images that this approval copies from the bulk folder into the store (`copied`), and `file_was_lost` on a redo of a result whose file was gone. `thurcast approve undo` moves an entry out of `reviews.json` into its note, under the lock every review takes, the note first. A Thurcast from before this file reads `reviews.json` alone: an undone approval is no approval there either, its words are not shown, and a redo of a lost file reads as void, so that result asks again.
+
 A version 2 review names each file it decides with its sha256, so an approval is void once the file changes. The [runner](runner.md#reviews) says how entries add up to a stage's state.
 
 ## What ran a step
@@ -72,6 +78,8 @@ A stage of a version 2 manifest can hold `run`, which the runner writes by itsel
 | `model` | the `repository` and `revision` the worker reported, with the `name` and `licence` that `core/src/models.ts` holds for that revision; or only the bare `name` of a worker that gave no revision |
 | `cost` | `usd` and its `basis`: 0 on this computer, and on a rented machine `price_per_hour` for the seconds of the step. The machine's start-up and idle time, and the time files take to come back after the card is free, stay with the batch in `_pipeline/rentals/batches` |
 | `origin` | only for a model added with `asset add-model`: `made: "outside"`, with the `--made-with` and `--licence` the person gave |
+
+The `metrics` of a 3D model hold `made_from_picture`: the `round` and `stage` of the picture it was made from, which the runner finds through the files the model used, else takes as the last picture drawn before the model in the same version. A model without it goes by version and order. `metrics` is an open map, so a Thurcast from before this reads the manifest as it did.
 
 `run` and every field in it are optional. A fact the runner does not know is absent, never guessed: a manifest from an earlier version has no `run`, a model that `core/src/models.ts` does not hold has no licence, a job that could never start has no time or place, and a result found after its runner died has no end. A job that ran once and could not start again keeps the `run` of the attempt that ran.
 

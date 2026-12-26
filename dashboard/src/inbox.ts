@@ -13,6 +13,7 @@ import { type DrawnFrom, drawnFrom, picturesIn } from "./drawn-from.ts";
 import { type ModelPreview, previewsInStore } from "./model-previews.ts";
 import { type PictureFile, widestOf } from "./picture-size.ts";
 import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
+import { missingFileOf } from "./missing-files.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
 import type { NotAsked } from "../../core/src/review-asks.ts";
@@ -32,7 +33,7 @@ export type InboxItem = {
   height: number | null;
 } & Modelled &
   DrawnFrom;
-export type ReplacedItem = InboxItem & Pick<NotAsked, "version" | "why">;
+export type ReplacedItem = InboxItem & Pick<NotAsked, "version" | "why"> & { missing?: string };
 export type DecidedImage = {
   asset: string;
   type: ResultType;
@@ -294,6 +295,10 @@ function readInbox(config: Config): Inbox {
     ...modelled(outputsOf(run.steps, gate.stage)),
     ...drawnFromOf(asset.id, run, gate),
   });
+  const missingIn = (asset: string, round: string, { notAsked, stage }: ReportStep): { missing?: string } => {
+    const missing = notAsked?.why === "file missing" ? missingFileOf(config.store, asset, round, stage) : undefined;
+    return missing ? { missing } : {};
+  };
   const replaced = new Map<string, ReplacedItem>();
   for (const asset of report.assets)
     for (const run of asset.runs) {
@@ -303,6 +308,7 @@ function readInbox(config: Config): Inbox {
             ...itemOf(asset, run, step),
             version: step.notAsked.version,
             why: step.notAsked.why,
+            ...missingIn(asset.id, step.round ?? run.round, step),
           });
       for (const gate of run.steps.filter((step) => waitsInReview(run, step))) {
         const isForQa = !waitsForAPerson(run, gate);

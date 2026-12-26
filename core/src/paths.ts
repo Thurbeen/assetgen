@@ -1,3 +1,4 @@
+import { isNotContinued, NOT_CONTINUED } from "./review-asks.ts";
 import type { Starter } from "./rental/allowance.ts";
 import { type Successor, successorsOf } from "./replaced-batches.ts";
 import type { Gate } from "./runner/schema.ts";
@@ -174,8 +175,10 @@ function groupsOf(batches: Batch[]): Batch[][] {
   return groups;
 }
 
+const isSettled = ({ notAsked }: Step) => notAsked !== undefined && !isNotContinued(notAsked);
+
 function jobState({ run, step, keptWaits }: Pick<Row, "run" | "step" | "keptWaits">) {
-  const here = run.steps.filter(({ stage, notAsked }) => stage === step.stage && !notAsked);
+  const here = run.steps.filter((each) => each.stage === step.stage && !isSettled(each));
   if (here.some(({ state }) => state === "failed")) return "failed";
   const chips = here.map(({ chip }) => chip);
   if (keptWaits && !chips.includes("running")) chips.push("waiting-for-you");
@@ -186,6 +189,23 @@ function whyBlocked(row: Row): string[] {
   const { run, step } = row;
   const blocked = run.steps.find(({ stage, chip }) => stage === step.stage && chip === "blocked");
   return blocked && jobState(row) === "blocked" ? [run.stop ?? blocked.detail] : [];
+}
+
+function howToGoOn({ asset, run, step }: Row): string {
+  const held = run.steps.find(
+    ({ stage, notAsked }) =>
+      notAsked && isNotContinued(notAsked) && (stage === step.stage || step.detail === `${stage}: ${NOT_CONTINUED}`),
+  )?.notAsked;
+  if (held?.next) return `. To go on with ${asset}: ${held.next}`;
+  return held?.because ? `; ${held.because}` : "";
+}
+
+function reasonsOf(rows: Row[]): string[] {
+  const firstRowOf = new Map(rows.toReversed().flatMap((row) => whyBlocked(row).map((why) => [why, row] as const)));
+  return unique(rows.flatMap(whyBlocked)).map((why) => {
+    const row = firstRowOf.get(why);
+    return row && !row.run.stop ? `${why}${howToGoOn(row)}` : why;
+  });
 }
 
 const inOrderOfNeed = (a: PathAsset, b: PathAsset) =>
@@ -220,7 +240,7 @@ function stepOf(name: string, runs: BatchRun[], rows: Row[]): PathStep {
     where: placesOf(stages.map(({ step }) => step)),
     ran: stages.some(({ step }) => didRun(step)),
     shown: firstOf(assetsIn(rows)),
-    blocked: unique(rows.flatMap(whyBlocked)),
+    blocked: reasonsOf(rows),
     ...(percent === undefined ? {} : { percent }),
     ...silentSince(stages.map(({ step }) => step)),
   };

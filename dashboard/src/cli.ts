@@ -34,6 +34,9 @@ import { CURRENT_COMMAND } from "./asset-current.ts";
 import { ASSET_COMMANDS } from "./asset-commands.ts";
 import { assetLine } from "./asset-line.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
+import { DECISIONS_OF_AN_ASSET, isOneOfTheTwoDecisions, stepToDecide } from "../../core/src/asked-steps.ts";
+import { PREVIEW_STAGE } from "../../core/src/designs.ts";
+import { asShown, CHAT_DECISIONS } from "./chat-decisions.ts";
 import { DISMISS_COMMAND } from "./dismiss-command.ts";
 import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
@@ -56,6 +59,7 @@ import { settingsAction } from "./settings.ts";
 import { REGENERATE_COMMANDS } from "./regenerate-commands.ts";
 import { STEP_COMMANDS } from "./step-commands.ts";
 import { assetSheet, compareSheet, lineSheet, previewSheet, sheetLines } from "./sheet.ts";
+import { MISSING_FILES } from "./missing-files.ts";
 import { AS_STATED, recordStated } from "./stated.ts";
 import { pathLines, type Status, statusLines } from "./status.ts";
 
@@ -121,6 +125,9 @@ export const OPTIONS = {
   "new-seed": { type: "boolean" },
   request: { type: "string" },
   what: { type: "string" },
+  words: { type: "string" },
+  listed: { type: "string" },
+  seen: { type: "string" },
   sheet: { type: "boolean" },
   again: { type: "boolean" },
   newest: { type: "boolean" },
@@ -131,9 +138,9 @@ export const OPTIONS = {
 } as const;
 
 const TAKEN_BY: Record<string, string[]> = {
-  all: ["asset create-listed", "batch run"],
+  all: ["asset create-listed", "batch run", "approve"],
   family: ["asset dismiss"],
-  "dry-run": ["batch run", "asset regenerate"],
+  "dry-run": ["batch run", "asset regenerate", "approve"],
   hold: ["batch add", "final queue"],
   list: ["final queue"],
   asset: ["final queue"],
@@ -155,6 +162,9 @@ const TAKEN_BY: Record<string, string[]> = {
   "new-seed": ["asset regenerate"],
   request: ["asset regenerate"],
   what: ["review redo"],
+  words: ["asset go-on", "approve"],
+  listed: ["approve"],
+  seen: ["review approve", "review redo", "gate pick", "gate repick", "gate restore"],
   input: ["step run"],
   placement: ["step run"],
   sheet: ["asset compare"],
@@ -178,10 +188,10 @@ export type Command = {
   exit?: (result: never) => number | undefined;
 };
 
-const arity = (usage: string) => {
+const arity = (usage: string, name: string) => {
   const words = usage
     .split(" ")
-    .slice(2)
+    .slice(name.split(" ").length)
     .filter((word) => word !== "--");
   const fewest = words.filter((word) => !word.startsWith("[")).length;
   return [fewest, words.some((word) => /\.\.\.\]?$/.test(word)) ? Infinity : words.length] as const;
@@ -216,13 +226,27 @@ function designNumber(design = ""): number {
 }
 
 const pick = (replace: boolean, restore: boolean) =>
-  onRoute("POST /api/designs/pick", (operation, { args: [asset, round, design], scope }) =>
-    operation(scope(), { asset, round, design: designNumber(design), replace, restore }),
-  );
+  onRoute("POST /api/designs/pick", (operation, call) => {
+    const [asset = "", round = "", name] = call.args;
+    const design = designNumber(name);
+    const seen = asShown(call, { asset, round, stage: PREVIEW_STAGE, design });
+    return operation(call.scope(), { asset, round, design, replace, restore, ...seen });
+  });
+
+function seenIn(call: Call, decision: string) {
+  const [asset = "", round = "", stage = ""] = call.args;
+  const what = DECISIONS_OF_AN_ASSET.find((each) => each === call.values.what);
+  const step = what ? stepToDecide(store(call), asset, what) : { round, stage };
+  const isOwnChoice = decision === "approved" && !isOneOfTheTwoDecisions(store(call), asset, step);
+  return asShown(call, { asset, ...step, isOwnChoice });
+}
 
 const review = (decision: string) =>
-  onRoute("POST /api/stage-reviews", (operation, { args: [asset, round, stage], values, scope }) =>
-    operation(scope(), {
+  onRoute("POST /api/stage-reviews", (operation, call) => {
+    const { args, values, scope } = call;
+    const [asset, round, stage] = args;
+    return operation(scope(), {
+      ...(decision === "qa-passed" ? {} : seenIn(call, decision)),
       asset,
       round,
       stage,
@@ -231,8 +255,8 @@ const review = (decision: string) =>
       ...(values.what === undefined ? {} : { what: values.what }),
       ...(values.seed === undefined ? {} : { seed: Number(values.seed) }),
       ...(values.try === undefined || values.try === "best" ? {} : { try: Number(values.try) }),
-    }),
-  );
+    });
+  });
 
 const SESSION_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
 
@@ -262,17 +286,34 @@ const titled = (document: unknown, title: string | undefined): unknown =>
 
 const estimated = (result: RunEstimate | null) => (result ? estimateLine(result) : "nothing would run");
 
-const picked = withForecast((result: { batch: string | null; waiting?: string }, titleOf) =>
-  result.batch ? `picked: batch ${titleOf(result.batch)} queued` : `picked: ${result.waiting}`,
+type AfterAReview = { not_copied?: string; rounds_not_queued?: string };
+const whatDidNotFollow = ({ not_copied: notCopied, rounds_not_queued: notQueued }: AfterAReview) => [
+  ...(notCopied ? [`not every picture was copied into the project folder: ${notCopied}`] : []),
+  ...(notQueued ? [`no adapter round was queued: ${notQueued}`] : []),
+];
+
+const picked = withForecast((result: { batch: string | null; waiting?: string } & AfterAReview, titleOf) =>
+  [
+    result.batch ? `picked: batch ${titleOf(result.batch)} queued` : `picked: ${result.waiting}`,
+    ...whatDidNotFollow(result),
+  ].join("\n"),
 );
 
 const batchQueued = withForecast((result: { batch: string }, titleOf) => `batch ${titleOf(result.batch)} queued`);
 
-type Decided = { asset: string; decision: string; still_stopped?: string; current_version?: number | null };
-const decided = withForecast(({ asset, decision, still_stopped: batch, current_version: current }: Decided) =>
+type Decided = {
+  asset: string;
+  decision: string;
+  still_stopped?: string;
+  current_version?: number | null;
+  current_version_unknown?: string;
+} & AfterAReview;
+const decided = withForecast(({ asset, decision, still_stopped: batch, current_version: current, ...after }: Decided) =>
   [
     batch ? `${decision}; batch ${batch} is still stopped: ${NAME} batch resume ${batch}` : decision,
     ...(current ? [`Version ${current} is the current version of ${asset}: this review does not change that`] : []),
+    ...whatDidNotFollow(after),
+    ...(after.current_version_unknown ? [`the current version is not known: ${after.current_version_unknown}`] : []),
   ].join("\n"),
 );
 
@@ -888,6 +929,8 @@ Object.assign(
   PERSON_COMMANDS,
   LINK_COMMANDS,
   DISMISS_COMMAND,
+  CHAT_DECISIONS,
+  MISSING_FILES,
 );
 
 const RENAMED_NOUNS: Record<string, string> = { reference: "idea" };
@@ -996,7 +1039,8 @@ export async function main(argv: string[]): Promise<number> {
   const positionals = currentWords(parsed.positionals);
   const asJson = values.json || (!values.text && !process.stdout.isTTY);
   const [noun = "", verb = ""] = positionals;
-  const name = Object.hasOwn(COMMANDS, noun) ? noun : `${noun} ${verb}`;
+  const both = `${noun} ${verb}`;
+  const name = Object.hasOwn(COMMANDS, noun) && !Object.hasOwn(COMMANDS, both) ? noun : both;
   const command = COMMANDS[name];
   const args = positionals.slice(name.split(" ").length);
   if (values.help) {
@@ -1015,7 +1059,7 @@ export async function main(argv: string[]): Promise<number> {
       : "";
     return fail(asJson, `unknown command: ${positionals.join(" ") || "(none)"}${known}; see --help`, EXIT_USAGE);
   }
-  const [fewest, most] = arity(command.usage);
+  const [fewest, most] = arity(command.usage, name);
   if (args.length < fewest || args.length > most) return fail(asJson, `usage: ${NAME} ${command.usage}`, EXIT_USAGE);
   const strayFlag = Object.keys(values).find((flag) => TAKEN_BY[flag] && !TAKEN_BY[flag].includes(name));
   if (strayFlag)

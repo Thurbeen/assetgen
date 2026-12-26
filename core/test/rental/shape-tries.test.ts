@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
@@ -181,4 +181,20 @@ test("a pinned try that is not one of the winner's tries holds the texture", asy
     run.report.waiting.find((waiting) => waiting.stage === "texture")?.reason ?? "",
     /texture pins no shape try of this winner/,
   );
+});
+
+test("a pick that is refused for a lost file leaves the queue as it was", async () => {
+  const world = await shapeTriesRan();
+  const scores = join(world.store, "scout", "winner", "r1", "scores.json");
+  writeFileSync(scores, `${readFileSync(scores, "utf8")} `);
+  const queue = join(world.store, "_pipeline", "queue");
+  const entries = () => readdirSync(queue).map((file) => readFileSync(join(queue, file), "utf8"));
+  const before = entries();
+
+  assert.match(
+    cli(world, "winner", "approve", "scout", "r1", "--try", "3", "--comment", "the best").stderr,
+    /cannot be approved/,
+  );
+
+  assert.deepEqual(entries(), before);
 });

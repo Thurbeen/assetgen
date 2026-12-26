@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { type Colour, encodeRgb, filled } from "../../core/src/image/pixels.ts";
 import { batch, stage, tempDir } from "../../core/test/runner/support.ts";
-import { answer, emptyProject, fileOf, lines, refusal, type Side } from "./command-support.ts";
+import { answer, emptyProject, fileOf, lines, refusal, type Side, shownNow } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 type Facts = {
@@ -52,7 +52,17 @@ function drawnTwice(): Side {
   const stages = [stage("picture", { params: picture }), stage("shape", { needs: ["picture"], params: shape })];
   answer(at, "batch", "add", fileOf("one.json", batch(at.world, "props-1", ["lantern"], stages)));
   answer(at, "batch", "run");
-  answer(at, "review", "redo", "lantern", "r1", "picture", "--comment", "the handle is too thick");
+  answer(
+    at,
+    "review",
+    "redo",
+    "lantern",
+    "r1",
+    "picture",
+    ...shownNow(at, "lantern", "picture"),
+    "--comment",
+    "the handle is too thick",
+  );
   const copies = JSON.stringify({ "front.png": drawing("second", [10, 200, 10]) });
   const again = answer<{ batch: string }>(
     at,

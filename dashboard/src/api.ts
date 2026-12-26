@@ -193,7 +193,12 @@ async function pick({ config, agentTask }: Scope, body: unknown) {
 
 async function reviewStage(scope: Scope, body: unknown) {
   const recorded = await stageReview(scope.config, body, scope.agentTask);
-  return recorded.decision === "redo" ? recorded : { ...recorded, ...currentBeside(scope, recorded.asset) };
+  if (recorded.decision === "redo") return recorded;
+  try {
+    return { ...recorded, ...currentBeside(scope, recorded.asset) };
+  } catch (error) {
+    return { ...recorded, current_version_unknown: (error as Error).message };
+  }
 }
 
 export const PERSONAL_WRITES = {

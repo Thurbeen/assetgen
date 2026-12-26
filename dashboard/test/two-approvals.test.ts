@@ -14,7 +14,7 @@ import { inbox } from "../src/inbox.ts";
 import { gatesWaiting } from "../src/pictures.ts";
 import { paths, status } from "../src/status.ts";
 import { steps, workflow } from "../src/steps.ts";
-import { answer, lines, refusal, snapshot } from "./command-support.ts";
+import { answer, lines, refusal, shownNow, snapshot } from "./command-support.ts";
 import { configFileOf, configOf } from "./replaced-store.ts";
 
 const PICTURE = ["concept"];
@@ -208,7 +208,8 @@ describe("a redo of the 3D result says whether the picture or the model is wrong
       ]),
     );
   const redo = (at: { world: World; config: string }, what: string) => {
-    answer(at, "review", "redo", "lantern", "--what", what, "--comment", "a wider base");
+    const shown = shownNow(at, "lantern", what === "model" ? "game" : "concept");
+    answer(at, "review", "redo", "lantern", "--what", what, ...shown, "--comment", "a wider base");
     cli(at.world, "run");
   };
 
@@ -352,6 +353,7 @@ describe("a redo of the picture sends back the one that Review asks about", () =
       "lantern",
       "--what",
       "picture",
+      ...shownNow({ world, config: configFileOf(world) }, "lantern", "concept"),
       "--comment",
       comment,
     );
@@ -460,10 +462,12 @@ describe("beside other gates", () => {
   });
 
   const sentBack = (world: World, what: "picture" | "model") => {
-    answer({ world, config: configFileOf(world) }, "review", "redo", "kettle", "--what", what, "--comment", "wider");
+    const at = { world, config: configFileOf(world) };
+    const shown = shownNow(at, "kettle", what === "model" ? "game" : "concept");
+    answer(at, "review", "redo", "kettle", "--what", what, ...shown, "--comment", "wider");
     return readReviews(world.store)
       .filter(({ decision }) => decision === "redo")
-      .map(({ stage: at }) => at);
+      .map((entry) => entry.stage);
   };
 
   test("a redo of the picture or the model never sends back a step that waits for QA", () => {
@@ -513,7 +517,7 @@ describe("beside other gates", () => {
       ["texture", [drawn(), model("texture", "owner"), model("game", "checks", ["texture"])]],
     ] as const) {
       const world = storeWith([...stages]);
-      assert.deepEqual(asked(configOf(world)), ["kettle r1 concept", `kettle r1 ${result}`]);
+      assert.deepEqual(asked(configOf(world)), [`kettle r1 ${result}`]);
       say(world, "kettle", 1, result);
       assert.deepEqual(asked(configOf(world)), []);
       assert.deepEqual(settled(configOf(world)), ["kettle 1: covered by the 3D approval of Version 1"]);

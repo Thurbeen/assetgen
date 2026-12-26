@@ -1,22 +1,79 @@
-import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { queueDueRounds } from "../adapters.ts";
-import { parseReviews, type Review } from "../documents.ts";
-import { own, writeJsonAtomic } from "./files.ts";
-import { isProduced, loadManifest, readReviews } from "./plan.ts";
+import { own } from "./files.ts";
+import { isProduced, loadManifest } from "./plan.ts";
+import { appendReviews, isTheSameEntry, type NotedReview, overwrittenIn } from "./review-log.ts";
 import { designsIn, PREVIEW_STAGE } from "../designs.ts";
 import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "../seeds.ts";
-import { assertRunnerStore, PIPELINE, Refusal } from "./queue.ts";
-import { keepApprovedImages } from "../bulk.ts";
+import { whatChangedOnDisk } from "../files-as-made.ts";
+import { withReviewsLocked } from "./reviews-lock.ts";
+import { assertRunnerStore, Refusal } from "./queue.ts";
+import { imagesToKeep, keepApprovedImages } from "../bulk.ts";
 import { isAnAgentsChoice } from "../decided-by.ts";
+import type { BeforeWriting } from "../seen.ts";
 
-export type ReviewRequest = Pick<Review, "asset" | "round" | "stage" | "decision" | "comment" | "by">;
+export type ReviewRequest = Pick<
+  NotedReview,
+  "asset" | "round" | "stage" | "decision" | "comment" | "by" | "call" | "words"
+>;
 
-export function recordReview(
+export type NotCopied = { not_copied?: string };
+export type NotQueued = { rounds_not_queued?: string };
+
+export function copyItsImages(store: string, { asset, outputs }: Pick<NotedReview, "asset" | "outputs">): NotCopied {
+  try {
+    keepApprovedImages(store, asset, outputs);
+    return {};
+  } catch (error) {
+    return { not_copied: (error as Error).message };
+  }
+}
+
+export const recordReview = (...given: Parameters<typeof judgedReview>): NotedReview & NotCopied & NotQueued => {
+  const [store, request, at, how] = given;
+  const judged = judgedReview(...given);
+  const { entry, ...notQueued } = withReviewsLocked(store, () => {
+    const { outputs } = judgedReview(store, request, at, { ...how, filesAreChecked: true });
+    if (!isDeepStrictEqual(outputs, judged.outputs))
+      throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
+    const { lost, ...kept } = keepReviews(store, [judged]);
+    if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
+    return { entry: judged, ...kept };
+  });
+  return { ...entry, ...notQueued, ...(isAnApproval(entry) ? copyItsImages(store, entry) : {}) };
+};
+
+const isAnApproval = (entry: NotedReview) => entry.decision === "approved" && !isAnAgentsChoice(entry);
+
+export function keepReviews(store: string, entries: NotedReview[]): { lost: NotedReview[] } & NotQueued {
+  if (entries.length === 0) return { lost: [] };
+  const withItsCopies = (entry: NotedReview): NotedReview =>
+    entry.call && isAnApproval(entry)
+      ? { ...entry, copied: imagesToKeep(store, entry.asset, Object.keys(entry.outputs)) }
+      : entry;
+  const { lost } = appendReviews(store, entries.map(withItsCopies));
+  const last = entries.findLast((entry) => isAnApproval(entry) && !lost.some(isTheSameEntry(entry)));
+  try {
+    if (last) queueDueRounds(store, new Date(last.at));
+    return { lost };
+  } catch (error) {
+    return { lost, rounds_not_queued: (error as Error).message };
+  }
+}
+
+type HowToRecord = {
+  choosesOne?: boolean;
+  chosenFile?: string;
+  beforeWriting?: BeforeWriting | undefined;
+  filesAreChecked?: boolean;
+};
+
+export function judgedReview(
   store: string,
   request: ReviewRequest,
   at = new Date(),
-  { choosesOne = false }: { choosesOne?: boolean } = {},
-): Review {
+  { choosesOne = false, chosenFile, beforeWriting, filesAreChecked = false }: HowToRecord = {},
+): NotedReview {
   assertRunnerStore(store);
   const record = own(own(loadManifest(store, request.asset)?.rounds ?? {}, request.round)?.stages ?? {}, request.stage);
   const picksFromARedoneRound = choosesOne && request.stage === PREVIEW_STAGE && record?.state === "redo";
@@ -24,6 +81,7 @@ export function recordReview(
     throw new Refusal(
       `${request.asset} has no produced ${request.stage} in round ${request.round}: there is nothing to review`,
     );
+  beforeWriting?.(record.outputs);
   const choosesASeed = request.stage === GATE_2_STAGE && seedsOf(Object.keys(record.outputs)).size > 1;
   const approves = request.decision !== "redo" && !choosesOne;
   if (choosesASeed && approves)
@@ -38,12 +96,14 @@ export function recordReview(
     throw new Refusal(`gate 1 of ${request.asset} is approved by picking one of its designs on the dashboard`);
   if (request.decision === "redo" && !request.comment.trim())
     throw new Refusal("a redo needs a comment that says what to change");
-  const entry: Review = { ...request, outputs: { ...record.outputs }, at: at.toISOString() };
-  const path = join(store, PIPELINE, "reviews.json");
-  writeJsonAtomic(path, parseReviews({ version: 2, entries: [...readReviews(store), entry] }, path));
-  if (entry.decision === "approved" && !isAnAgentsChoice(entry)) {
-    keepApprovedImages(store, request.asset, Object.keys(entry.outputs));
-    queueDueRounds(store, at);
-  }
-  return entry;
+  const decided = Object.entries(record.outputs).filter(([path]) => !chosenFile || path === chosenFile);
+  const changed = filesAreChecked ? undefined : whatChangedOnDisk(store, request.asset, Object.fromEntries(decided));
+  const isRedo = request.decision === "redo";
+  if (changed && !isRedo) throw new Refusal(`${request.asset} cannot be approved: ${changed}`);
+  return {
+    ...request,
+    outputs: { ...record.outputs },
+    at: at.toISOString(),
+    ...(changed && isRedo ? { file_was_lost: true } : {}),
+  };
 }

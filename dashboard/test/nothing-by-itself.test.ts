@@ -10,7 +10,7 @@ import { ROUTES, type Scope } from "../src/api.ts";
 import type { Config } from "../src/config.ts";
 import { inbox } from "../src/inbox.ts";
 import { status } from "../src/status.ts";
-import { answer, refusal, type Side, snapshot, thurcast } from "./command-support.ts";
+import { answer, refusal, shownNow, type Side, snapshot, thurcast } from "./command-support.ts";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 import { configFileOf, configOf } from "./replaced-store.ts";
 
@@ -204,14 +204,17 @@ describe("an agent that orders the next step by name", () => {
     assert.ok(asked().includes("stool game"));
   });
 
-  test("approves no 3D result by it: the picture still asks, and the last model is the person's", () => {
-    const go = (step: string) =>
-      thurcast(at, "review", "approve", "vase", "r1", step, "--comment", "as asked", "--session", "helper");
+  test("approves no 3D result by it: the picture still asks, then with the last model, which is the person's", () => {
+    const go = (step: string, ...more: string[]) =>
+      thurcast(at, "review", "approve", "vase", "r1", step, "--comment", "as asked", "--session", "helper", ...more);
     assert.equal(go("texture").code, 0);
     assert.ok(asked().includes("vase concept"));
     cli(world, "run");
-    assert.ok(asked().includes("vase game") && asked().includes("vase concept"));
-    assert.equal(go("game").code, 0);
+    assert.deepEqual(
+      asked().filter((each) => each.startsWith("vase")),
+      ["vase game"],
+    );
+    assert.equal(go("game", ...shownNow(at, "vase", "game")).code, 0);
     assert.equal(last()?.by, "owner, through session helper");
     assert.ok(!asked().some((each) => each.startsWith("vase")));
   });

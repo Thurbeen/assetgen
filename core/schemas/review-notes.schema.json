@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/review-notes.schema.json",
+  "type": "object",
+  "required": ["version", "notes"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["asset", "round", "stage", "at"],
+        "properties": {
+          "asset": {
+            "type": "string"
+          },
+          "round": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "at": {
+            "$ref": "common.schema.json#/$defs/timestamp"
+          },
+          "call": {
+            "type": "string",
+            "description": "the id that every approval of one thurcast approve call shares; absent otherwise"
+          },
+          "words": {
+            "type": "string",
+            "description": "what the person said in the chat, in their words"
+          },
+          "file_was_lost": {
+            "type": "boolean",
+            "const": true,
+            "description": "a redo of a result whose file was already gone or changed: it counts whatever is on disk"
+          },
+          "copied": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the images that this approval of a call copies from the bulk folder into the store, by their path there"
+          },
+          "withdrawn": {
+            "type": "object",
+            "required": ["at", "by", "review"],
+            "properties": {
+              "at": {
+                "$ref": "common.schema.json#/$defs/timestamp"
+              },
+              "by": {
+                "type": "string"
+              },
+              "review": {
+                "type": "object",
+                "required": ["asset", "round", "stage", "decision", "comment", "outputs", "by", "at"],
+                "properties": {
+                  "asset": {
+                    "type": "string"
+                  },
+                  "round": {
+                    "type": "string"
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "decision": {
+                    "enum": ["approved", "redo", "qa-passed"]
+                  },
+                  "comment": {
+                    "type": "string"
+                  },
+                  "outputs": {
+                    "type": "object",
+                    "patternProperties": {
+                      "^[^/\\\\.][^/\\\\]*(/[^/\\\\.][^/\\\\]*)*$": {
+                        "$ref": "common.schema.json#/$defs/sha256"
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "the output files this entry decides, each with the sha256 that was reviewed; the decision on a file is void once its bytes differ"
+                  },
+                  "by": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "$ref": "common.schema.json#/$defs/timestamp"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "description": "when and by whom the entry was undone, and the entry that left reviews.json"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "Notes on stage approvals",
+  "description": "_pipeline/review-notes.json: what is known about an entry of reviews.json beyond its own fields, found by asset, round, stage and time; an entry that was undone is only here"
+}

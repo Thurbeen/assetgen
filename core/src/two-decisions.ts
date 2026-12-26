@@ -48,7 +48,7 @@ export function pictureOf({ steps }: AssetVersion, gateOf: GateOf): VersionStep 
 export const modelOf = ({ steps }: AssetVersion): VersionStep | undefined =>
   steps.findLast(({ kept, record }) => !kept && makesAModel(record));
 
-const isSame = (a: StepOfRound) => (b: StepOfRound) => a.round === b.round && a.stage === b.stage;
+export const isSameStep = (a: StepOfRound) => (b: StepOfRound) => a.round === b.round && a.stage === b.stage;
 
 export const modelThatAsks = ({ steps }: AssetVersion, gateOf: GateOf): VersionStep | undefined =>
   steps.findLast((step) => !step.kept && makesAModel(step.record) && gateOf(step) === "owner");
@@ -60,11 +60,15 @@ const startOf = ({ record }: VersionStep) => Date.parse(record.run?.started_at ?
 
 function isDrawnAfter(picture: VersionStep, model: VersionStep, { steps }: AssetVersion): boolean {
   const [drawn, made] = [startOf(picture), startOf(model)];
-  return Number.isNaN(drawn - made) ? steps.findIndex(isSame(picture)) > steps.findIndex(isSame(model)) : drawn > made;
+  return Number.isNaN(drawn - made)
+    ? steps.findIndex(isSameStep(picture)) > steps.findIndex(isSameStep(model))
+    : drawn > made;
 }
 
 const settles = (version: AssetVersion, approvedIn3d: StepOfRound[], picture: VersionStep) =>
-  version.steps.some((step) => !step.kept && approvedIn3d.some(isSame(step)) && !isDrawnAfter(picture, step, version));
+  version.steps.some(
+    (step) => !step.kept && approvedIn3d.some(isSameStep(step)) && !isDrawnAfter(picture, step, version),
+  );
 
 export function coveringVersion(
   versions: AssetVersion[],
@@ -72,7 +76,7 @@ export function coveringVersion(
   picture: StepOfRound,
 ): number | undefined {
   for (const { number, steps } of versions) {
-    const drawn = steps.find((step) => !step.kept && isSame(picture)(step));
+    const drawn = steps.find((step) => !step.kept && isSameStep(picture)(step));
     if (drawn)
       return versions.find((version) => version.number >= number && settles(version, approvedIn3d, drawn))?.number;
   }
@@ -85,5 +89,5 @@ export const isCoveredInItsVersion = (
   picture: StepOfRound,
 ): boolean =>
   versions.some((version) =>
-    version.steps.some((step) => isSame(picture)(step) && settles(version, approvedIn3d, step)),
+    version.steps.some((step) => isSameStep(picture)(step) && settles(version, approvedIn3d, step)),
   );

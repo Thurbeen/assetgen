@@ -46,7 +46,7 @@ export function asksAboutFailed(store: string, { runner, assets }: Report): (fai
     });
     return {
       versions: versionsOf(manifest),
-      undecided: undecidedIn(manifest, planned, decisions),
+      undecided: undecidedIn(store, manifest, planned, decisions),
       kept: keptVersion(store, asset)?.version,
     };
   };

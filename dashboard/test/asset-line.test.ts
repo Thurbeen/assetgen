@@ -12,7 +12,17 @@ import { encodeRgb, filled } from "../../core/src/image/pixels.ts";
 import { batch, readManifestJson, stage, tempDir } from "../../core/test/runner/support.ts";
 import type { Scope } from "../src/api.ts";
 import { type AssetLine, assetLine, type PlacedEntry, type PlacedTry } from "../src/asset-line.ts";
-import { answer, emptyProject, fileOf, lines, refusal, type Side, snapshot, thurcast } from "./command-support.ts";
+import {
+  answer,
+  emptyProject,
+  fileOf,
+  lines,
+  refusal,
+  type Side,
+  snapshot,
+  thurcast,
+  shownNow,
+} from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 type LocatedTry = PlacedTry & { file?: string; preview_file?: string };
@@ -42,7 +52,17 @@ function drawnTwiceThenQueued(): Side {
   const first = batch(at.world, "props-1", ["lantern"], [stage("picture", { params: picture(1) })]);
   answer(at, "batch", "add", fileOf("one.json", first));
   answer(at, "batch", "run");
-  answer(at, "review", "redo", "lantern", "r1", "picture", "--comment", "the handle is too thick");
+  answer(
+    at,
+    "review",
+    "redo",
+    "lantern",
+    "r1",
+    "picture",
+    ...shownNow(at, "lantern", "picture"),
+    "--comment",
+    "the handle is too thick",
+  );
   answer(at, "batch", "run", rerun(at, picture(2)));
   rerun(at, picture(3));
   return at;
@@ -254,7 +274,17 @@ test("a queued redo comes after the version it answers, with or without written 
   ];
   answer(at, "batch", "add", fileOf("b.json", batch(at.world, "props-1", ["lantern"], gated)));
   answer(at, "batch", "run");
-  answer(at, "review", "redo", "lantern", "r1", "picture", "--comment", "too thick");
+  answer(
+    at,
+    "review",
+    "redo",
+    "lantern",
+    "r1",
+    "picture",
+    ...shownNow(at, "lantern", "picture"),
+    "--comment",
+    "too thick",
+  );
   const isInOrder = () => {
     const { versions } = answer<Located>(at, "asset", "versions", "lantern");
     assert.deepEqual(
