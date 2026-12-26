@@ -199,6 +199,10 @@ describe("what the Pipeline page says is true of the store", {
     assert.match(await nextOnActivity("kiln", "cup|cups-1"), /rents a machine for paint and costs money; cost: see/);
     const takenOver = await nextOnActivity("kiln", "lid|lids-1");
     assert.match(takenOver, /rents a machine for seal and costs money/, "a later batch has the same step queued");
+    thurcast(kiln, "batch", "run", "lids-2");
+    const remade = await nextOnActivity("kiln", "lid|lids-1");
+    assert.match(remade, /has a newer result, in batch lids-2/, "the later batch made the same step");
+    assert.doesNotMatch(remade, /rents|thurcast batch run/);
     assert.match(await nextOnActivity("demo", "pot|pots-1"), /Batch bowls-2 replaced it/);
     assert.match(
       await nextOnActivity("demo", "bowl|bowls-1"),

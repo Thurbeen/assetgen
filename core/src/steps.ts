@@ -71,6 +71,7 @@ export type Step = {
   needs?: string[];
   state: StepState;
   refused?: true;
+  asks_redo?: true;
   notAsked?: NotAsked;
   detail: string;
   round?: string;
@@ -301,6 +302,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     round: plan.round,
     state: "queued",
     ...(ahead === undefined ? {} : { ahead }),
+    ...(plan.redo ? { asks_redo: true as const } : {}),
     detail: plan.redo ? `redo of ${plan.redo.of}: ${plan.redo.comment}` : "ready to run",
   };
 }
