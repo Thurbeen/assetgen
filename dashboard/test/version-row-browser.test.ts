@@ -704,6 +704,7 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
       const waiting = { address: "/thumb/tin-cup?w=160&from=drawing", tag: "a", shows: "picture" };
       const read = async () => ({
         versions: [{ results: [{ tries: [{ path, small: { ...waiting }, says: "yet" }] }] }],
+        attached: [],
       });
       const shows = () => row.lineOf("tin-cup").versions[0].results[0].tries[0].small.address;
       row.showStillInLine(path, { shows: "picture", address: "/drawing", tag: "a", says: "failed" });
