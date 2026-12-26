@@ -133,13 +133,16 @@ async function readVersions(asset: string, version: number | undefined, kept: Ma
 let outdatedSteps: Map<number, StepFacts[]> | undefined;
 
 export function loadVersions(asset: string, version: number | undefined, force: boolean, read: Read) {
-  const known = openedVersions.of(asset)?.steps;
+  const held = openedVersions.of(asset);
+  const known = held?.steps;
+  const readNamed = () => readVersions(asset, version, kept, read);
+  const readAny = () => readVersions(asset, undefined, kept, read);
   if (force) outdatedSteps = known;
   const kept = known && known !== outdatedSteps ? known : new Map<number, StepFacts[]>();
   return openedVersions.load(
     asset,
     force,
-    () => readVersions(asset, version, kept, read),
+    () => (version === undefined || held?.versions.length ? readNamed() : readNamed().catch(readAny)),
     { asset, versions: [], held: [], steps: new Map() },
     ({ steps }) => version === undefined || steps.has(version),
   );

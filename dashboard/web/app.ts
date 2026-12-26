@@ -970,7 +970,6 @@ async function loadAssetVersions(force: boolean) {
     pair && loadComparison(wanted, pair, force, getJson).then(renderIfOpen),
   ]);
   if (galleryAsset() !== wanted) return;
-  if (first !== undefined && !shownVersions(wanted)) await loadVersions(wanted, undefined, force, getJson);
   const shown = shownNumber(wanted);
   if (galleryAsset() === wanted && isRecorded(wanted, shown)) await loadVersions(wanted, shown, false, getJson);
   renderIfOpen();

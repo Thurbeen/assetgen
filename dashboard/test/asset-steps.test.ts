@@ -252,6 +252,21 @@ test("a refresh that fails keeps the versions that were read, and names the prob
   assert.equal(versionsOfAsset("lantern")?.problem, undefined);
 });
 
+test("a version the steps do not hold is read as the asset itself, with no problem in between", async () => {
+  const asked: string[] = [];
+  const read = <T>(url: string) => {
+    asked.push(url);
+    if (url.includes("version=")) return Promise.reject(new Error("fresh-pot has no Version 2"));
+    return Promise.resolve({ versions: [], held: [], steps: [] } as T);
+  };
+  await loadVersions("fresh-pot", 2, false, read);
+  assert.equal(asked.length, 2);
+  assert.equal(versionsOfAsset("fresh-pot")?.problem, undefined);
+  await loadVersions("fresh-pot", 2, true, () => Promise.reject(new Error("the store is away")));
+  assert.equal(versionsOfAsset("fresh-pot")?.problem, "the store is away");
+  forgetVersions();
+});
+
 test("only the version on show is asked, and one that was read is not asked again", async () => {
   const paths: string[] = [];
   const read = answers((path) => {
