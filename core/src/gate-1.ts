@@ -1,3 +1,4 @@
+import type { BeforeWriting } from "./seen.ts";
 import { estimate, forecastBatch, type RunEstimate, readHistory, type StartForecast } from "./estimate.ts";
 import { designFile, PREVIEW_STAGE, picksOf, stagesFedBy, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { parseBatch, type Review } from "./documents.ts";
@@ -24,6 +25,7 @@ export type DesignPick = {
   replace?: boolean;
   agentTask?: string;
   restore?: boolean;
+  beforeWriting?: BeforeWriting | undefined;
 };
 
 export type Picked =
@@ -163,6 +165,7 @@ export function pickDesign(store: string, request: DesignPick): Picked {
     comment: `picked design ${design}`,
     by,
   } as const;
+  const how = { choosesOne: true, chosenFile: file, beforeWriting: request.beforeWriting };
   if (!template || missingSetting(readSettings(store).rentals)) {
     const queuedBefore = queuedBatchAOf(store, asset);
     if (queuedBefore)
@@ -170,13 +173,17 @@ export function pickDesign(store: string, request: DesignPick): Picked {
         `batch ${queuedBefore} is queued with an earlier pick of ${asset} and cannot be replaced now: ${WAITS_FOR_A_RENTAL}`,
       );
     return {
-      review: recordReview(store, pick, new Date(), { choosesOne: true }),
+      review: recordReview(store, pick, new Date(), how),
       queued: null,
       waiting: WAITS_FOR_A_RENTAL,
     };
   }
   const place = batchAPlaceFor(store, `${template.name}-${asset}`, asset, sha256);
-  if (place.same) return { review: recordReview(store, pick, new Date(), { choosesOne: true }), queued: place.same };
+  if (place.same)
+    return {
+      review: recordReview(store, pick, new Date(), how),
+      queued: place.same,
+    };
   const { name, replaces: earlier, supersedes } = place;
   const batch = batchAFor(template, name, request, kind, brief, { file, sha256 });
   if ((earlier || supersedes) && isHeld(runnerLockName(store)))
@@ -186,7 +193,7 @@ export function pickDesign(store: string, request: DesignPick): Picked {
   const problems = batchProblems(batch);
   if (problems.length) throw new Refusal(`batch A for ${asset} is refused: ${problems.join("; ")}`);
   const forecast = forecastBatch(store, batch, request.agentTask);
-  const review = recordReview(store, pick, new Date(), { choosesOne: true });
+  const review = recordReview(store, pick, new Date(), how);
   if (supersedes)
     writeEntry(store, {
       ...supersedes,

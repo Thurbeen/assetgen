@@ -167,9 +167,9 @@ export const CAPABILITIES: Capability[] = [
     file: REVIEWS_FILE,
     commands: [
       "estimate pick ASSET ROUND DESIGN",
-      "gate pick ASSET ROUND DESIGN",
-      "gate repick ASSET ROUND DESIGN",
-      "gate restore ASSET ROUND DESIGN",
+      "gate pick ASSET ROUND DESIGN --seen VALUE",
+      "gate repick ASSET ROUND DESIGN --seen VALUE",
+      "gate restore ASSET ROUND DESIGN [--seen VALUE]",
     ],
     routes: ["GET /api/estimate?asset=ASSET&round=ROUND&design=DESIGN", "POST /api/designs/pick"],
     limit: AGENT_CAP,
@@ -178,11 +178,37 @@ export const CAPABILITIES: Capability[] = [
     pages: ["/review"],
     file: REVIEWS_FILE,
     commands: [
-      "review approve ASSET ROUND STAGE [--comment TEXT] [--seed N] [--try N|best]",
-      "review redo ASSET ROUND STAGE --comment TEXT",
+      "review approve ASSET ROUND STAGE --seen VALUE [--comment TEXT] [--seed N] [--try N|best]",
+      "review redo ASSET ROUND STAGE --seen VALUE --comment TEXT",
       "review pass ASSET ROUND STAGE",
     ],
     routes: ["POST /api/stage-reviews"],
+  }),
+  entry("review.missing", "review", "List the results that nobody can judge because their file is missing", {
+    pages: ["/review"],
+    commands: ["asset missing"],
+  }),
+  entry(
+    "review.many",
+    "review",
+    "Approve everything that waits, a list of assets or one kind of result, and undo the call",
+    {
+      file: REVIEWS_FILE,
+      commands: [
+        "approve ASSET --dry-run",
+        "approve --kind KIND --dry-run",
+        "approve --all --dry-run",
+        "approve --all --listed ID --words TEXT --session NAME",
+        "approve undo CALL --session NAME",
+      ],
+      limit:
+        "the person's decision: the call approves only the list that --dry-run printed, and keeps the person's words; the page's bulk route refuses an agent",
+    },
+  ),
+  entry("review.go-on", "review", "Make the 3D model from a picture that still waits for the person", {
+    file: "_pipeline/go-on.json",
+    commands: ["asset go-on ASSET --words TEXT --session NAME", "asset go-on --kind KIND --words TEXT --session NAME"],
+    limit: "the person's decision, recorded with their words; it approves nothing and changes no hold or money limit",
   }),
   entry(
     "pipeline.final",

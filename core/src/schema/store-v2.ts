@@ -202,7 +202,7 @@ export const Manifest = Type.Object(
   { ...closed, title: "Asset manifest", description: "<asset>/manifest.json, store contract version 2" },
 );
 
-const Review = Type.Object(
+export const Review = Type.Object(
   {
     asset: Type.String(),
     round: Type.String(),

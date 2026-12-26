@@ -1,3 +1,4 @@
+import { shownIn } from "./command-support.ts";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -90,8 +91,9 @@ describe("a person keeps an older version of an asset as the current one", () =>
     regenerate(at, "lantern", "--comment", "a sixth", "--new-seed");
     assert.equal(lineOf(at).current, 2);
     const [round = ""] = Object.entries(manifestOf(at).rounds).find(([, { version }]) => version === 6) ?? [];
+    const shown = shownIn(answer(at, "sheet", "asset", "lantern"), "shape", round);
     assert.match(
-      lines(at, "review", "approve", "lantern", round, "shape", ...CHAT),
+      lines(at, "review", "approve", "lantern", round, "shape", ...shown, ...CHAT),
       /approved[\s\S]*Version 2 is the current version of lantern: this review does not change that/,
     );
     const { versions, current } = lineOf(at);

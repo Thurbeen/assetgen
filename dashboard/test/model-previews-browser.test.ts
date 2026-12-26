@@ -201,7 +201,7 @@ describe("a 3D model in the grid of Review", {
     assert.equal(await browser.evaluate(mark(WITHOUT_PICTURE)), "no preview");
   });
 
-  test("a tile keeps no still of the model that was there before", async () => {
+  test("a model whose file is gone leaves the grid, and its still with it", async () => {
     blender.release();
     for (const asset of [WITH_PICTURE, WITHOUT_PICTURE])
       await browser.until(`${source(gridTile(asset))}?.includes('&still=')`, `the still of ${asset}`, 20_000);
@@ -211,7 +211,7 @@ describe("a 3D model in the grid of Review", {
     const [, path = "", sha = ""] = /"([^"]+\/[^"]+\.glb)": "([0-9a-f]{64})"/.exec(manifest) ?? [];
     rmSync(join(store, WITHOUT_PICTURE, path));
     writeFileSync(file, manifest.replaceAll(sha, "0".repeat(64)));
-    await browser.until(`${mark(WITHOUT_PICTURE)} === "no preview"`, "the tile to say so", 20_000);
-    assert.equal(await browser.evaluate(`${gridTile(WITHOUT_PICTURE)}.querySelector('img')`), null);
+    await browser.until(`${gridTile(WITHOUT_PICTURE)} === null`, "the tile to go", 20_000);
+    assert.equal(await browser.evaluate(`${gridTile(WITH_PICTURE)} !== null`), true);
   });
 });

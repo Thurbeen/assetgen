@@ -1,3 +1,4 @@
+import { shownNow } from "./command-support.ts";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { after, before, describe, test } from "node:test";
@@ -34,7 +35,7 @@ describe("the pages of an asset with a kept version and a newer one that waits",
     answer(at, "batch", "add", fileOf("anvil.json", batch(at.world, "props-3", ["anvil"], [waits])));
     answer(at, "batch", "run", "props-3");
     draw("props-1", "r1", 60);
-    answer(at, "review", "approve", "lantern", "r1", "concept");
+    answer(at, "review", "approve", "lantern", "r1", "concept", ...shownNow(at, "lantern", "concept"));
     draw("props-2", "r2", 200);
     keep(at, 1);
     dashboard = await startDashboard(["--config", at.config]);

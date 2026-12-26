@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { shownIn } from "./command-support.ts";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
@@ -171,7 +172,8 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
       ),
     );
     await json("batch", "run", "--all");
-    await json("review", "redo", "kettle", "r1", "concept", "--comment", "rounder");
+    const seen = shownIn(await json("sheet", "asset", "kettle"), "concept");
+    await json("review", "redo", "kettle", "r1", "concept", ...seen, "--comment", "rounder");
     queue(batch(world, "make-barrow", ["barrow"], [stage("concept")]));
     queue(previews("previews-stopped", "r1", [{ id: "ladder", kind: "prop", params: {} }]));
     await json("batch", "stop", "previews-stopped", "--reason", "later");
@@ -315,11 +317,8 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
       assert.equal(file, join(world.store, path));
       assert.ok(existsSync(file), file);
     }
-    const missing = gates[0]?.waiting.find(({ asset }) => asset === "many-1")?.pictures;
-    assert.deepEqual(
-      missing?.map(({ file }) => file),
-      [undefined],
-    );
+    const asked = gates.flatMap((gate) => gate.waiting.map(({ asset }) => asset));
+    assert.deepEqual([asked.includes("many-1"), asked.includes("many-2")], [false, true]);
     assert.ok(COMMANDS["gate list"]?.line(gates as never, String).includes(waiting?.pictures[0]?.file as string));
     assert.ok(COMMANDS["run list"]?.line({ assets } as never, String).includes(listed[0]?.file as string));
   });

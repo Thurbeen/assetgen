@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { batch, stage, tempDir } from "../../core/test/runner/support.ts";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
-import { answer, emptyProject, fileOf, type Side, thurcast } from "./command-support.ts";
+import { answer, emptyProject, fileOf, shownNow, type Side, thurcast } from "./command-support.ts";
 
 export const DENSE = "lantern";
 export const SECOND = "oil-lamp";
@@ -121,7 +121,7 @@ export async function addRemadeAsset(at: Side): Promise<{ older: string; newer: 
   const game = await writeGlb(outside, "game", [cube()], { translation: [9, 0, 0] });
   const still = writePng(outside, "game-render", 48, 48, () => [250, 250, 250, 255]);
   const { round } = answer<Added>(at, "asset", "add-model", REMADE, game, "--still", still);
-  answer(at, "review", "approve", REMADE, round, "game");
+  answer(at, "review", "approve", REMADE, round, "game", ...shownNow(at, REMADE, "game"));
   run("remade-2", await copied("second", 2), "owner");
   run("remade-3", await copied("third", 3, { dense: { fail: "out of memory" } }), "owner");
   return { older: `${REMADE}/game/${round}/model.glb`, newer: `${REMADE}/dense/remade-2/mesh.glb` };

@@ -6,7 +6,7 @@ import type { AssetVersion } from "../src/versions.ts";
 
 type Made = { file: string; state?: StageRecord["state"]; stage?: string; kept?: Made };
 
-const stepOf = (number: number, { file, state = "checked", stage = "concept" }: Made, kept: boolean) => ({
+const stepOf = (number: number, { file, state = "checked", stage = "concept", kept: source }: Made, kept: boolean) => ({
   stage,
   round: `r${number}`,
   version: number,
@@ -14,7 +14,7 @@ const stepOf = (number: number, { file, state = "checked", stage = "concept" }: 
   record: {
     state,
     job_key: "0".repeat(64),
-    inputs: {},
+    inputs: source ? { [source.file]: "0".repeat(64) } : {},
     params: {},
     tool: { name: "fake", version: "1.0.0" },
     image: null,
@@ -28,7 +28,7 @@ const versionsMade = (...made: Made[]): AssetVersion[] =>
   made.map((each, index) => ({
     number: index + 1,
     at: "2026-01-01T00:00:00.000Z",
-    steps: [stepOf(index + 1, each, false), ...(each.kept ? [stepOf(index, each.kept, true)] : [])],
+    steps: [...(each.kept ? [stepOf(index, each.kept, true)] : []), stepOf(index + 1, each, false)],
     totals: { steps: 1, seconds: 0, cost: 0, without_seconds: 1, without_cost: 1 },
   }));
 
@@ -53,31 +53,60 @@ test("a failed version replaces nothing", () => {
   assert.deepEqual([asks.map(({ version }) => version), asksNothing], [[1], []]);
 });
 
-test("a new picture replaces no model, and a new model no picture", () => {
-  const { asks } = whatReviewAsks(
-    "anvil",
-    versionsMade(picture, model, picture),
-    waitingAt(at(1), at(2, "shape"), at(3)),
-  );
+test("a picture drawn after a model replaces no model, and is a decision of its own", () => {
+  const { asks } = whatReviewAsks("anvil", versionsMade(picture, model, picture), waitingAt(at(2, "shape"), at(3)));
   assert.deepEqual(
     asks.map(({ version }) => version),
     [2, 3],
   );
 });
 
-test("a step the newest version keeps still asks, each in the group of what it made", () => {
-  const { asks } = whatReviewAsks(
-    "anvil",
-    versionsMade(picture, { ...model, kept: picture }),
-    waitingAt(at(1), at(2, "shape")),
+test("a picture that waits beside a model made after it is decided with that model, as one item", () => {
+  const versions = versionsMade(picture, { ...model, kept: picture });
+  assert.deepEqual(whatReviewAsks("anvil", versions, waitingAt(at(1), at(2, "shape"))), {
+    asks: [{ ...at(2, "shape"), version: 2, group: "3d", picture: at(1) }],
+    asksNothing: [{ ...at(1), version: 1, group: "2d", by: 2, why: "decided with the 3D result of Version 2" }],
+  });
+});
+
+const inOneVersion = (...steps: Made[]): AssetVersion[] => [
+  {
+    number: 1,
+    at: "2026-01-01T00:00:00.000Z",
+    steps: steps.map((each) => stepOf(1, each, false)),
+    totals: { steps: steps.length, seconds: 0, cost: 0, without_seconds: 0, without_cost: 0 },
+  },
+];
+
+test("a model made from a cutout of the waiting picture is one item with it, by their version and their order", () => {
+  const added: Made = { file: "game.glb", stage: "game" };
+  const [version] = inOneVersion({ file: "final.png", stage: "final" }, added);
+  assert.ok(version);
+  const steps = version.steps.map((step) =>
+    step.stage === "game"
+      ? { ...step, record: { ...step.record, inputs: { "cutout/final.png": "c".repeat(64) } } }
+      : step,
   );
-  assert.deepEqual(
-    asks.map(({ version, group }) => [version, group]),
-    [
-      [1, "2d"],
-      [2, "3d"],
+  const { asks } = whatReviewAsks("anvil", [{ ...version, steps }], waitingAt(at(1, "final"), at(1, "game")));
+  assert.deepEqual(asks, [{ ...at(1, "game"), version: 1, group: "3d", picture: at(1, "final") }]);
+});
+
+test("a picture drawn after the model of its version, or in an older version, asks by itself", () => {
+  const drawnLater = inOneVersion(model, picture);
+  assert.equal(whatReviewAsks("anvil", drawnLater, waitingAt(at(1), at(1, "shape"))).asks.length, 2);
+  const inAnOlderOne = versionsMade(picture, model);
+  assert.equal(whatReviewAsks("anvil", inAnOlderOne, waitingAt(at(1), at(2, "shape"))).asks.length, 2);
+});
+
+test("a picture that waits for QA is not decided with the model", () => {
+  const { asks } = whatReviewAsks("anvil", versionsMade(picture, { ...model, kept: picture }), {
+    ...waitingAt(at(2, "shape")),
+    waiting: [
+      { ...at(1), gate: "qa" },
+      { ...at(2, "shape"), gate: "owner" },
     ],
-  );
+  });
+  assert.equal(asks.length, 2);
 });
 
 test("an undecided result that asks nothing itself replaces nothing, and a settled one does", () => {
@@ -126,13 +155,13 @@ test("a kept picture that waits leaves the newest model asking", () => {
   ]);
 });
 
-test("a picture the kept version takes over from an earlier one still asks, and a failed newest is not asked", () => {
+test("a picture the kept version takes over from an earlier one asks with its model, and a failed newest is not asked", () => {
   const taken = versionsMade(picture, { ...model, kept: picture }, picture);
   const { asks } = whatReviewAsks("anvil", taken, waitingAt(at(1), at(2, "shape"), at(3)), 2);
-  assert.deepEqual(asks.map(({ version, group }) => [version, group]).sort(), [
-    [1, "2d"],
-    [2, "3d"],
-  ]);
+  assert.deepEqual(
+    asks.map(({ version, group, picture: itsPicture }) => [version, group, itsPicture]),
+    [[2, "3d", at(1)]],
+  );
   const failed = versionsMade(picture, picture, { ...picture, state: "failed" });
   const found = whatReviewAsks("anvil", failed, waitingAt(at(1), at(2)), 1);
   assert.deepEqual(
@@ -165,4 +194,16 @@ test("a QA gate of a newer version is left as it is while the kept one waits", (
     [1, undefined, true],
     [2, "qa", undefined],
   ]);
+});
+
+test("a kept picture and a newer model of another picture are two questions, a model made from the kept picture is one", () => {
+  const keptIsFirst = (versions: AssetVersion[], ...waiting: ReturnType<typeof at>[]) =>
+    whatReviewAsks("anvil", versions, waitingAt(...waiting), 1).asks.map(({ group, round }) => [group, round]);
+  const ofAnother = versionsMade(picture, picture, { ...model, kept: picture });
+  assert.deepEqual(keptIsFirst(ofAnother, at(1), at(2), at(3, "shape")), [
+    ["2d", "r1"],
+    ["3d", "r3"],
+  ]);
+  const ofTheKept = versionsMade(picture, { ...model, kept: picture });
+  assert.deepEqual(keptIsFirst(ofTheKept, at(1), at(2, "shape")), [["3d", "r2"]]);
 });

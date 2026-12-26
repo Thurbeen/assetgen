@@ -1,25 +1,31 @@
 import { keptVersion } from "./current-version.ts";
 import type { Manifest, StageRecord } from "./documents.ts";
+import { firstMissing } from "./files-as-made.ts";
 import { NAME } from "./compat.ts";
-import { own } from "./runner/files.ts";
 import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "./seeds.ts";
 import { jobsOf, WILL_RUN } from "./queued-work.ts";
 import {
   isSameStep,
-  whatReviewAsks,
   type Continuation,
+  type ReviewItem,
+  whatReviewAsks,
   type StepOfRound,
   type Undecided,
   type UndecidedSteps,
 } from "./review-asks.ts";
+import { own } from "./runner/files.ts";
 import {
+  applyReviews,
   entryProblems,
   GATE_NEEDS,
+  loadManifests,
   RANK,
+  readReviews,
   type Reviewed,
   type ReviewedAsset,
   reviewedAsset,
   type StagePlan,
+  type Manifests,
 } from "./runner/plan.ts";
 import { readQueue, Refusal } from "./runner/queue.ts";
 import type { Gate, QueueEntry } from "./runner/schema.ts";
@@ -69,7 +75,7 @@ const isChosenByAnAgent = (decisions: Reviewed["decisions"], record: StageRecord
 
 type Made = StepOfRound & { record: StageRecord; gate: Gate };
 
-const doneIn = (planned: Planned[]): Made[] =>
+const doneIn = (planned: Pick<Planned, "batch" | "plans">[]): Made[] =>
   planned.flatMap(({ batch, plans }) =>
     plans.flatMap((plan) => {
       if (plan.kind !== "done") return [];
@@ -79,7 +85,7 @@ const doneIn = (planned: Planned[]): Made[] =>
     }),
   );
 
-function gatesOf(planned: Planned[]): GateOf {
+export function gatesOf(planned: Pick<Planned, "batch" | "plans">[]): GateOf {
   const made = doneIn(planned);
   return ({ round, stage, record }) => {
     const itsOwnBatch = planned.filter(({ batch }) => batch.name === record.run?.batch);
@@ -124,18 +130,20 @@ function undecidedAmong(manifest: Manifest, planned: Planned[], { decisions, app
   const models = versions.flatMap((version) => modelThatAsks(version, gateOf) ?? []);
   const isTheResult = (step: StepOfRound) =>
     models.some(isSameStep(step)) && !planned.some((entry) => stagesThatFollow(entry, step));
-  return made.flatMap((one): Undecided[] => {
+  const undecided = made.flatMap((one): Undecided[] => {
     const { round, stage, record, gate } = one;
     const step = { round, stage };
     if (gate === "qa" && isOpenAt("qa", record)) return [{ ...step, gate }];
     const isChosen = isChosenByAnAgent(decisions, record);
     if (!isChosen && !isOpenAt("owner", record)) return [];
     const isThePicture = pictures.some(isSameStep(step));
-    if (isThePicture || isTheResult(step)) return [{ ...step, gate: "owner" }];
+    const note = decisions.get(record)?.note;
+    if (isThePicture || isTheResult(step)) return [{ ...step, gate: "owner", ...(note ? { void: note } : {}) }];
     if (isChosen || gate !== "owner") return [];
     if (isAPlainPicture(stage, record)) return [{ ...step, gate, isAnEarlierPicture: true }];
     return [{ ...step, gate, goesOn: howToContinue(manifest, one) }];
   });
+  return [...new Map(undecided.map((each) => [`${each.round}|${each.stage}|${each.gate}`, each])).values()];
 }
 
 export function modelsOnlyChecked(manifest: Manifest, planned: Planned[]): StepOfRound[] {
@@ -164,7 +172,12 @@ function settledAmong(planned: Planned[], undecided: StepOfRound[]): StepOfRound
     .map(({ round, stage }) => ({ round, stage }));
 }
 
-export function undecidedIn(manifest: Manifest, planned: Planned[], decisions: Reviewed["decisions"]): UndecidedSteps {
+export function undecidedIn(
+  store: string,
+  manifest: Manifest,
+  planned: Planned[],
+  decisions: Reviewed["decisions"],
+): UndecidedSteps {
   const approvedIn3d = resultsApproved(manifest, planned, decisions);
   const undecidedOf = (isWanted: (entry: Planned) => boolean) =>
     undecidedAmong(manifest, planned.filter(isWanted), { decisions, approvedIn3d });
@@ -179,6 +192,13 @@ export function undecidedIn(manifest: Manifest, planned: Planned[], decisions: R
     settled: settledAmong(planned, [...waiting, ...stopped, ...chosen]),
     chosen,
     approvedIn3d,
+    withoutFiles: doneIn(planned)
+      .filter(
+        (step) =>
+          isOpenAt("owner", step.record) &&
+          firstMissing(store, { asset: manifest.id, stage: step.stage, outputs: step.record.outputs }),
+      )
+      .map(({ round, stage }) => ({ round, stage })),
   };
 }
 
@@ -198,7 +218,7 @@ export const undecidedSteps = (
   manifest: Manifest,
   decisions: Reviewed["decisions"],
   entries: QueueEntry[],
-): UndecidedSteps => undecidedIn(manifest, plannedFrom(store, manifest, decisions, entries), decisions);
+): UndecidedSteps => undecidedIn(store, manifest, plannedFrom(store, manifest, decisions, entries), decisions);
 
 const entriesOf = (store: string, asset: string) =>
   readQueue(store).filter(({ batch }) => batch.assets.some(({ id }) => id === asset));
@@ -235,6 +255,78 @@ export function isOneOfTheTwoDecisions(store: string, asset: string, step: StepO
   );
 }
 
+type Reading = { entries: QueueEntry[]; manifests: Manifests; decisions: Reviewed["decisions"] };
+
+export function withoutWhatNobodyContinued(store: string, plans: StagePlan[], read: Reading): StagePlan[] {
+  const { entries, manifests, decisions } = read;
+  const isHeldAt = new Map<string, StepOfRound[]>();
+  const heldSteps = (asset: string) => {
+    const manifest = manifests.get(asset);
+    if (!manifest) return [];
+    const ofTheAsset = entries.filter(({ batch }) => batch.assets.some(({ id }) => id === asset));
+    const held =
+      isHeldAt.get(asset) ??
+      undecidedSteps(store, manifest, decisions, ofTheAsset).waiting.filter(({ goesOn }) => goesOn !== undefined);
+    isHeldAt.set(asset, held);
+    return held;
+  };
+  const left = new Set<string>();
+  const nameOf = ({ batch, asset }: StagePlan, stage: string) => `${batch.name}/${asset}/${stage}`;
+  return plans.filter((plan) => {
+    if (plan.kind !== "waiting") return true;
+    const needs = plan.batch.stages.find(({ stage }) => stage === plan.stage)?.needs ?? [];
+    const isLeft =
+      needs.some((need) => left.has(nameOf(plan, need))) ||
+      (plan.behindGatesOf ?? []).some((step) => heldSteps(plan.asset).some(isSameStep(step)));
+    if (isLeft) left.add(nameOf(plan, plan.stage));
+    return !isLeft;
+  });
+}
+
+export type AskedOfAPerson = StepOfRound &
+  Pick<ReviewItem, "group" | "version" | "picture" | "settles"> & {
+    asset: string;
+    kind: string;
+    record: StageRecord;
+    missing?: string;
+    void?: string;
+  };
+
+export function askedOfAPerson(store: string): AskedOfAPerson[] {
+  const entries = readQueue(store);
+  const manifests = loadManifests(store, entries);
+  const { decisions } = applyReviews(store, manifests, readReviews(store));
+  return [...manifests.values()].flatMap((manifest) => {
+    const { id: asset, kind } = manifest;
+    const ofTheAsset = entries.filter(({ batch }) => batch.assets.some(({ id }) => id === asset));
+    const undecided = undecidedSteps(store, manifest, decisions, ofTheAsset);
+    const { asks, asksNothing } = whatReviewAsks(
+      asset,
+      versionsOf(manifest),
+      undecided,
+      keptVersion(store, asset)?.version,
+    );
+    const missingFiles = asksNothing.filter(({ why }) => why === "file missing");
+    return [...asks, ...missingFiles].flatMap(({ round, stage, group, version, picture, settles }) => {
+      const isIt = isSameStep({ round, stage });
+      const record = own(own(manifest.rounds, round)?.stages ?? {}, stage);
+      const forAPerson = undecided.waiting.find((each) => each.gate === "owner" && isIt(each));
+      if (!record || !forAPerson) return [];
+      const missing = firstMissing(store, { asset, stage, outputs: record.outputs });
+      const item = { asset, kind, round, stage, group, version, record };
+      return [
+        {
+          ...item,
+          ...(picture ? { picture } : {}),
+          ...(settles ? { settles } : {}),
+          ...(missing ? { missing } : {}),
+          ...(forAPerson.void ? { void: forAPerson.void } : {}),
+        },
+      ];
+    });
+  });
+}
+
 export const DECISIONS_OF_AN_ASSET = ["picture", "model"] as const;
 export type DecisionOfAnAsset = (typeof DECISIONS_OF_AN_ASSET)[number];
 
@@ -245,7 +337,7 @@ export function stepToDecide(store: string, asset: string, what: DecisionOfAnAss
   const { manifest, decisions } = reviewed;
   const planned = plannedFrom(store, manifest, decisions, entriesOf(store, asset));
   const versions = versionsOf(manifest);
-  const undecided = undecidedIn(manifest, planned, decisions);
+  const undecided = undecidedIn(store, manifest, planned, decisions);
   const isForAPerson = (step: StepOfRound) =>
     undecided.waiting.some((each) => each.gate === "owner" && isSameStep(step)(each));
   const type = what === "model" ? "3d" : "2d";

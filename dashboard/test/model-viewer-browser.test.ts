@@ -6,7 +6,7 @@ import { after, before, describe, test } from "node:test";
 import { cube, grid, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
-import { answer, emptyProject, fileOf } from "./command-support.ts";
+import { answer, emptyProject, fileOf, shownNow } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 import { BODY, CLIP, LAMP, writeRiggedModel } from "../../core/test/mesh/rigged.ts";
 import { decodePng } from "../src/thumbnail.ts";
@@ -88,7 +88,7 @@ describe("the 3D viewer: views, surface, triangles, parts, skeleton and clips", 
     }));
     answer(at, "batch", "add", fileOf("b.json", batch(at.world, "models-1", rows, [stage("game", { gate: "owner" })])));
     answer(at, "batch", "run", "models-1");
-    answer(at, "review", "redo", REDONE, "r1", "game", "--comment", "a rounder shade");
+    answer(at, "review", "redo", REDONE, "r1", "game", ...shownNow(at, REDONE, "game"), "--comment", "a rounder shade");
     answer(at, "batch", "run", "models-1");
     const { models: versions } = answer<{ models: { round: string; file: string }[] }>(at, "run", "show", REDONE);
     assert.equal(versions.length, 2, "an agent sees both versions");

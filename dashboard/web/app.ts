@@ -58,6 +58,7 @@ import {
   type FailedImage,
   failedRow,
   leftOutLine,
+  missingLine,
   listRows,
   listSwitch,
   nothingIn,
@@ -6617,29 +6618,43 @@ const sizeText = ({ type, width, height }: InboxItem) =>
   type === "2d" && width && height ? ` · ${width} × ${height} px` : "";
 
 const REPLACED_LIST = "replaced";
+const MISSING_LIST = "missing";
 const typeAsked = (): { type?: ResultType } => {
   const type = reviewType();
   return type ? { type } : {};
 };
-const leftOut = () => leftOutLine(replacedItems().length, routeHref("inbox", { show: REPLACED_LIST, ...typeAsked() }));
+const isMissing = ({ missing }: ReplacedImage) => missing !== undefined;
+const leftOutHref = (show: string) => routeHref("inbox", { show, ...typeAsked() });
 
-function replacedList(): string {
-  const rows = replacedItems().map((item) =>
-    replacedRow(item, {
-      picture: rowPicture(inboxPictures(item)[0]?.path ?? null, item.preview),
-      when: clock(item.at ?? undefined),
-      open: routeHref("inbox", { asset: item.asset, batch: item.batch, stage: item.stage }),
-    }),
-  );
+function leftOut(): string {
+  const items = replacedItems();
+  const missing = items.filter(isMissing).length;
+  return `${missingLine(missing, leftOutHref(MISSING_LIST))}${leftOutLine(items.length - missing, leftOutHref(REPLACED_LIST))}`;
+}
+
+function replacedList(isOfMissing: boolean): string {
+  const rows = replacedItems()
+    .filter((item) => isMissing(item) === isOfMissing)
+    .map((item) =>
+      replacedRow(item, {
+        picture: rowPicture(inboxPictures(item)[0]?.path ?? null, item.preview),
+        when: clock(item.at ?? undefined),
+        open: routeHref("inbox", { asset: item.asset, batch: item.batch, stage: item.stage }),
+      }),
+    );
   const back = `<a class="btn ghost" data-nav href="${esc(routeHref("inbox", typeAsked()))}">${icon("back")} Back to the queue</a>`;
-  const count = `<p class="rv-counts">${rows.length} ${rows.length === 1 ? "result" : "results"} left out, newest first. None is approved or rejected.</p>`;
-  return `${head(count)}<div class="rv-switches">${reviewTypes(everythingLeftOut())}${back}</div>${rows.length ? listRows("Results left out", rows) : ""}`;
+  const says = isOfMissing
+    ? `${rows.length} without ${rows.length === 1 ? "its file" : "their files"}. Bring the file back and it asks again, or open it and ask for a redo.`
+    : `${rows.length} ${rows.length === 1 ? "result" : "results"} left out, newest first. None is approved or rejected.`;
+  const label = isOfMissing ? "Results without a file" : "Results left out";
+  return `${head(`<p class="rv-counts">${says}</p>`)}<div class="rv-switches">${reviewTypes(everythingLeftOut())}${back}</div>${rows.length ? listRows(label, rows) : ""}`;
 }
 
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
   const list = shownList();
-  if (filters().get("show") === REPLACED_LIST) return replacedList();
+  const show = filters().get("show");
+  if (show === REPLACED_LIST || show === MISSING_LIST) return replacedList(show === MISSING_LIST);
   if (!state.inbox.groups.length && !listedInInbox()) return `${head()}${leftOut()}${caughtUp()}`;
   if (list !== "waiting") return `${reviewHead(list)}${settledList(list)}`;
   if (!listedInInbox() && !waitingItems().length)

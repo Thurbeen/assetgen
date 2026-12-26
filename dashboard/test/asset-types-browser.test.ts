@@ -4,7 +4,7 @@ import { after, before, describe, test } from "node:test";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
-import { answer, emptyProject, fileOf } from "./command-support.ts";
+import { answer, emptyProject, fileOf, shownNow } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 import { standInBlender } from "./model-store.ts";
 
@@ -49,7 +49,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     answer(at, "batch", "add", fileOf("batch.json", spec));
     answer(at, "batch", "run", "props-1");
     addModels = () => {
-      answer(at, "review", "approve", MODELLED, "r1", "concept");
+      answer(at, "review", "approve", MODELLED, "r1", "concept", ...shownNow(at, MODELLED, "concept"));
       answer(at, "asset", "add-model", MODELLED, model, "--still", still);
       answer(at, "asset", "add-model", BOTH_WAIT, model, "--still", still);
       answer(at, "asset", "add-model", MODEL_ONLY, model, "--still", still, "--kind", "robot", "--picture", picture);
@@ -139,8 +139,8 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     await browser.viewport(DESKTOP);
     await browser.open(review, "document.querySelector('.rv-types')");
     assert.deepEqual(await browser.evaluate(REVIEW_TYPES), [
-      ["All 5", true],
-      ["2D 2", false],
+      ["All 4", true],
+      ["2D 1", false],
       ["3D 3", false],
     ]);
     await browser.evaluate("document.querySelector('.rv-types [data-value=\"3d\"]').click()");
@@ -149,20 +149,18 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     assert.deepEqual(await browser.evaluate(FILM), [BOTH_WAIT, MODELLED, MODEL_ONLY]);
     assert.equal(await browser.evaluate("document.querySelector('.rv-count').textContent"), "3 of 3");
     await browser.open(`${review}?type=2d&asset=lamp-badge`, "document.querySelector('.rv-film')");
-    assert.deepEqual(await browser.evaluate(FILM), ["clay-lantern", "lamp-badge"]);
+    assert.deepEqual(await browser.evaluate(FILM), ["lamp-badge"]);
   });
 
-  test("an asset whose picture and model both wait shows both, and each is opened on its own", async () => {
+  test("an asset whose picture and model both wait is one item, opened on its model", async () => {
     const GATE = "document.querySelector('.inbox-detail [data-stage]')?.dataset.stage";
-    const model = `document.querySelector('.rv-film .inbox-item[data-asset="${BOTH_WAIT}"][data-key$="|game"]')`;
-    await browser.open(`${review}?asset=${BOTH_WAIT}`, `${GATE} === "concept"`);
-    await browser.open(`${review}?asset=${MODELLED}`, `${GATE} === "game" && ${model}`);
-    await browser.evaluate(`${model}.click()`);
-    await browser.until(`location.search.includes("${BOTH_WAIT}") && ${GATE} === "game"`, "the model of the asset");
+    await browser.open(`${review}?asset=${BOTH_WAIT}`, `${GATE} === "game"`);
+    const items = `document.querySelectorAll('.rv-film .inbox-item[data-asset="${BOTH_WAIT}"]').length`;
+    assert.equal(await browser.evaluate(items), 1);
     await browser.open(`${review}?type=3d&asset=${BOTH_WAIT}`, `${GATE} === "game"`);
     assert.deepEqual(await browser.evaluate(REVIEW_TYPES), [
-      ["All 5", false],
-      ["2D 2", false],
+      ["All 4", false],
+      ["2D 1", false],
       ["3D 3", true],
     ]);
   });

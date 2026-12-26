@@ -34,6 +34,7 @@ export type ReplacedImage = {
   stage: string;
   version: number;
   why: string;
+  missing?: string;
 };
 
 type Listed = { label: string; decided: { asset: string }[]; failed: { asset: string }[] };
@@ -106,13 +107,18 @@ export const replacedRow = (image: ReplacedImage, shown: { picture: string; when
   row(
     image.asset,
     shown.picture,
-    `<p class="rv-row-said">${replacedText(image)}${shown.when ? ` · ${esc(shown.when)}` : ""}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>`,
+    `<p class="rv-row-said">${replacedText(image)}${shown.when ? ` · ${esc(shown.when)}` : ""}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>${image.missing ? `<p class="note mono">${esc(image.missing)}</p>` : ""}`,
     `<a class="btn ghost" data-nav href="${esc(shown.open)}" aria-label="Open Version ${image.version} of ${esc(image.asset)}">Open</a>`,
   );
 
 export const leftOutLine = (count: number, href: string) =>
   count
     ? `<p class="note rv-left-out">${count} ${count === 1 ? "result is" : "results are"} left out. <a data-nav href="${esc(href)}">Show ${count === 1 ? "it" : "them"}</a></p>`
+    : "";
+
+export const missingLine = (count: number, href: string) =>
+  count
+    ? `<p class="note rv-missing">${count} ${count === 1 ? "result" : "results"} cannot be judged: ${count === 1 ? "its file is" : "their files are"} missing. Bring the file back, or draw it again. <a data-nav href="${esc(href)}">Show ${count === 1 ? "it" : "them"}</a></p>`
     : "";
 
 export const listRows = (label: string, rows: string[]) =>

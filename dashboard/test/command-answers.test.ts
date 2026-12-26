@@ -21,6 +21,7 @@ import {
   refusal,
   type Side,
   thurcast,
+  shownNow,
 } from "./command-support.ts";
 
 const DESIGNS = ["design-1.png", "design-2.png"];
@@ -113,7 +114,15 @@ describe("a pick takes a design by number or file name and says why nothing is q
       answer(at, "estimate", "pick", "lantern", "r1", "design-2.png"),
       answer(at, "estimate", "pick", "lantern", "r1", "2"),
     );
-    const picked = answer<{ batch: null; waiting: string }>(at, "gate", "pick", "lantern", "r1", "design-2.png");
+    const picked = answer<{ batch: null; waiting: string }>(
+      at,
+      "gate",
+      "pick",
+      "lantern",
+      "r1",
+      "design-2.png",
+      ...shownNow(at, "lantern", "preview", "previews"),
+    );
     assert.equal(picked.batch, null);
     assert.match(
       picked.waiting,

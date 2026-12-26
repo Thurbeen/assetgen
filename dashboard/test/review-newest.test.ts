@@ -368,16 +368,16 @@ test("the undecided result of a batch that is refused now replaces nothing", () 
   assert.deepEqual(statesOf(config, "lantern"), ["checked", "checked"]);
 });
 
-test("a picture and a model of one batch are two decisions everywhere, and a new picture replaces no model", () => {
+test("a picture and the model made after it are one decision everywhere, and a new picture replaces no model", () => {
   const world = makeWorld();
   const config = configOf(world);
   const drawn = stage(PICTURE_STAGE, { gate: "owner", params: { files: ["concept.png"] } });
   const shaped = stage("shape", { gate: "owner", params: { files: ["shape.glb"] } });
   addBatch(world, batch(world, "draw-1", ["lantern"], [drawn, shaped]));
   cli(world, "run");
-  assert.deepEqual(asked(config).toSorted(), ["lantern r1", "lantern r1"]);
+  assert.deepEqual(asked(config).toSorted(), ["lantern r1"]);
   const { menu, page, status: listed, gates } = waitingEverywhere(config);
-  assert.deepEqual([menu, page, listed, gates], [2, 2, 2, 2]);
+  assert.deepEqual([menu, page, listed, gates], [1, 1, 1, 1]);
   draw(world, 2, ["lantern"]);
   assert.deepEqual([asked(config).toSorted(), leftOut(config)], [["lantern r1", "lantern r2"], ["lantern 1 by 2"]]);
   assert.deepEqual(statesOf(config, "lantern"), ["checked", "checked"]);

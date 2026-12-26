@@ -10,6 +10,8 @@ import { dryRun } from "./rental/dry-run.ts";
 import { rentalStatus, rentalStatusLines } from "./rental/provisioner.ts";
 import { fleetPublisher, silent } from "./runner/events.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
+import { onlyAsShown } from "./as-shown.ts";
+import { GATE_2_STAGE, WINNER_STAGE } from "./seeds.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
 import { EXIT_LISTED, leftOutLines, leftOutOfAllLocal, listingLines, listInsteadOfStarting } from "./ready-batches.ts";
@@ -78,12 +80,14 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      defaults; --hold and --revision as for final queue
   final report --batch NAME
                      each final image with its preview, seed, reviewer and measured cost
-  gate-2 approve ASSET ROUND TEMPLATE --seed N --comment WHY
+  gate-2 approve ASSET ROUND TEMPLATE --seed N --comment WHY [--seen VALUE]
                      approve the cutouts of gate 2, keep HQ seed N, and queue batch B
                      from the TEMPLATE file (a batch without assets) with that seed only
-  winner approve ASSET ROUND [--try N|best] --comment WHY
+  winner approve ASSET ROUND [--try N|best] --comment WHY [--seen VALUE]
                      approve the shape try that batch B textures: the try whose silhouette
-                     best matches the approved views, or try N when given
+                     best matches the approved views, or try N when given;
+                     for both, --seen is the value that sheet asset printed: it refuses files
+                     made again since. It is optional here: the choice is the caller's own
   adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
   adapters init LOOP TEMPLATE [--every N]
                      train an adapter LOOP from the TEMPLATE file (a batch without round
@@ -142,6 +146,7 @@ function options() {
         hold: { type: "boolean", default: false },
         "as-written": { type: "boolean", default: false },
         comment: { type: "string" },
+        seen: { type: "string" },
         reason: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         "wait-for-gpu": { type: "boolean", default: false },
@@ -240,6 +245,9 @@ if (values.all && (command !== "run" || values.batch))
   refuse("--all is for run without --batch: it starts every batch that rents nothing");
 
 const batchAsked = (nameOrTitle: string) => batchNamed(readQueue(store as string), nameOrTitle);
+
+const asItWasShown = (asset: string, round: string, stage: string) =>
+  onlyAsShown(store as string, { asset, round, stage, seen: values.seen, isRequired: false });
 
 async function main(): Promise<number> {
   if (command === "verify" && rest.length === 0) {
@@ -386,6 +394,7 @@ async function main(): Promise<number> {
       seed,
       by: chosenBy(agentTask, values.comment),
       comment: values.comment ?? "",
+      beforeWriting: asItWasShown(asset, round, GATE_2_STAGE),
       batchB: readBatchFile(template) as BatchBTemplate,
       agentTask,
     });
@@ -426,6 +435,7 @@ async function main(): Promise<number> {
       pick: values.try === undefined || values.try === "best" ? undefined : Number(values.try),
       by: chosenBy(agentTask, values.comment),
       comment: values.comment ?? "",
+      beforeWriting: asItWasShown(asset, round, WINNER_STAGE),
       agentTask,
     });
     print({ approved: asset, winner, queued: queued.batch.name, ...forecastOf(answer) }, () => [

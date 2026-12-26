@@ -9,6 +9,8 @@ import { ProjectConfig } from "./project/schema.ts";
 import { Directions, Proposals, References } from "./schema/references.ts";
 import { PipelineCarriedOver, PipelineVersions } from "./schema/pipeline.ts";
 import { CurrentVersions } from "./schema/current.ts";
+import { GoOns } from "./schema/go-on.ts";
+import { ReviewNotes } from "./schema/review-notes.ts";
 import { RegenerateRequests } from "./schema/regenerate.ts";
 import { DenseParams } from "./workers/dense/schema.ts";
 import { KleinParams } from "./workers/klein/schema.ts";
@@ -61,6 +63,8 @@ export const SCHEMAS = {
   proposals: Proposals,
   "regenerate-requests": RegenerateRequests,
   current: CurrentVersions,
+  "go-on": GoOns,
+  "review-notes": ReviewNotes,
 } satisfies Record<string, TSchema>;
 
 const parser =

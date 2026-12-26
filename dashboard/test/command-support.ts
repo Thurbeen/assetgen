@@ -72,3 +72,14 @@ export function snapshot(folder: string): Record<string, string> {
       .map((file) => [file, readFileSync(join(folder, file), "base64")]),
   );
 }
+
+export function shownIn(sheet: unknown, stage?: string, round?: string): string[] {
+  const { seen } = sheet as { seen: { stage: string; round: string; seen: string }[] };
+  const isIt = (each: { stage: string; round: string }) =>
+    (stage === undefined || each.stage === stage) && (round === undefined || each.round === round);
+  return ["--seen", seen.find(isIt)?.seen ?? ""];
+}
+
+export function shownNow(at: Side, asset: string, stage: string, sheet = "asset"): string[] {
+  return shownIn(answer(at, "sheet", sheet, asset), stage);
+}

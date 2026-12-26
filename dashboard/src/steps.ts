@@ -13,6 +13,7 @@ import type { Review } from "../../core/src/documents.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, seedsOf, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
 import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
+import type { Outputs } from "../../core/src/seen.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { loadManifest } from "../../core/src/runner/plan.ts";
 import { designFile, PREVIEW_STAGE } from "../../core/src/designs.ts";
@@ -492,7 +493,8 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
   try {
     const { round, stage } = stepNamed(config.store, asset, decision, request);
     const outputs = loadManifest(config.store, asset)?.rounds[round]?.stages?.[stage]?.outputs;
-    if (outputs) refuseUnseen(asset, request.seen, Object.values(outputs));
+    const beforeWriting = (current: Outputs) => refuseUnseen(asset, request.seen, Object.values(current));
+    if (outputs) beforeWriting(outputs);
     const seeds = stage === GATE_2_STAGE && decision === "approved" ? seedsOf(Object.keys(outputs ?? {})).size : 0;
     if (seeds > 1 && !config.batchB)
       throw new Refused(409, `a kept seed goes on to batch B, and no template is set: ${BATCH_B_FIRST}`);
@@ -505,6 +507,7 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
           by: chosenBy(agentTask, comment),
           comment,
           batchB: batchBTemplate(config.batchB),
+          beforeWriting,
           ...(agentTask ? { agentTask } : {}),
         }),
       );
@@ -516,6 +519,7 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
           pick: wholeNumber(request.try, "try"),
           by: chosenBy(agentTask, comment),
           comment,
+          beforeWriting,
           ...(agentTask ? { agentTask } : {}),
         }),
       );
@@ -524,7 +528,10 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
       decision === "qa-passed" ? (agentTask ?? OWNER) : isAChoice ? chosenBy(agentTask, comment) : decidedBy(agentTask);
     const forecast =
       decision === "redo" ? forecastStart(config.store, redoStages(config.store, asset, stage), 1, agentTask) : {};
-    return { ...recordReview(config.store, { asset, round, stage, decision, comment, by }), ...forecast };
+    return {
+      ...recordReview(config.store, { asset, round, stage, decision, comment, by }, new Date(), { beforeWriting }),
+      ...forecast,
+    };
   } catch (error) {
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
     throw error;
@@ -554,9 +561,11 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
   try {
     const asset = text(request.asset, "asset");
     const round = text(request.round, "round");
-    const designs = loadManifest(config.store, asset)?.rounds[round]?.stages?.[PREVIEW_STAGE]?.outputs ?? {};
-    const shown = Object.entries(designs).find(([path]) => path.endsWith(`/${designFile(design)}`));
-    if (shown) refuseUnseen(asset, request.seen, [shown[1]]);
+    const beforeWriting = (current: Outputs) => {
+      const shown = Object.entries(current).find(([path]) => path.endsWith(`/${designFile(design)}`));
+      if (shown) refuseUnseen(asset, request.seen, [shown[1]]);
+    };
+    beforeWriting(loadManifest(config.store, asset)?.rounds[round]?.stages?.[PREVIEW_STAGE]?.outputs ?? {});
     const picked = pickDesign(config.store, {
       asset,
       round,
@@ -565,6 +574,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       profile: pickProject(config, asset),
       replace: request.replace === true,
       restore: request.restore === true,
+      beforeWriting,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
       ...(agentTask ? { agentTask } : {}),
     });

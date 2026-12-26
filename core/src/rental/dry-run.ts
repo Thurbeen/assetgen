@@ -1,4 +1,5 @@
-import { applyReviews, entryProblems, loadManifests, planBatch, readReviews } from "../runner/plan.ts";
+import { withoutWhatNobodyContinued } from "../asked-steps.ts";
+import { applyReviews, entryProblems, loadManifests, planBatch, readReviews, type StagePlan } from "../runner/plan.ts";
 import { stagesHeldAfter } from "../runner/queue.ts";
 import { Refusal } from "../runner/queue.ts";
 import type { QueueEntry } from "../runner/schema.ts";
@@ -32,7 +33,17 @@ export type PlannedRental = {
   price_per_hour: number;
   projected_cost: number;
   max_cost: number | null;
+  may_count_more?: number;
 };
+
+export const whatTheRunMayAdd = ({ batch, may_count_more: more }: PlannedRental): string[] =>
+  more
+    ? [
+        `the run's own check of batch ${batch} may count ${more} more ${more === 1 ? "job: it waits" : "jobs: they wait"} behind a step that asked nobody and that nobody continued`,
+      ]
+    : [];
+
+const mayRun = (plan: StagePlan) => plan.kind === "runnable" || (plan.kind === "waiting" && !plan.blockedByFailure);
 
 export type DryRun = {
   dry_run: true;
@@ -51,7 +62,8 @@ export function dryRun(
   notQueuedYet: QueueEntry[] = [],
 ): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
-  const entries = queueAsRun(store, notQueuedYet).filter(
+  const queued = queueAsRun(store, notQueuedYet);
+  const entries = queued.filter(
     ({ state, batch }) =>
       (typeof only === "string" || state !== "stopped") && (only === undefined || isAskedFor(batch, only)),
   );
@@ -82,13 +94,13 @@ export function dryRun(
     );
   for (const { batch } of entries) {
     const held = stagesHeldAfter(batch);
-    const plans = planBatch(store, batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
+    const allPlans = planBatch(store, batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
+    const plans = withoutWhatNobodyContinued(store, allPlans, { entries: queued, manifests, decisions });
     for (const group of rentedGroupsOf(batch)) {
       const { spec } = group;
-      const jobs = plansOfGroup(group, plans).filter(
-        (plan) => plan.kind === "runnable" || (plan.kind === "waiting" && !plan.blockedByFailure),
-      ).length;
+      const jobs = plansOfGroup(group, plans).filter(mayRun).length;
       if (jobs === 0) continue;
+      const notContinued = plansOfGroup(group, allPlans).filter(mayRun).length - jobs;
       const priceOf = ({ gpu_type, price_per_hour }: GpuChoice): number => {
         const price = rentals?.prices?.[gpu_type] ?? price_per_hour;
         if (price !== undefined) return price;
@@ -130,6 +142,7 @@ export function dryRun(
         price_per_hour: price,
         projected_cost: cost,
         max_cost: spec.max_cost ?? null,
+        ...(notContinued ? { may_count_more: notContinued } : {}),
       });
       if (spec.max_cost !== undefined)
         overBatchLimit ??= overCeiling({
@@ -156,6 +169,7 @@ export function dryRun(
           ? undefined
           : overCeiling({ ceiling: rentals.ceiling, spent: spentSoFar, projected: total })) ??
         null);
+  lines.push(...planned.flatMap(whatTheRunMayAdd));
   if (planned.length === 0) lines.push("no queued batch has a job for a rented GPU");
   else
     lines.push(

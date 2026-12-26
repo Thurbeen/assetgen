@@ -23,12 +23,12 @@
         "jobs": 260,
         "label": "cutout",
         "meta": "this machine",
-        "counts": ["done: 260 done"],
-        "reason": "",
+        "counts": ["blocked: 104 blocked", "done: 156 done"],
+        "reason": "Blocked: nothing asked, not continued. To go on with cedar-easel-156: thurcast review approve cedar-easel-156 r1 cutout --comment \"WHY\"",
         "pictures": [
-          "amber-bench-000 /p/demo/thumb/amber-bench-000/concept/r1/concept.png?w=160",
-          "amber-bench-121 /p/demo/thumb/amber-bench-121/concept/r1/concept.png?w=160",
-          "amber-bench-242 /p/demo/thumb/amber-bench-242/concept/r1/concept.png?w=160"
+          "amber-bench-242 /p/demo/thumb/amber-bench-242/concept/r1/concept.png?w=160",
+          "amber-candle-253 /p/demo/thumb/amber-candle-253/concept/r1/concept.png?w=160",
+          "amber-flask-165 /p/demo/thumb/amber-flask-165/concept/r1/concept.png?w=160"
         ],
         "more": "+257"
       },
@@ -56,7 +56,7 @@
         "label": "shape",
         "meta": "this machine",
         "counts": ["failed: 6 failed", "blocked: 129 blocked", "done: 200 done"],
-        "reason": "Blocked: cutout is checked, its gate needs approved; the glaze is wrong",
+        "reason": "Blocked: cutout: nothing asked, not continued. To go on with cedar-easel-156: thurcast review approve cedar-easel-156 r1 cutout --comment \"WHY\"; the glaze is wrong",
         "pictures": ["amber-inkwell-440 no picture", "brass-inkwell-441 no picture", "hazel-flask-414 no picture"],
         "more": "+332"
       },
@@ -146,7 +146,7 @@
       "amber-candle-011 /p/demo/thumb/amber-candle-011/concept/r1/concept.png?w=160"
     ],
     "failed": "Failed 6hazel-flask-414 shapethe mesh has a holeThe next run of cracked-1 tries it again. In the chat: thurcast batch run cracked-12 other failures in this batch.knotty-hammer-439 shapethe mesh has a holeThe next run of cracked-2 tries it again. In the chat: thurcast batch run cracked-22 other failures in this batch.",
-    "blocked": "Blocked 172 assetsThey wait for a rerun or a fix before they move on.views: concept is not produced yetshape: cutout is checked, its gate needs approvedshape: the glaze is wrongand 2 moreSee them in Assets"
+    "blocked": "Blocked 172 assetsThey wait for a rerun or a fix before they move on.cutout: nothing asked, not continued. To go on with cedar-easel-156: thurcast review approve cedar-easel-156 r1 cutout --comment \"WHY\"views: concept is not produced yetshape: cutout: nothing asked, not continued. To go on with cedar-easel-156: thurcast review approve cedar-easel-156 r1 cutout --comment \"WHY\"and 3 moreSee them in Assets"
   },
   "stagePanel": {
     "words": "Step 4 of 6shape Close Where it ranthis machine ABH335 here nowSee all For agents: file, command, routeFileCLIAPI Copythurcast board show --project 'demo' # see the paths the batches make: each step with its counts, and each batch with where it stands thurcast batch rerun-params ASSET shape [ROUND] --project 'demo' # rerun a stage of an asset with changed params thurcast batch rerun ASSET shape [ROUND] --set KEY=VALUE --project 'demo' # rerun a stage of an asset with changed params",

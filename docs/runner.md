@@ -128,7 +128,7 @@ The runner sets `running`, `failed`, `produced` and `checked`. A result can carr
 
 ### Reviews
 
-A review entry decides the output files it names, each with the sha256 that was reviewed. The latest entry per file wins. `by` is `owner`, `owner, through NAME` for a decision an agent recorded for the person, or the name of the agent alone for its own choice between the two decisions, with the reason in `comment`. The runner writes no review. A person decides at most two things about an asset: its picture, and its 3D result ([what Review asks for](pipeline.md#what-review-asks-for)).
+A review entry decides the output files it names, each with the sha256 that was reviewed. The latest entry per file wins. `by` is `owner`, `owner, through NAME` for a decision an agent recorded for the person, or the name of the agent alone for its own choice between the two decisions, with the reason in `comment`. The runner writes no review. A person decides at most two things about an asset: its picture, and its 3D result ([what Review asks for](pipeline.md#what-review-asks-for)). What an approval of `thurcast approve` has besides, the id of its call and the words of the person, is in `review-notes.json`. `approve undo` moves the entry there, so `reviews.json` no longer holds it. `approve`, `approve undo` and `asset go-on` replace a linked file and leave the file it points at as it was.
 
 | A stage is | When |
 | --- | --- |
@@ -138,7 +138,7 @@ A review entry decides the output files it names, each with the sha256 that was 
 | `checked` | otherwise, when no check failed |
 | `produced` | otherwise |
 
-A decision counts only while its sha256, the manifest's and the file's on disk agree. Once the bytes change, `status` shows `approval void: <file> changed`. A redo runs the stage again with the comments in `params.redo_comments`.
+A decision counts only while its sha256, the manifest's and the file's on disk agree. Once the bytes change, `status` shows `approval void: <file> changed`. A file in neither the store nor its bulk folder reads `was not found`, with `(no bulk folder given)` when the reader was given none. A redo asked for when the file is already gone or changed has `file_was_lost` and counts all the same, so a lost result can be made again. An older redo without it stays void and starts nothing. A redo runs the stage again with the comments in `params.redo_comments`.
 
 A later round answers a redo too: once another round of the same asset and stage, created after the redo request, is `checked` or beyond, or was itself sent back for a redo, the runner plans nothing more for the redo. That round may come from another batch, with other params. `status` notes `redo of <round> answered by <later round>`, and on the Activity page the stage and its gate say `answered by <later round>`. The answer is read from the manifest each time; `reviews.json` keeps the redo request as it was written.
 

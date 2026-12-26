@@ -124,6 +124,8 @@ def app_commands() -> list[str]:
             "step-commands.ts",
             "regenerate-commands.ts",
             "dismiss-command.ts",
+            "chat-decisions.ts",
+            "missing-files.ts",
         )
     )
     commands = re.findall(r'^  "?([a-z]+(?: [a-z-]+)?)"?: \{', tables, re.MULTILINE)

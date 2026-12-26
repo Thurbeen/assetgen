@@ -8,6 +8,8 @@ import { drawSheet, MOST_COLUMNS, type SheetGroup, sheetSize } from "../../core/
 import { writeFileAtomic } from "../../core/src/runner/files.ts";
 import { loadManifest } from "../../core/src/runner/plan.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
+import { hashesOnDisk } from "../../core/src/files-as-made.ts";
+import { type Outputs, seenValue } from "../../core/src/seen.ts";
 import { type AssetSteps, mediaOf, type PreviewRound, type StepFile } from "../../core/src/steps.ts";
 import { type LineEntry, NOT_A_VIEW, type VersionState } from "../../core/src/version-line.ts";
 import type { Config } from "./config.ts";
@@ -26,7 +28,17 @@ type AnyCell = DesignCell | ViewCell | VersionCell;
 type Cell = AnyCell & { label: string };
 type LegendCell = AnyCell & { unreadable?: true };
 
-export type Sheet = { sheet: string; width: number; height: number; cells: LegendCell[]; left_out: string[] };
+type StepShown = { asset: string; round: string; stage: string; seen: string; not_drawn?: string[] };
+export type Sheet = {
+  sheet: string;
+  width: number;
+  height: number;
+  cells: LegendCell[];
+  seen: StepShown[];
+  left_out: string[];
+};
+
+type NoPicture = Omit<Sheet, "sheet" | "width" | "height"> & { sheet: null; files: string[] };
 
 const command = (...words: string[]) => `${NAME} ${words.join(" ")}`;
 const READ_PATHS = `read their paths with ${command("run list --json")}`;
@@ -47,6 +59,38 @@ function nextCommand(asset: AssetSteps, isWanted: (stage: string) => boolean): s
     return `draw it with ${command("batch run", batch)}`;
   }
   return `see its stages with ${command("run list --json")}`;
+}
+
+type StepMade = Omit<StepShown, "seen"> & { outputs: Outputs };
+
+const valuesOf = (config: Config, steps: Iterable<StepMade>): StepShown[] =>
+  [...steps].flatMap(({ outputs, ...step }) => {
+    const onDisk = hashesOnDisk(config.store, { ...step, outputs });
+    return onDisk ? [{ ...step, seen: seenValue(onDisk) }] : [];
+  });
+
+function stepsToDecide(config: Config, asset: string): StepShown[] {
+  const newest = new Map<string, StepMade>();
+  for (const [round, { stages }] of Object.entries(loadManifest(config.store, asset)?.rounds ?? {}))
+    for (const [stage, { outputs }] of Object.entries(stages))
+      if (Object.keys(outputs).length) newest.set(stage, { asset, round, stage, outputs });
+  const kept = (keptSteps(config.store, asset) ?? []).flatMap(({ round, stage, record: { outputs } }): StepMade[] =>
+    Object.keys(outputs).length ? [{ asset, round, stage, outputs }] : [],
+  );
+  const isKept = ({ round, stage }: StepMade) => kept.some((each) => each.round === round && each.stage === stage);
+  return valuesOf(config, [...kept, ...[...newest.values()].filter((step) => !isKept(step))]);
+}
+
+function stepsIn(config: Config, cells: (Cell | undefined)[]): StepShown[] {
+  const steps = new Map<string, StepMade>();
+  for (const cell of cells) {
+    if (!cell || !("round" in cell)) continue;
+    const { asset, round } = cell;
+    const stage = "stage" in cell ? cell.stage : PREVIEW_STAGE;
+    const outputs = loadManifest(config.store, asset)?.rounds[round]?.stages[stage]?.outputs;
+    if (outputs) steps.set(`${asset}/${round}/${stage}`, { asset, round, stage, outputs });
+  }
+  return valuesOf(config, steps.values());
 }
 
 const isPreview = (stage: string) => stage === PREVIEW_STAGE;
@@ -80,6 +124,7 @@ function keepNewest(folder: string) {
 const fits = (columns: number, groups: SheetGroup<Cell>[]) => sheetSize({ columns, groups }).height <= TALLEST;
 
 async function made(
+  seen: StepShown[],
   form: string,
   columns: number,
   groups: SheetGroup<Cell>[],
@@ -99,7 +144,7 @@ async function made(
       return [{ ...source, ...(unreadable.has(cell) ? { unreadable: true as const } : {}) }];
     }),
   );
-  return { sheet, width, height, cells, left_out: leftOut };
+  return { sheet, width, height, cells, seen, left_out: leftOut };
 }
 
 export function previewSheet(config: Config, named: string[], round: string | undefined): Promise<Sheet> {
@@ -122,6 +167,10 @@ export function previewSheet(config: Config, named: string[], round: string | un
   const fitting = chosen.filter((_, at) => fits(columns, groups.slice(0, at + 1))).map(({ id }) => id);
   const fewer = command("sheet previews", ...fitting, ...(round === undefined ? [] : ["--round", round]));
   return made(
+    stepsIn(
+      config,
+      groups.flatMap(({ cells }) => cells),
+    ),
     "previews",
     columns,
     groups,
@@ -145,6 +194,7 @@ export function compareSheet(config: Config, id: string, rounds: [string, string
   const designs = [...new Set([...left, ...right].map(({ design }) => design))].sort((a, b) => a - b);
   const cells = designs.flatMap((design) => [left, right].map((side) => side.find((cell) => cell.design === design)));
   return made(
+    stepsIn(config, cells),
     "compare",
     2,
     [{ title: id, cells }],
@@ -194,7 +244,7 @@ export function versionSheet(config: Config, id: string, pairs: PicturePair[]): 
     return views.flatMap((view) => [left, right].map((side) => side.find((cell) => cell.view === view)));
   });
   if (!cells.length) throw new Refusal("no step that ran again has a picture in both versions");
-  return made("versions", 2, [{ title: id, cells }], READ_PATHS);
+  return made(stepsIn(config, cells), "versions", 2, [{ title: id, cells }], READ_PATHS);
 }
 
 export function lineSheet(
@@ -213,6 +263,7 @@ export function lineSheet(
     label: `Version ${version}  ${state}`,
   }));
   return made(
+    [],
     "line",
     Math.min(MOST_COLUMNS, cells.length),
     [{ title: asset, cells }],
@@ -220,7 +271,15 @@ export function lineSheet(
   );
 }
 
-export function assetSheet(config: Config, id: string): Promise<Sheet> {
+const filesOf = (config: Config, asset: string, steps: StepShown[]) =>
+  steps.flatMap(({ round, stage }) =>
+    Object.keys(loadManifest(config.store, asset)?.rounds[round]?.stages[stage]?.outputs ?? {}).map((path) =>
+      absolute(config, `${asset}/${path}`),
+    ),
+  );
+
+export async function assetSheet(config: Config, id: string): Promise<Sheet | NoPicture> {
+  const steps = stepsToDecide(config, id);
   const report = reportOf(config);
   const asset = assetNamed(report.assets, id);
   const newest = new Map<string, Cell & ViewCell>();
@@ -233,9 +292,12 @@ export function assetSheet(config: Config, id: string): Promise<Sheet> {
   if (!cells.length) {
     if (asset.previews)
       throw new Refusal(`${id} has no picture past its previews yet: see ${command("sheet previews", id)}`);
+    if (steps.length) return { sheet: null, files: filesOf(config, id, steps), cells, seen: steps, left_out: [] };
     throw new Refusal(`${id} has no picture yet: ${nextCommand(asset, () => true)}`);
   }
-  return made("asset", Math.min(MOST_COLUMNS, cells.length), [{ title: id, cells }], READ_PATHS);
+  const isDrawn = (step: StepShown) => cells.some(({ round, stage }) => round === step.round && stage === step.stage);
+  const seen = steps.map((step) => (isDrawn(step) ? step : { ...step, not_drawn: filesOf(config, id, [step]) }));
+  return made(seen, "asset", Math.min(MOST_COLUMNS, cells.length), [{ title: id, cells }], READ_PATHS);
 }
 
 function wordsOf(cell: AnyCell): string[] {
@@ -251,9 +313,20 @@ const cellLine = (cell: LegendCell) =>
     cell.file ?? ("instead" in cell ? cell.instead : undefined) ?? "no picture",
   ].join("  ");
 
-export const sheetLines = ({ sheet, width, height, cells, left_out }: Sheet): string =>
+const valueLines = (seen: StepShown[]) => [
+  ...(seen.length ? ["to decide on what this shows, add its value to the command:"] : []),
+  ...seen.flatMap(({ asset, round, stage, seen: value, not_drawn: files = [] }) => [
+    `  ${asset}  ${round}  ${stage}  --seen ${value}${files.length ? "  not on the sheet, show these files first:" : ""}`,
+    ...files.map((file) => `    ${file}`),
+  ]),
+];
+
+export const sheetLines = (made: Sheet | NoPicture): string =>
   [
-    `${sheet}  ${width}x${height}`,
-    ...cells.map((cell) => `  ${cellLine(cell)}`),
-    ...(left_out.length ? [`left out, no preview to show: ${left_out.join(", ")}`] : []),
+    ...(made.sheet === null
+      ? ["no picture to draw. Show these files:", ...made.files.map((file) => `  ${file}`)]
+      : [`${made.sheet}  ${made.width}x${made.height}`]),
+    ...made.cells.map((cell) => `  ${cellLine(cell)}`),
+    ...valueLines(made.seen),
+    ...(made.left_out.length ? [`left out, no preview to show: ${made.left_out.join(", ")}`] : []),
   ].join("\n");

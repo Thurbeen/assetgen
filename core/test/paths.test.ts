@@ -576,6 +576,35 @@ describe("a batch that a later one redid or replaced", () => {
   });
 });
 
+describe("a step that asks nothing and that nobody continued", () => {
+  test("is held at its step with the reason, and its asset is not finished", () => {
+    const world = makeWorld();
+    add(world, "mugs", ["mug"], [stage("cutout", { gate: "owner", params: { files: ["a.png"] } })]);
+    cli(world, "run");
+    const { paths, answers } = pathsOf(stepsReport(world.store));
+    const [cutout] = paths[0]?.steps ?? [];
+    assert.deepEqual([cutout?.counts.done, cutout?.counts.blocked], [0, 1]);
+    assert.match(cutout?.blocked[0] ?? "", /nothing asked, not continued/);
+    assert.deepEqual([answers.blocked, answers.waitingForYou, answers.finished.assets], [1, 0, 0]);
+  });
+
+  test("gives the same reason to the step behind it, with the command that goes on", () => {
+    const world = makeWorld();
+    const cutout = stage("cutout", { gate: "owner", params: { files: ["a.png"] } });
+    add(world, "mugs", ["mug", "jug"], [cutout, stage("shape", { needs: ["cutout"], params: { files: ["a.glb"] } })]);
+    cli(world, "run");
+    const steps = pathsOf(stepsReport(world.store)).paths[0]?.steps ?? [];
+    const command = /To go on with mug: thurcast review approve mug r1 cutout .*--comment "WHY"$/;
+    for (const name of ["cutout", "shape"]) {
+      const reasons = steps.find((step) => step.name === name)?.blocked ?? [];
+      assert.equal(reasons.length, 1, reasons.join("\n"));
+      assert.match(reasons[0] ?? "", /nothing asked, not continued/);
+      assert.match(reasons[0] ?? "", command);
+      assert.doesNotMatch(reasons[0] ?? "", /its gate needs/);
+    }
+  });
+});
+
 describe("a job that failed in a batch stopped later", () => {
   test("is failed at its step, as in the list of failures, and what waits for it is blocked by the stop", () => {
     const world = makeWorld();

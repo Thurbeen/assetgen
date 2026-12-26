@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { configRoot, envVar } from "./compat.ts";
+import { sha256OfFileSync } from "./runner/file-hash.ts";
 import { copyFileAtomic } from "./runner/files.ts";
 
 export const BULK_ROOT_VARIABLE = "BULK_ROOT";
@@ -36,15 +37,23 @@ export const rootHolding = (store: string, relativePath: string): string =>
 export const fileIn = (store: string, relativePath: string): string =>
   join(rootHolding(store, relativePath), relativePath);
 
+export const notFoundIn = (store: string): string =>
+  bulkRootOf(store) === undefined ? "not found (no bulk folder given)" : "not found";
+
 export const jobsFolder = (store: string): string => join(bulkRootOf(store) ?? store, "_pipeline", "jobs");
 
 const IMAGES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
 
-export function keepApprovedImages(store: string, asset: string, paths: string[]) {
-  for (const path of paths) {
-    const relativePath = `${asset}/${path}`;
-    if (IMAGES.has(extname(path).toLowerCase()) && placeOf(store, relativePath) === "bulk")
-      copyFileAtomic(fileIn(store, relativePath), join(store, relativePath));
+export const imagesToKeep = (store: string, asset: string, paths: string[]): string[] =>
+  paths
+    .map((path) => `${asset}/${path}`)
+    .filter((path) => IMAGES.has(extname(path).toLowerCase()) && placeOf(store, path) === "bulk");
+
+export function keepApprovedImages(store: string, asset: string, outputs: Record<string, string>) {
+  for (const path of imagesToKeep(store, asset, Object.keys(outputs))) {
+    if (sha256OfFileSync(fileIn(store, path)) !== outputs[path.slice(asset.length + 1)])
+      throw new Error(`${path} changed since it was made`);
+    copyFileAtomic(fileIn(store, path), join(store, path));
   }
 }
 

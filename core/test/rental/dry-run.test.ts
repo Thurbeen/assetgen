@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { addBatch, cli, cliJson } from "../runner/support.ts";
+import { addBatch, batch, cli, cliJson, readManifestJson, review, stage } from "../runner/support.ts";
 import {
   enabled,
   PRICE_PER_HOUR,
@@ -26,6 +26,7 @@ type Planned = {
   projected_seconds: number;
   price_per_hour: number;
   projected_cost: number;
+  may_count_more?: number;
 };
 type DryRun = {
   dry_run: true;
@@ -111,4 +112,79 @@ test("a dry run for a GPU type the price table does not list names the missing p
 
   assert.equal(run.code, 1);
   assert.match(run.stderr, /rentals\.prices has no price for NVIDIA GeForce RTX 4090/);
+});
+
+test("a dry run counts no rented step behind a gate that asks nobody, and counts the one behind a picture", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider, { prices: { [RTX_4090]: PRICE_PER_HOUR } }));
+  const rented = rentedBatch("b1", ["anvil"]);
+  const shapeAfter = (first: string) => {
+    const made = batch(
+      world,
+      `after-${first}`,
+      [first === "cutout" ? "anvil" : "barrel"],
+      [
+        stage(first, { gate: "owner", params: { files: ["seed-1.png"] } }),
+        ...rented.stages.map((each) => ({ ...each, needs: [first] })),
+      ],
+    );
+    return { ...made, workers: { ...made.workers, ...rented.workers } };
+  };
+  for (const first of ["cutout", "concept"]) assert.equal(addBatch(world, shapeAfter(first)).code, 0);
+  for (const name of ["after-cutout", "after-concept"]) assert.equal(cli(world, "run", "--batch", name).code, 0);
+
+  const { rentals } = cliJson<DryRun>(world, "run", "--dry-run").report;
+
+  assert.deepEqual(
+    rentals.map((rental) => [rental.batch, rental.jobs]),
+    [["after-concept", 1]],
+  );
+});
+
+test("a dry run says how many more jobs the run's own check may count, and why", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider, { prices: { [RTX_4090]: PRICE_PER_HOUR } }));
+  const rented = rentedBatch("b1", ["anvil"]);
+  const cutout = stage("cutout", { gate: "owner", params: { files: ["seed-1.png"] } });
+  const made = batch(
+    world,
+    "mixed",
+    ["anvil", "barrel"],
+    [cutout, ...rented.stages.map((each) => ({ ...each, needs: ["cutout"] }))],
+  );
+  assert.equal(addBatch(world, { ...made, workers: { ...made.workers, ...rented.workers } }).code, 0);
+  cli(world, "run");
+  const outputs = readManifestJson(world, "anvil").rounds.r1?.stages.cutout?.outputs ?? {};
+  review(world, [{ asset: "anvil", stage: "cutout", decision: "approved", outputs }]);
+
+  const { rentals } = cliJson<DryRun>(world, "run", "--dry-run").report;
+  assert.deepEqual(
+    rentals.map(({ jobs, may_count_more }) => [jobs, may_count_more]),
+    [[1, 1]],
+  );
+  assert.match(
+    cli(world, "run", "--dry-run").stdout,
+    /the run's own check of batch mixed may count 1 more job: it waits behind a step that asked nobody and that nobody continued/,
+  );
+});
+
+test("a dry run counts the rented step behind a QA gate, also when another batch asks nobody at that step", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  writeSettings(world, enabled(provider, { prices: { [RTX_4090]: PRICE_PER_HOUR } }));
+  const rented = rentedBatch("b1", ["anvil"]);
+  const cutoutWith = (gate: "qa" | "owner") => stage("cutout", { gate, params: { files: ["seed-1.png"] } });
+  const thenShape = rented.stages.map((each) => ({ ...each, needs: ["cutout"] }));
+  const made = batch(world, "asks-qa", ["anvil"], [cutoutWith("qa"), ...thenShape]);
+  assert.equal(addBatch(world, { ...made, workers: { ...made.workers, ...rented.workers } }).code, 0);
+  assert.equal(addBatch(world, batch(world, "asks-nobody", ["anvil"], [cutoutWith("owner")])).code, 0);
+  for (const name of ["asks-qa", "asks-nobody"]) assert.equal(cli(world, "run", "--batch", name).code, 0);
+
+  const { rentals } = cliJson<DryRun>(world, "run", "--dry-run").report;
+  assert.deepEqual(
+    rentals.map((rental) => [rental.batch, rental.jobs]),
+    [["asks-qa", 1]],
+  );
 });

@@ -31,13 +31,31 @@ const writeJson = (path: string, data: unknown) => {
 
 const RENTALS_ON = { version: 2, rentals: { enabled: true, ceiling: 5 } };
 
-const previewed = (world: World, asset: string) =>
+const previewed = (world: World, asset: string, copies?: Record<string, string>) =>
   batch(
     world,
     `previews-${asset}`,
-    [{ id: asset, kind: "hero", brief: { prompt: `One ${asset}`, seed: 7 }, params: {} }],
+    [
+      {
+        id: asset,
+        kind: "hero",
+        brief: { prompt: `One ${asset}`, seed: 7 },
+        params: copies ? { preview: { files: [], copies } } : {},
+      },
+    ],
     [stage("preview", { gate: "owner", params: { files: DESIGNS } })],
   );
+
+function drawnInThreeShapes(): Record<string, string> {
+  const folder = tempDir("designs-drawn");
+  return Object.fromEntries(
+    DESIGNS.map((design, n) => {
+      const file = join(folder, design);
+      writeFileSync(file, markedPng(600 + 300 * n, 900 - 150 * n));
+      return [design, file];
+    }),
+  );
+}
 
 async function serve(world: World, templates: { batch_a?: unknown } = {}) {
   const folder = tempDir("dashboard-designs");
@@ -179,7 +197,8 @@ describe("gate 1 on the dashboard", () => {
 
   before(async () => {
     world = makeWorld();
-    for (const asset of ["kettle", "lamp"]) assert.equal(addBatch(world, previewed(world, asset)).code, 0);
+    assert.equal(addBatch(world, previewed(world, "kettle")).code, 0);
+    assert.equal(addBatch(world, previewed(world, "lamp", drawnInThreeShapes())).code, 0);
     cli(world, "run");
     writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
     ({ base, server } = await serve(world, { batch_a: BATCH_A }));
@@ -209,8 +228,6 @@ describe("gate 1 on the dashboard", () => {
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
-      for (const [n, design] of DESIGNS.entries())
-        writeFileSync(join(world.store, "lamp", "preview", "r1", design), markedPng(600 + 300 * n, 900 - 150 * n));
       if (phone) await browser.viewport(phone);
       await browser.open(`${base}/p/demo/review?asset=lamp`, "document.querySelector('.inbox-detail')");
       const picks = `.inbox-detail [data-asset="lamp"] [data-action="step-pick"]`;
@@ -224,7 +241,7 @@ describe("gate 1 on the dashboard", () => {
       assert.equal(seen.approveAll, 0, "gate 1 picks one design, it does not approve them all");
       assert.match(
         await browser.evaluate<string>(`document.querySelector('.inbox-detail .pf-doors pre').textContent`),
-        /thurcast gate pick lamp r1 DESIGN --project 'demo'/,
+        /thurcast gate pick lamp r1 DESIGN --seen VALUE --project 'demo'/,
       );
       assert.equal(seen.wide, false);
       const shown = await cornersShown(browser, `.inbox-detail [data-asset="lamp"] .design img`);

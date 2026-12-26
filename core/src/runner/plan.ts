@@ -1,17 +1,19 @@
+import { goesOnWith } from "../go-on.ts";
+import { type NotedReview, readReviews } from "./review-log.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { ContractError } from "../contract.ts";
-import { type Manifest, parseReviews, type Review, type StageRecord, type StageState } from "../documents.ts";
+import type { Manifest, Review, StageRecord, StageState } from "../documents.ts";
 import { missingSetting, readSettings } from "../rental/settings.ts";
-import { readJson, readManifest } from "../store.ts";
+import { readManifest } from "../store.ts";
 import { TRY_INPUT, WINNER_STAGE } from "../seeds.ts";
 import { sha256OfFileSync } from "./file-hash.ts";
 import { own } from "./files.ts";
 import { type JobIdentity, jobKey } from "./key.ts";
 import { adapterInputName, keptAdapter } from "../adapters.ts";
-import { batchProblems, PIPELINE, Refusal } from "./queue.ts";
+import { batchProblems, Refusal } from "./queue.ts";
 import type { Batch, Gate, QueueEntry } from "./schema.ts";
-import { bulkRootOf, fileIn } from "../bulk.ts";
+import { bulkRootOf, fileIn, notFoundIn } from "../bulk.ts";
 import {
   type PlacedStep,
   type Placement,
@@ -110,10 +112,7 @@ export function loadManifests(store: string, entries: QueueEntry[]): Manifests {
   return manifests;
 }
 
-export function readReviews(store: string): Review[] {
-  const path = join(store, PIPELINE, "reviews.json");
-  return existsSync(path) ? parseReviews(readJson(path), path).entries : [];
-}
+export { readReviews };
 
 export type ReviewedAsset = Pick<Reviewed, "decisions"> & { manifest: Manifest };
 
@@ -141,7 +140,10 @@ export type Decision = {
   chosenBy?: string;
 };
 
-function decide(store: string, asset: string, record: StageRecord, entries: Review[], hashOf: HashOf): Decision {
+const stillHolds = ({ file_was_lost }: NotedReview, onDisk: string | undefined, produced: string) =>
+  onDisk === produced || file_was_lost === true;
+
+function decide(store: string, asset: string, record: StageRecord, entries: NotedReview[], hashOf: HashOf): Decision {
   const decisions: (Review["decision"] | undefined)[] = [];
   const comments = new Set<string>();
   const notes: string[] = [];
@@ -152,8 +154,13 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     const voided = (why: string) =>
       notes.push(`${latest?.decision === "approved" ? "approval" : "review"} void: ${path} ${why}`);
     if (latest && latest.outputs[path] !== produced) voided("is not the file that was reviewed");
-    else if (latest && hashOf(fileIn(store, `${asset}/${path}`), produced) !== produced) voided("changed");
     else if (latest) {
+      const onDisk = hashOf(fileIn(store, `${asset}/${path}`), produced);
+      if (!stillHolds(latest, onDisk, produced)) {
+        voided(onDisk === undefined ? `was ${notFoundIn(store)}` : "changed");
+        decisions.push(undefined);
+        continue;
+      }
       decisions.push(latest.decision);
       if (isAnAgentsChoice(latest)) agents.add(latest.by);
       if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
@@ -179,7 +186,7 @@ export type Reviewed = { changed: Set<string>; decisions: Map<StageRecord, Decis
 export function applyReviews(
   store: string,
   manifests: Manifests,
-  reviews: Review[],
+  reviews: NotedReview[],
   hashOf: HashOf = sha256OfFileSync,
 ): Reviewed {
   const reviewed: Reviewed = { changed: new Set(), decisions: new Map() };
@@ -242,7 +249,13 @@ export type StagePlan = { batch: Batch; asset: string; stage: string } & (
   | { kind: "done"; record: StageRecord; round: string; answeredBy?: string }
   | Todo
   | { kind: "failed"; error: string }
-  | { kind: "waiting"; reason: string; blockedByFailure?: true; redo?: Todo["redo"] }
+  | {
+      kind: "waiting";
+      reason: string;
+      blockedByFailure?: true;
+      redo?: Todo["redo"];
+      behindGatesOf?: { round: string; stage: string }[];
+    }
 );
 
 function recordByKey(manifest: Manifest | undefined, key: string): { record: StageRecord; round: string } | undefined {
@@ -318,18 +331,38 @@ function stalePinOf(store: string, asset: string, pins: Pin[], hashOf: HashOf): 
   return undefined;
 }
 
+export const goesOnWithout = (
+  store: string,
+  asset: string,
+  record: StageRecord,
+  { stage, round }: { stage: string; round: string },
+  decision: Decision | undefined,
+): boolean =>
+  RANK[record.state] >= RANK.checked && !decision?.note && goesOnWith(store, { asset, stage, round }, record);
+
 function unapprovedOf(
+  store: string,
   manifest: Manifest | undefined,
   approved: { stage: string; round: string; gate?: Gate }[],
+  decisions: Reviewed["decisions"],
 ): string | undefined {
   for (const { stage, round, gate = "owner" } of approved) {
-    const state = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage)?.state;
+    const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, stage);
+    const state = record?.state;
     const waitsFor = gate === "owner" ? "waits for its approval" : `needs it ${GATE_NEEDS[gate]}`;
-    if (!state || RANK[state] < RANK[GATE_NEEDS[gate]])
+    const mayGoOn =
+      gate === "owner" &&
+      manifest &&
+      record &&
+      goesOnWithout(store, manifest.id, record, { stage, round }, decisions.get(record));
+    if (!mayGoOn && (!state || RANK[state] < RANK[GATE_NEEDS[gate]]))
       return `${stage} in round ${round} is ${state ?? "not produced"}: this batch ${waitsFor}`;
   }
   return undefined;
 }
+
+export const behindTheGateOf = (stage: string, { state }: Pick<StageRecord, "state">, gate: Gate) =>
+  `${stage} is ${state}, its gate needs ${GATE_NEEDS[gate]}`;
 
 const REDO = 0;
 const ASSET_UNDER_WAY = 1;
@@ -359,16 +392,22 @@ function planAsset(
     const inputs: JobInput[] = [];
     let blockedBy: string | undefined;
     let blockedByFailure = false;
+    const behindGatesOf: { round: string; stage: string }[] = [];
     for (const need of definition.needs) {
       const upstream = plans.get(need);
       const gate = batch.stages.find((stage) => stage.stage === need)?.gate ?? "checks";
+      const goesOn =
+        gate === "owner" &&
+        upstream?.kind === "done" &&
+        goesOnWithout(store, spec.id, upstream.record, upstream, decisions.get(upstream.record));
       if (upstream?.kind === "failed" || (upstream?.kind === "waiting" && upstream.blockedByFailure))
         blockedByFailure = true;
       if (upstream?.kind === "failed") blockedBy ??= `${need} failed`;
       else if (upstream?.kind !== "done") blockedBy ??= `${need} is not produced yet`;
-      else if (RANK[upstream.record.state] < RANK[GATE_NEEDS[gate]])
-        blockedBy ??= `${need} is ${upstream.record.state}, its gate needs ${GATE_NEEDS[gate]}`;
-      else {
+      else if (!goesOn && RANK[upstream.record.state] < RANK[GATE_NEEDS[gate]]) {
+        blockedBy ??= behindTheGateOf(need, upstream.record, gate);
+        if (gate === "owner") behindGatesOf.push({ round: upstream.round, stage: need });
+      } else {
         const produced = Object.entries(upstream.record.outputs).map(([path, sha256]) => ({
           output: fileWithinRound(path),
           file: path,
@@ -403,6 +442,7 @@ function planAsset(
         reason: blockedBy,
         ...(refused ? { redo: { of: refused.redone.round, comment: refused.comment } } : {}),
         ...(blockedByFailure ? { blockedByFailure } : {}),
+        ...(behindGatesOf.length ? { behindGatesOf } : {}),
       });
       continue;
     }
@@ -436,7 +476,7 @@ function planAsset(
     const key = jobKey(identity);
     const done = found !== undefined && isProduced(found.record);
     const stalePin = done ? undefined : stalePinOf(store, spec.id, pins, hashOf);
-    const unapproved = done ? undefined : unapprovedOf(manifest, spec.approved ?? []);
+    const unapproved = done ? undefined : unapprovedOf(store, manifest, spec.approved ?? [], decisions);
     const sentBack = redo ? { redo } : {};
     const answeredBy = found ? undefined : redone && decisions.get(redone.record)?.answeredBy;
     if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });

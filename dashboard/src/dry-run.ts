@@ -3,7 +3,7 @@ import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { machineRefusal, usd } from "../../core/src/estimate.ts";
 import { overCeiling } from "../../core/src/rental/budget.ts";
-import { dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
+import { dryRun, type PlannedRental, whatTheRunMayAdd } from "../../core/src/rental/dry-run.ts";
 import { canStart, isStopped, placementOf, plansOf, whereItRuns, willRun } from "../../core/src/ready-batches.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
@@ -100,7 +100,7 @@ function planOf(
       unpriced: [],
       usesTheGpu: false,
     };
-  const plans = plansOf(store, entry);
+  const plans = plansOf(store, entry, queueAsRun(store, notQueuedYet));
   const leftOut = entry.state === "stopped" ? [] : plans.filter(isStopped);
   const machines = wholeRentals.flatMap((rental) => machinePlan(spending, batch, leftOut, rental));
   const refused = machines.filter(({ refusal }) => refusal !== undefined);
@@ -187,6 +187,7 @@ export function dryRunOf(scope: Scope, only?: WhichBatches, notQueuedYet: QueueE
           `the machines that fit one by one project ${usd(fitting)} together, with ${usd(spentSoFar)} spent of a ceiling of ${usd(ceiling)}: the later ones may be refused`,
         ]
       : []),
+    ...machinesThatFit.flatMap(whatTheRunMayAdd),
     ...(gpuIsHeld ? [`${GPU_IS_HELD}${keepsMachines ? KEPT_MEANWHILE : ""}`] : []),
   ];
   const idle = stages.length ? null : (stopped[0] ?? refusedOrOver[0] ?? unpriced[0] ?? nothingStarts(only));

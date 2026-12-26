@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { stage } from "../../core/test/runner/support.ts";
-import { CHAT, drawn, followNewest, keep, lineOf } from "./asset-current-support.ts";
-import { answer, lines, type Side } from "./command-support.ts";
+import { CHAT, drawn, followNewest, keep, lineOf, modelled } from "./asset-current-support.ts";
+import { answer, lines, shownIn, type Side } from "./command-support.ts";
 import { made, manifestOf, regenerate } from "./regenerate-support.ts";
 
 type Inbox = { waiting: { asset?: string; round?: string }[] };
@@ -14,7 +14,10 @@ describe("Review asks first for the version a person keeps, and for one version 
   const asked = () =>
     answer<Inbox>(at, "status").waiting.flatMap(({ asset, round }) => (asset === "lantern" ? [round] : []));
   const states = () => lineOf(at).versions.map(({ state }) => state);
-  const approve = (version: number) => lines(at, "review", "approve", "lantern", roundOf(version), "picture", ...CHAT);
+  const approve = (version: number) => {
+    const shown = shownIn(answer(at, "sheet", "asset", "lantern"), "picture", roundOf(version));
+    return lines(at, "review", "approve", "lantern", roundOf(version), "picture", ...shown, ...CHAT);
+  };
 
   before(() => {
     at = made(["lantern"], [stage("picture", { gate: "owner", params: drawn })]);
@@ -56,4 +59,26 @@ describe("Review asks first for the version a person keeps, and for one version 
     approve(2);
     assert.deepEqual([asked(), lineOf(at).current], [[roundOf(5)], 2]);
   });
+});
+
+test("approve --all lists what status says waits, also for an asset with a kept version", () => {
+  const concept = stage("picture", { gate: "owner", params: drawn });
+  const model = stage("shape", { needs: ["picture"], gate: "owner", params: modelled, placement: "cpu" });
+  const at = made(["lantern", "anvil"], [concept, model]);
+  answer(at, "asset", "go-on", "lantern", "anvil", "--words", "go on", ...CHAT);
+  answer(at, "batch", "run", "--all");
+  regenerate(at, "lantern", "--comment", "another", "--new-seed");
+  const listed = () =>
+    answer<{ approves: { asset: string; round: string; stage: string }[] }>(at, "approve", "--all", "--dry-run")
+      .approves.map(({ asset, round, stage: step }) => [asset, round, step].join("/"))
+      .toSorted();
+  const waiting = () =>
+    answer<{ waiting: { asset: string; round: string; stage: string }[] }>(at, "status")
+      .waiting.map(({ asset, round, stage: step }) => [asset, round, step].join("/"))
+      .toSorted();
+  const withNothingKept = waiting();
+  assert.deepEqual(listed(), withNothingKept);
+  keep(at, 1);
+  assert.notDeepEqual(waiting(), withNothingKept);
+  assert.deepEqual(listed(), waiting());
 });

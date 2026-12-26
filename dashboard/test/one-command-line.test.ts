@@ -30,6 +30,7 @@ import {
   type Side,
   snapshot,
   thurcast,
+  shownNow,
 } from "./command-support.ts";
 
 const REVISION = "0123456789abcdef0123456789abcdef01234567";
@@ -154,7 +155,17 @@ describe("a dry run agrees with the run that follows it", () => {
     queueLocal(at, "props", ["lantern"]);
     assert.equal(ran(at).ran, 1);
     assert.match(answer<DryRunReport>(at, "batch", "run", "--dry-run").would_refuse ?? "", /no job in the queue can/);
-    answer(at, "review", "redo", "lantern", "r1", "concept", "--comment", "rounder");
+    answer(
+      at,
+      "review",
+      "redo",
+      "lantern",
+      "r1",
+      "concept",
+      ...shownNow(at, "lantern", "concept"),
+      "--comment",
+      "rounder",
+    );
     for (const only of [["props"], []]) {
       const plan = answer<DryRunReport>(at, "batch", "run", ...only, "--dry-run");
       assert.deepEqual([plan.jobs, plan.would_refuse], [1, null]);

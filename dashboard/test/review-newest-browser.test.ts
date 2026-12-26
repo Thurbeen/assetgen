@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { addBatch, batch, cli, makeWorld, stage, type World } from "../../core/test/runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  makeWorld,
+  readManifestJson,
+  stage,
+  type World,
+} from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 import { configFileOf, draw, storeWithReplacedVersions } from "./replaced-store.ts";
@@ -63,6 +71,31 @@ describe("Review leaves replaced versions out, and takes new ones in while it is
     await browser.until("document.querySelector('.rv-row')", "the replaced versions");
     assert.deepEqual(await names(".rv-row"), ["lantern", "lantern", "lantern", "anvil"]);
     assert.match(await text(".rv-row"), /Version 4, replaced by Version 5/);
+  });
+
+  test("results whose file is missing are counted on Review, with their list and what to do", async () => {
+    const [file = ""] = Object.keys(readManifestJson(world, "oil-lamp").rounds.r2?.stages.concept?.outputs ?? {});
+    const path = join(world.store, "oil-lamp", file);
+    const bytes = readFileSync(path);
+    rmSync(path);
+    await browser.open(page("/review"), "document.querySelector('.rv-missing a')");
+    assert.match(
+      await text(".rv-missing"),
+      /^1 result cannot be judged: its file is missing\. Bring the file back, or draw it again\. Show it$/,
+    );
+    await browser.clickAt(".rv-missing a");
+    await browser.until("document.querySelector('.rv-row')", "the results without a file");
+    assert.deepEqual(await names(".rv-row"), ["oil-lamp"]);
+    const row = await text(".rv-row");
+    assert.match(row, /Version 2, file missing/);
+    assert.ok(row.includes(`oil-lamp/${file}`), row);
+    for (const viewport of [PHONE, DESKTOP]) {
+      await browser.viewport(viewport);
+      assert.equal(await browser.evaluate("document.documentElement.scrollWidth"), viewport.width);
+    }
+    writeFileSync(path, bytes);
+    await browser.open(page("/review"), "document.querySelector('.inbox-item, .rv-tile')");
+    assert.equal(await text(".rv-missing"), "");
   });
 
   test("a replaced version opens from the list and can be approved", async () => {
@@ -241,8 +274,8 @@ describe("Review keeps the two decisions of one batch apart", {
   before(async () => {
     const world = makeWorld();
     const gates = (seed: number) => [
-      stage("concept", { gate: "owner", params: { seed, files: ["concept.png"] } }),
       stage("shape", { gate: "owner", params: { seed, files: ["shape.glb"] } }),
+      stage("concept", { gate: "owner", params: { seed, files: ["concept.png"] } }),
     ];
     addBatch(world, batch(world, "both-1", ["jug", "bowl"], gates(1)));
     addBatch(world, batch(world, "both-2", ["bowl"], gates(2), { round: "r2" }));
@@ -260,7 +293,7 @@ describe("Review keeps the two decisions of one batch apart", {
   });
 
   test("undo comes back to the picture, not to the model of the same batch", async () => {
-    await browser.open(page("/review?asset=jug&batch=both-1"), `${GATE} === "concept"`);
+    await browser.open(page("/review?asset=jug&batch=both-1&stage=concept"), `${GATE} === "concept"`);
     await browser.key("a");
     await browser.until("document.querySelector('[data-held]')", "the hold");
     await browser.evaluate("document.querySelector('.rv-types [data-value=\"3d\"]').click()");

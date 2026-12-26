@@ -52,6 +52,7 @@ APP_COMMANDS = {
     "step": ("run",),
     "gate": ("list", "pick", "repick", "restore"),
     "review": ("approve", "redo", "pass"),
+    "approve": ("undo",),
     "estimate": ("pick", "redo", "only"),
     "sheet": ("previews", "compare", "asset", "versions"),
     "settings": ("get", "set"),
@@ -79,6 +80,8 @@ APP_ASSET_VERBS = (
     "edit-proposal",
     "create-listed",
     "dismiss",
+    "go-on",
+    "missing",
     "link",
     "unlink",
 )

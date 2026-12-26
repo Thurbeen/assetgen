@@ -11,6 +11,7 @@ import { assertAssetName } from "./runner/names.ts";
 import {
   fileWithinRound,
   GATE_NEEDS,
+  goesOnWithout,
   isProduced,
   loadManifest,
   RANK,
@@ -295,11 +296,13 @@ function coveredPictures(
   };
 }
 
-function refuseAClosedGate(asset: string, isCovered: IsCovered, consumer: Step, kept: Step) {
+function refuseAClosedGate(store: string, asset: string, isCovered: IsCovered, consumer: Step, kept: Step) {
   const { record, round } = kept.recorded;
   const { state } = record;
   const asked = gateBefore(asset, consumer, kept);
-  const gate = asked === "owner" && isCovered({ stage: kept.id, round }) ? "checks" : asked;
+  const mayGoOn =
+    isCovered({ stage: kept.id, round }) || goesOnWithout(store, asset, record, { stage: kept.id, round }, undefined);
+  const gate = asked === "owner" && mayGoOn ? "checks" : asked;
   const needs = gate ? GATE_NEEDS[gate] : "produced";
   if (RANK[state] < RANK[needs])
     throw new Refusal(
@@ -511,7 +514,7 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
   if (!everyStep) for (const step of running) refuseTheSameJob(ofEveryVersion, asset, step);
   for (const step of running)
     for (const producer of step.producers)
-      if (producer.does === "kept" && !everyStep) refuseAClosedGate(asset, isCovered, step, producer);
+      if (producer.does === "kept" && !everyStep) refuseAClosedGate(store, asset, isCovered, step, producer);
   const queuedBefore = queue.filter(
     (entry) =>
       isStillToRun(entry) &&
