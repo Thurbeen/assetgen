@@ -102,7 +102,7 @@ function provenanceIn(
     }),
     rules: [
       ...(text(params.profile) ? [`profile ${params.profile}`] : []),
-      ...(brief?.direction ? [`direction ${brief.direction} in force when queued`] : []),
+      ...(brief?.direction ? [`direction ${brief.direction}`] : []),
       ...(brief?.entries?.length ? [`ideas ${brief.entries.join(", ")}`] : []),
       ...(brief?.subject ? [`subject ${brief.subject}`] : []),
       ...(brief?.pose ? [`pose ${brief.pose}`] : []),

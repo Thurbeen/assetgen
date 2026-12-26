@@ -120,7 +120,7 @@ describe("a new asset from chosen ideas", {
     await openPage("/gallery?asset=lantern", "document.querySelector('.came-from')");
     const text = await browser.evaluate<string>("document.querySelector('.came-from').textContent");
     assert.match(text, /Harbour light\s*linked/);
-    assert.doesNotMatch(text, /Queued (while|with)|copied into/);
+    assert.doesNotMatch(text, /On record|copied into/);
   });
 
   test("one ticked picture can be the subject: it is saved with the asset and named in Came from", async () => {

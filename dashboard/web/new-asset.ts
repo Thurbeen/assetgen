@@ -257,13 +257,7 @@ function howItWasDrawn({ drawn, direction, entries }: Origin): string {
   const linked = entries.some(({ linked_by }) => linked_by !== undefined);
   const copied = entries.some(({ linked_by }) => linked_by === undefined);
   return [
-    ...(drawn
-      ? [
-          direction === null
-            ? "Queued with no direction on record."
-            : `Queued while direction v${direction} was in force.`,
-        ]
-      : []),
+    ...(drawn ? [direction === null ? "On record: no direction." : `On record: direction v${direction}.`] : []),
     ...(copied ? ["The pictures were copied into the asset, so a later change on the board does not alter it."] : []),
     ...(linked ? ["A linked idea says where the asset comes from; the link itself changes no image."] : []),
   ].join(" ");

@@ -13,6 +13,11 @@ const isCreatedAs = (asset: string) => (row: Proposal) => row.state === "created
 const ideasOf = (proposals: Proposal[], asset: string) =>
   proposals.filter(isCreatedAs(asset)).flatMap(({ entries }) => entries);
 
+export const ideasByLinkedAsset = (proposals: Proposal[]): string[][] => {
+  const links = proposals.filter(isOnlyALink);
+  return [...new Set(links.map(({ name }) => name))].map((asset) => [...new Set(ideasOf(links, asset))]);
+};
+
 export type Linked = { asset: string; entries: string[] };
 
 export const linkedLine = ({ asset, entries }: Linked): string => `${asset} comes from ${entries.join(", ")}`;
