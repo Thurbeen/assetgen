@@ -319,11 +319,11 @@ test("an interruption mid-batch loses one job, and after a restart no finished j
   const state = await provider.state();
   assert.deepEqual(
     state.posts.map((post) => post.asset),
-    ["anvil", "barrel", "crate", "barrel", "crate"],
+    ["anvil", "barrel", "crate", "crate", "barrel"],
   );
   assert.deepEqual(
     state.completed.map((job) => job.asset),
-    ["anvil", "barrel", "crate"],
+    ["anvil", "crate", "barrel"],
   );
   assert.equal(second.report.ran, 2);
   assert.equal(second.report.skipped, 1);

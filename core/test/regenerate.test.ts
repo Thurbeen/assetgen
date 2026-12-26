@@ -6,7 +6,7 @@ import type { Manifest } from "../src/documents.ts";
 import { type Asked, planRegenerate, regenerateBatches } from "../src/regenerate.ts";
 import { queueRerun, queueStageOnly } from "../src/runner/local.ts";
 import { planBatch } from "../src/runner/plan.ts";
-import { addToQueue } from "../src/runner/queue.ts";
+import { addToQueue, readQueue } from "../src/runner/queue.ts";
 import type { Batch } from "../src/runner/schema.ts";
 import { changed } from "../src/setting-changes.ts";
 import { versionsOf } from "../src/versions.ts";
@@ -242,6 +242,17 @@ test("a kept step whose batch put no gate on it gets none, and still starts noth
   assert.equal(plan().part.spec.approved, undefined);
   decide(world, "r1", "redo");
   assert.throws(plan, /Picture of lantern is kept and it is redo/);
+});
+
+test("a new version keeps the time limit its asset had in the list", () => {
+  const world = makeWorld();
+  queue(world, "b1", [stage("picture", drawn())], { longest_seconds: 750 });
+  assert.equal(run(world, "b1").code, 0);
+
+  regenerate(world);
+
+  const entry = readQueue(world.store).find(({ batch }) => batch.regenerates);
+  assert.equal(entry?.batch.assets[0]?.longest_seconds, 750);
 });
 
 test("a step that takes thousands of files by the names they had is planned at once", () => {

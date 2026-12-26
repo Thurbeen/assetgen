@@ -216,6 +216,28 @@ test("a list whose picture is not the pinned one, or that is too long, queues no
   assert.equal(existsSync(join(world.store, "lantern-0")), false);
 });
 
+test("a picture keeps the time limit the list gives it, within bounds, and stays the same piece", async () => {
+  const { world, project, list, rows } = await listed(2);
+  const [first, second] = rows;
+  const queue = (seconds: number) => {
+    writeFileSync(list, JSON.stringify({ pictures: [{ ...first, longest_seconds: seconds }, second] }));
+    return refusedDense(world, project, list);
+  };
+
+  for (const seconds of [59, 901]) assert.notEqual(queue(seconds).code, 0, String(seconds));
+  assert.equal(readQueue(world.store).length, 0);
+
+  assert.equal(queue(750).code, 0);
+  const assets = readQueue(world.store)[0]?.batch.assets;
+  assert.deepEqual(
+    assets?.map(({ longest_seconds, params }) => ({ longest_seconds, params })),
+    [
+      { longest_seconds: 750, params: {} },
+      { longest_seconds: undefined, params: {} },
+    ],
+  );
+});
+
 test("dense shapes an agent queues over its cap are queued with a warning, and held ones without", async () => {
   const { world, project, list } = await listed(1);
   world.env.FLEET_TASK = "made-up-task";

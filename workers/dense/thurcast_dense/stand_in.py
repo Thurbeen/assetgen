@@ -11,7 +11,7 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from PIL import Image
 
@@ -74,7 +74,8 @@ class StandIn:
     def __init__(self, root: Path, fault: str, mesh_mib: int, listens_after: float) -> None:
         self._listens_after = listens_after
         self._folders = Folders(root)
-        self._faulty, _, self._fault = fault.partition("=")
+        self._faulty, _, fault = fault.partition("=")
+        self._fault, _, self._only = fault.partition(":")
         self._full_triangles = (mesh_mib << 20) // TRIANGLE_BYTES or SMALL_FULL_MESH_TRIANGLES
         self._interface = read_snapshot()
         self._listener: Any = None
@@ -122,7 +123,14 @@ class StandIn:
         jobs = self._folders.root.parent.parent
         return len(list(jobs.glob(f"*/{self._folders.root.name}/{self._folders.log.name}"))) > 1
 
+    def _is_spared(self) -> bool:
+        with Image.open(self._folders.picture) as picture:
+            red, *_ = cast(tuple[int, ...], picture.convert("RGB").getpixel((0, 0)))
+        return bool(self._only) and str(red >> 4) not in self._only
+
     def _break(self, name: str, class_type: str) -> bool:
+        if self._is_spared():
+            return False
         if self._fault.startswith("crowded-"):
             if not self._is_crowded():
                 return False
