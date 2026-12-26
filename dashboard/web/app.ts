@@ -3495,12 +3495,6 @@ document.addEventListener(
   (event) => {
     if (event.target instanceof HTMLDetailsElement && event.target.classList.contains("provenance"))
       state.provenanceOpen = event.target.open;
-    if (
-      event.target instanceof HTMLDetailsElement &&
-      event.target.classList.contains("switcher") &&
-      event.target.open !== state.switcherOpen
-    )
-      toggleSwitcher(event.target.open);
   },
   true,
 );
@@ -4019,6 +4013,7 @@ function rememberFold(fold: HTMLDetailsElement, isOpen: boolean) {
   if (name === "fullAnswer") state.fullAnswersOpen[isOpen ? "add" : "delete"](batch);
   if (name === "styleEditOpen") state.styleEditOpen = isOpen;
   if (keepOpen) state.openFolds[isOpen ? "add" : "delete"](keepOpen);
+  if (fold.matches(".switcher") && isOpen !== state.switcherOpen) toggleSwitcher(isOpen);
 }
 
 document.addEventListener(
