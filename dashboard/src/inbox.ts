@@ -13,6 +13,8 @@ import { type PictureFile, widestOf } from "./picture-size.ts";
 import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
+import type { NotAsked } from "../../core/src/review-asks.ts";
+import { isLeftOut, waitsForAPerson } from "../../core/src/undecided.ts";
 
 export type Modelled = { model?: string; preview?: ModelPreview };
 export type InboxItem = {
@@ -23,10 +25,12 @@ export type InboxItem = {
   round: string;
   stage: string;
   gate: string;
+  at: string | null;
   width: number | null;
   height: number | null;
 } & Modelled &
   DrawnFrom;
+export type ReplacedItem = InboxItem & Pick<NotAsked, "version" | "why">;
 export type DecidedImage = {
   asset: string;
   type: ResultType;
@@ -66,15 +70,26 @@ const IMAGES_TO_REVIEW = "Images to review";
 
 const isDecidedByAPerson = (step: ReportStep) => step.kind === "gate" && step.gate !== "checks";
 
-const waitsOnAPerson = (run: ReportStep[], gate: ReportStep) =>
-  isDecidedByAPerson(gate) &&
-  (gate.chip === "waiting-for-you" || gate.chip === "queued") &&
-  run.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");
-
 const imagesOf = (run: ReportStep[], stage: string): PictureFile[] =>
   run
     .filter((step) => step.kind === "stage" && step.stage === stage)
     .flatMap((step) => step.outputs.filter(({ media }) => media === "image"));
+
+const madeAt = (run: ReportStep[], stage: string): string | null => {
+  const made = run.find((step) => step.kind === "stage" && step.stage === stage);
+  return made?.ended_at ?? made?.run?.started_at ?? null;
+};
+
+const timeOf = ({ at }: InboxItem) => (at === null ? Number.NEGATIVE_INFINITY : Date.parse(at));
+
+function lastRoundFirst<Item extends InboxItem>(items: Item[]): Item[] {
+  const roundOf = ({ batch, round, stage }: Item) => JSON.stringify([batch, round, stage]);
+  const lastMade = new Map<string, number>();
+  for (const item of items)
+    lastMade.set(roundOf(item), Math.max(timeOf(item), lastMade.get(roundOf(item)) ?? Number.NEGATIVE_INFINITY));
+  const madeIn = (item: Item) => lastMade.get(roundOf(item)) ?? Number.NEGATIVE_INFINITY;
+  return items.toSorted((a, b) => (madeIn(a) === madeIn(b) ? 0 : madeIn(b) - madeIn(a)));
+}
 
 const imageKey = (asset: string, stage: string) => `${asset}|${stage}`;
 const newestFirst = (a: DecidedImage, b: DecidedImage) => Date.parse(b.at) - Date.parse(a.at);
@@ -88,7 +103,7 @@ function pictureOf(config: Config, paths: string[], design?: number): string | n
 function waitingStages({ assets }: Report): Set<string> {
   const gates = assets.flatMap(({ id, runs }) =>
     runs.flatMap((run) =>
-      run.steps.filter((step) => waitsOnAPerson(run.steps, step)).map((gate) => imageKey(id, gate.stage)),
+      run.steps.filter((step) => waitsForAPerson(run, step)).map((gate) => imageKey(id, gate.stage)),
     ),
   );
   return new Set(gates);
@@ -239,7 +254,7 @@ const failedImage = ({ asset, run, step }: Placed, modelled: ModelledFrom): Fail
   ...modelled(outputsOf(run.steps, step.stage)),
 });
 
-type Inbox = { total: number; groups: InboxGroup[]; labels: Record<string, string> };
+type Inbox = { total: number; replaced: ReplacedItem[]; groups: InboxGroup[]; labels: Record<string, string> };
 
 export const inbox = (config: Config): Inbox => readingManifestsOnce(() => readInbox(config));
 
@@ -268,26 +283,35 @@ function readInbox(config: Config): Inbox {
   const decisions = new Set<string>();
   const modelled = modelledFrom(config);
   const drawnFromOf = report.runner ? drawnFromInRuns(config) : () => ({});
+  const itemOf = (asset: Report["assets"][number], run: ReportRun, gate: ReportStep): InboxItem => ({
+    asset: asset.id,
+    kind: asset.kind,
+    type: typeOfStage(run.steps, gate.stage),
+    batch: run.batch,
+    round: gate.round ?? run.round,
+    stage: gate.stage,
+    gate: gate.gate ?? "owner",
+    at: madeAt(run.steps, gate.stage),
+    ...widestOf(config, imagesOf(run.steps, gate.stage)),
+    ...modelled(outputsOf(run.steps, gate.stage)),
+    ...drawnFromOf(asset.id, run, gate),
+  });
+  const replaced = new Map<string, ReplacedItem>();
   for (const asset of report.assets)
     for (const run of asset.runs) {
-      const gate = run.steps.find((step) => waitsOnAPerson(run.steps, step));
-      if (!gate) continue;
-      const type = typeOfStage(run.steps, gate.stage);
-      const decision = `${asset.id}|${type}`;
-      if (decisions.has(decision)) continue;
-      decisions.add(decision);
-      groupOf(gate.stage, gate.label).items.push({
-        asset: asset.id,
-        kind: asset.kind,
-        type,
-        batch: run.batch,
-        round: gate.round ?? run.round,
-        stage: gate.stage,
-        gate: gate.gate ?? "owner",
-        ...widestOf(config, imagesOf(run.steps, gate.stage)),
-        ...modelled(outputsOf(run.steps, gate.stage)),
-        ...drawnFromOf(asset.id, run, gate),
-      });
+      for (const step of run.steps)
+        if (step.notAsked && isLeftOut(run, step))
+          replaced.set(`${asset.id}|${step.round}|${step.stage}`, {
+            ...itemOf(asset, run, step),
+            version: step.notAsked.version,
+            why: step.notAsked.why,
+          });
+      for (const gate of run.steps.filter((step) => waitsForAPerson(run, step))) {
+        const decision = `${asset.id}|${typeOfStage(run.steps, gate.stage)}`;
+        if (decisions.has(decision)) continue;
+        decisions.add(decision);
+        groupOf(gate.stage, gate.label).items.push(itemOf(asset, run, gate));
+      }
     }
   const review = reviewState(config);
   for (const item of [...review.toReview, ...review.rigPose.filter((pose) => !pose.last)]) {
@@ -301,6 +325,7 @@ function readInbox(config: Config): Inbox {
       round: item.round,
       stage: IMAGE_REVIEW,
       gate: "owner",
+      at: new Date(item.newest).toISOString(),
       ...widestOf(
         config,
         Object.values(item.views).map(({ path, sha }) => ({ path, sha256: sha })),
@@ -327,11 +352,14 @@ function readInbox(config: Config): Inbox {
     const images = decidedInImageReview(config, item);
     if (images.length) groupOf(IMAGE_REVIEW, IMAGES_TO_REVIEW).decided.push(...images);
   }
-  for (const group of groups.values()) group.decided.sort(newestFirst);
+  for (const group of groups.values()) {
+    group.items = lastRoundFirst(group.items);
+    group.decided.sort(newestFirst);
+  }
   const sorted = [...groups.values()].sort((a, b) => a.n - b.n);
   const labels = Object.fromEntries([
     ...stages.flatMap((s) => (s.kind === "gate" ? s.steps.map((step) => [step, s.label] as const) : [])),
     ...sorted.map((g) => [g.stage, g.label] as const),
   ]);
-  return { total: decisions.size, groups: sorted, labels };
+  return { total: decisions.size, replaced: lastRoundFirst([...replaced.values()]), groups: sorted, labels };
 }

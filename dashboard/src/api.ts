@@ -87,6 +87,8 @@ function directionsWaiting(config: Config): number {
 export const summary = (dashboard: Dashboard, config: Config) =>
   readingTheStoreOnce(() => summaryOf(dashboard, config));
 
+const digestOf = (report: unknown) => createHash("sha1").update(JSON.stringify(report)).digest("hex").slice(0, 16);
+
 function summaryOf(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
@@ -116,10 +118,8 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     },
     track: trackOf(config),
     next: nextDecisionOf(config, queue, review),
-    workflowDigest: createHash("sha1")
-      .update(JSON.stringify(workflow(config)))
-      .digest("hex")
-      .slice(0, 16),
+    workflowDigest: digestOf(workflow(config)),
+    reviewDigest: digestOf([...queue.groups.flatMap(({ items }) => items), ...queue.replaced]),
   };
 }
 

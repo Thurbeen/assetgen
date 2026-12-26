@@ -3,6 +3,7 @@ import type { ProjectConfig } from "./project/schema.ts";
 import type { RentalInstance } from "./rentals-report.ts";
 import { PREVIEW_STAGE, WAITS_FOR_A_RENTAL } from "./designs.ts";
 import { seedsOf } from "./seeds.ts";
+import { waitsForAPerson } from "./undecided.ts";
 import { type AssetSteps, type Run, type Step, type StepsReport, stepsReport } from "./steps.ts";
 
 export type WorkflowSpec = Required<Pick<NonNullable<ProjectConfig["workflow"]>, "lanes" | "gates">>;
@@ -76,12 +77,6 @@ const CEILING_WARNING = 0.8;
 export const ceilingWarning = (spent: number, ceiling: number | null) =>
   ceiling !== null && ceiling > 0 && spent > ceiling * CEILING_WARNING;
 
-const waitsOnUser = (run: Run, step: Step) =>
-  step.kind === "gate" &&
-  step.gate === "owner" &&
-  step.state === "queued" &&
-  run.steps.some((other) => other.kind === "stage" && other.stage === step.stage && other.state === "done");
-
 function candidatesOf(run: Run, stage: string): number {
   const images =
     run.steps
@@ -92,12 +87,12 @@ function candidatesOf(run: Run, stage: string): number {
 }
 
 function current(run: Run): { step: Step; status: PositionStatus } | undefined {
-  const open = run.steps.filter((step) => step.state !== "done");
+  const open = run.steps.filter((step) => step.state !== "done" && !step.notAsked);
   const failed = open.find((step) => step.state === "failed");
   if (failed) return { step: failed, status: "failed" };
   const stopped = open.find((step) => step.state === "stopped");
   if (stopped) return { step: stopped, status: "stopped" };
-  const waiting = open.find((step) => waitsOnUser(run, step));
+  const waiting = open.find((step) => waitsForAPerson(run, step));
   if (waiting) return { step: waiting, status: "waits-on-user" };
   const running = open.find((step) => step.state === "running");
   if (running) return { step: running, status: "running" };

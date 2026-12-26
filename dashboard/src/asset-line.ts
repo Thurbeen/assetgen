@@ -1,7 +1,8 @@
 import { type Place, placeOf } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import type { Manifest } from "../../core/src/documents.ts";
-import { withQueuedWork } from "../../core/src/queued-work.ts";
+import { whatReviewAsks } from "../../core/src/review-asks.ts";
+import { gatedSteps, withQueuedWork } from "../../core/src/queued-work.ts";
 import { applyReviews, asRecorded, loadManifest, readReviews, withItsOwnRecords } from "../../core/src/runner/plan.ts";
 import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
@@ -15,6 +16,7 @@ import {
 } from "../../core/src/version-line.ts";
 import type { Scope } from "./api.ts";
 import { hasManifest } from "./asset-versions.ts";
+import { versionsOf } from "../../core/src/versions.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
@@ -59,7 +61,9 @@ function readLine(scope: Scope, asset: string): { line: VersionLine; placing: Pl
   const reviews = readReviews(store);
   const manifest = withItsOwnRecords(stored);
   const { decisions } = applyReviews(store, new Map([[asset, manifest]]), reviews, asRecorded);
-  const line = versionLine({ ...withQueuedWork(store, manifest, decisions, entries), id: asset }, reviews);
+  const gated = gatedSteps(store, manifest, decisions, entries);
+  const asked = whatReviewAsks(asset, versionsOf(manifest), gated);
+  const line = versionLine({ ...withQueuedWork(store, manifest, decisions, entries), id: asset }, reviews, asked);
   return { line, placing: { config: scope.config, previewOf: previewsOf(scope.config, stored, entries) } };
 }
 

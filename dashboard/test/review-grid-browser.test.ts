@@ -156,7 +156,7 @@ describe("Review decides many images at once in a grid", {
           widths: images.map((i) => i.getBoundingClientRect().width),
           lazy: images.every((i) => i.loading === "lazy"),
           thumbs: images.every((i) => i.getAttribute("src").includes("/thumb/")),
-          name: document.querySelector(${JSON.stringify(first)}).textContent.trim(),
+          name: document.querySelector(${JSON.stringify(`${first} .rv-tile-name`)}).textContent.trim(),
           pressed: document.querySelector('[data-action=review-size][aria-pressed="true"]').dataset.size,
         };
       })()`);

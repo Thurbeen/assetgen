@@ -73,6 +73,7 @@ import {
   decidedRow,
   type FailedImage,
   failedRow,
+  leftOutLine,
   listRows,
   listSwitch,
   nothingIn,
@@ -82,6 +83,10 @@ import {
   type ReviewCounts,
   type ReviewList,
   redoNote,
+  type ReplacedImage,
+  replacedNote,
+  replacedRow,
+  replacedText,
 } from "./review-lists.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
 import { saveOpenField } from "./idea-panel.ts";
@@ -107,6 +112,7 @@ import { isTyping } from "./typing.ts";
 import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
+  canBeReviewed,
   CHIP_LABEL,
   CHIP_ORDER,
   cannotRun,
@@ -142,6 +148,7 @@ type Summary = {
   counts: Counts;
   assets: number;
   neverRun: number;
+  reviewDigest?: string;
   track: Track & { pipelineVersion: number };
   next?: NextDecision;
 };
@@ -329,7 +336,7 @@ type Review = {
   waitingQa: ReviewItem[];
   error?: string;
 };
-type InboxItem = {
+type InboxItem = Partial<Pick<ReplacedImage, "version" | "why">> & {
   asset: string;
   kind: string;
   type: ResultType;
@@ -337,6 +344,7 @@ type InboxItem = {
   round: string;
   stage: string;
   gate: string;
+  at: string | null;
   width: number | null;
   height: number | null;
   earlier?: { round: string; note: string; pictures: string[] };
@@ -352,6 +360,7 @@ type InboxGroup = {
 };
 type Inbox = {
   total: number;
+  replaced: (InboxItem & ReplacedImage)[];
   groups: InboxGroup[];
   labels: Record<string, string>;
 };
@@ -410,6 +419,7 @@ type Step = {
   chip: ChipState;
   ahead?: number;
   startsIn?: number;
+  notAsked?: { why: string };
   detail: string;
   round?: string;
   worker?: string;
@@ -678,6 +688,7 @@ const state = {
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
   reviewView: "front",
+  inboxAt: undefined as string | undefined,
   inboxView: 0,
   inboxStill: false,
   compared: undefined as { item: string; source: Source } | undefined,
@@ -925,12 +936,23 @@ async function getJson<T>(path: string): Promise<T> {
 let inboxAsked = 0;
 let inboxShown = 0;
 
+let reviewPlaces: string[] = [];
+
+function keepingPlaces(inbox: Inbox): Inbox {
+  const items = inbox.groups.flatMap((group) => group.items.map(decisionOf));
+  reviewPlaces = [...new Set([...reviewPlaces.filter((key) => items.includes(key)), ...items])];
+  const places = new Map(reviewPlaces.map((key, index) => [key, index]));
+  const placeOfItem = (item: InboxItem) => places.get(decisionOf(item)) ?? 0;
+  for (const group of inbox.groups) group.items.sort((a, b) => placeOfItem(a) - placeOfItem(b));
+  return inbox;
+}
+
 async function loadInbox() {
   const asked = ++inboxAsked;
   const inbox = await getJson<Inbox>("/api/inbox");
   if (asked < inboxShown) return;
   inboxShown = asked;
-  state.inbox = inbox;
+  state.inbox = keepingPlaces(inbox);
 }
 
 async function loadTimeline(force: boolean) {
@@ -1169,6 +1191,8 @@ function onRoute() {
   if (route() !== shownRoute) {
     closeDoors();
     defaultModes.clear();
+    state.inboxAt = undefined;
+    reviewPlaces = [];
     state.findingsShown = FINDINGS_PAGE;
     state.runAssetsShown = RUN_ASSETS_PAGE;
     state.runAssetsOpen.clear();
@@ -1799,6 +1823,7 @@ function hrefHere(changes: Record<string, string | null>): string {
 }
 
 function pointAt(params: URLSearchParams, { asset, batch }: InboxItem) {
+  params.delete("stage");
   params.set("asset", asset);
   params.set("batch", batch);
 }
@@ -1807,6 +1832,7 @@ const itemOf = (key: string | undefined) => waitingItems().find(({ item }) => ti
 
 function pickInInbox(item: InboxItem | undefined) {
   if (!item) return;
+  state.inboxAt = tileKey(item);
   state.compared = undefined;
   state.inboxStill = false;
   state.inboxView = 0;
@@ -1820,7 +1846,7 @@ function setFilter(key: string, value: string | undefined) {
   const params = withPresetStatus(filters());
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
   else params.set(key, value);
-  if (key === "type") for (const opened of ["asset", "batch", "model"]) params.delete(opened);
+  if (key === "type") for (const opened of ["asset", "batch", "stage", "model"]) params.delete(opened);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.findingsShown = FINDINGS_PAGE;
   assetsShown = ASSET_PAGE;
@@ -2012,6 +2038,7 @@ function showAsset(asset: string, round: string) {
     const params = filters();
     params.set("asset", asset);
     params.delete("batch");
+    params.delete("stage");
     state.inboxView = 0;
     history.replaceState(null, "", `${location.pathname}?${params}`);
   }
@@ -2955,10 +2982,9 @@ function rememberWhatIsShown() {
   if (route() === "inbox") {
     const listed = listedInInbox();
     onScreen.decides = listed && tileKey(listed.item);
-    for (const { items, decided } of state.inbox?.groups ?? []) {
-      for (const item of items) seen.set(tileKey(item), shasToDecide(item));
+    for (const item of undecidedIn(state.inbox)) seen.set(tileKey(item), shasToDecide(item));
+    for (const { decided } of state.inbox?.groups ?? [])
       for (const image of decided) seen.set(tileKey(image), shasOfRound(image));
-    }
   } else if (reviewing()) {
     const item = currentItem();
     if (!item) return;
@@ -3073,7 +3099,9 @@ function stepInboxItem(delta: number) {
   const listed = listedInInbox();
   if (!listed) return;
   const queue = gateQueue(listed);
-  const next = queue[Math.min(Math.max(queue.indexOf(listed.item) + delta, 0), queue.length - 1)];
+  const shown = queue.indexOf(listed.item);
+  const at = shown < 0 ? placeOfNewer(queue, listed.item) - (delta > 0 ? 1 : 0) : shown;
+  const next = queue[Math.min(Math.max(at + delta, 0), queue.length - 1)];
   if (next && next !== listed.item) pickInInbox(next);
 }
 
@@ -3090,10 +3118,13 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
   }
 }
 
+const placeOfNewer = (queue: InboxItem[], item: InboxItem) =>
+  queue.findIndex((each) => decisionOf(each) === decisionOf(item));
+
 function neighbourOf(listed: Listed): InboxItem | undefined {
   const queue = gateQueue(listed);
   const at = queue.indexOf(listed.item);
-  return queue[at + 1] ?? queue[at - 1];
+  return at < 0 ? (queue[placeOfNewer(queue, listed.item)] ?? queue[0]) : (queue[at + 1] ?? queue[at - 1]);
 }
 
 function forgetEmptyLists() {
@@ -3103,9 +3134,11 @@ function forgetEmptyLists() {
 
 const imageCount = (n: number) => `${n} ${n === 1 ? "image" : "images"}`;
 
+const namedImage = (item: InboxItem) => (isReplacedImage(item) ? `${item.asset}: ${replacedText(item)}` : item.asset);
+
 function heldText(images: HeldImage[]): string {
   const [first] = images;
-  const what = images.length === 1 ? first.item.asset : imageCount(images.length);
+  const what = images.length === 1 ? namedImage(first.item) : imageCount(images.length);
   if (first.decision === "redo") return `Redo asked for ${what}`;
   return images.every(({ decision }) => decision === "qa-passed") ? `QA passed for ${what}` : `Approved ${what}`;
 }
@@ -3161,6 +3194,8 @@ function undoHeld() {
   state.held = undefined;
   if (held.from === "grid" && !state.gridNote) selectAgain(held, held.images);
   if (route() === "inbox") history.replaceState(null, "", `${location.pathname}${held.search}`);
+  const [undone] = held.images;
+  if (held.from === "one" && undone) state.inboxAt = tileKey(undone.item);
   announcer.textContent = "Undone.";
   render();
 }
@@ -3183,13 +3218,18 @@ function rememberUnconfirmed(images: HeldImage[]): string {
   return key;
 }
 
+const undecidedIn = (inbox: Inbox | undefined): InboxItem[] => [
+  ...(inbox?.groups ?? []).flatMap(({ items }) => items),
+  ...(inbox?.replaced ?? []),
+];
+
 async function reportUnconfirmed() {
   const kept = Object.keys(localStorage).filter((key) => key.startsWith(UNCONFIRMED_KEY));
   if (!kept.length) return;
   const sent = kept.flatMap((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[]);
-  const { groups } = await getJson<Inbox>("/api/inbox?settled=1");
+  const inbox = await getJson<Inbox>("/api/inbox?settled=1");
   for (const key of kept) localStorage.removeItem(key);
-  const waiting = new Set(groups.flatMap(({ items }) => items.map(tileKey)));
+  const waiting = new Set(undecidedIn(inbox).map(tileKey));
   const lost = sent.filter((key) => waiting.has(key)).length;
   if (lost) toastNotRecorded(lost, sent.length, "the page closed before the dashboard answered");
 }
@@ -3249,7 +3289,7 @@ async function writeHeld() {
   const unknown = unanswered && !refreshed;
   if (!unknown) localStorage.removeItem(unconfirmed);
   forgetEmptyLists();
-  const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(tileKey)));
+  const waiting = new Set(undecidedIn(state.inbox).map(tileKey));
   const failed = answered.filter((image) => !image.unanswered || waiting.has(tileKey(image)));
   if (failed.length) {
     const lost = new Set(failed.map(tileKey));
@@ -3268,6 +3308,7 @@ async function writeHeld() {
 function leaveInbox(items: InboxItem[]) {
   const gone = new Set(items.map(tileKey));
   for (const group of state.inbox?.groups ?? []) group.items = group.items.filter((item) => !gone.has(tileKey(item)));
+  if (state.inbox) state.inbox.replaced = state.inbox.replaced.filter((item) => !gone.has(tileKey(item)));
 }
 
 async function refreshReview() {
@@ -3412,6 +3453,7 @@ function clearSelection() {
 }
 
 function showList(label: string | undefined, list: ReviewList = "waiting") {
+  state.inboxAt = undefined;
   const params = new URLSearchParams(label ? { list: label } : {});
   const isEmpty = !waitingItems().some((listed) => listed.label === label);
   if (label && (list !== "waiting" || isEmpty)) params.set("show", list);
@@ -3466,12 +3508,16 @@ function chooseMode(mode: ReviewMode) {
 
 function moveOnFrom(decided: InboxItem, next: InboxItem | undefined) {
   if (route() !== "inbox") return render();
+  state.inboxAt = undefined;
   const params = filters();
-  const stillWaits = waitingItems().some(({ item }) => decisionOf(item) === decisionOf(decided));
+  const stillWaits =
+    decided.why === undefined && waitingItems().some(({ item }) => decisionOf(item) === decisionOf(decided));
   if (!stillWaits) {
-    params.delete("asset");
-    params.delete("batch");
-    if (next) pointAt(params, next);
+    for (const opened of ["asset", "batch", "stage"]) params.delete(opened);
+    if (next) {
+      state.inboxAt = tileKey(next);
+      pointAt(params, next);
+    }
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   }
   state.inboxView = 0;
@@ -4122,6 +4168,15 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void writeHeld();
 });
 
+let reviewChangedWhileHidden = false;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !reviewChangedWhileHidden) return;
+  reviewChangedWhileHidden = false;
+  if (route() === "inbox") load().catch(() => undefined);
+});
+
+const whatIsCounted = ({ counts, reviewDigest }: Summary) => JSON.stringify([counts, reviewDigest]);
+
 let liveSource: EventSource | undefined;
 window.addEventListener("pagehide", () => liveSource?.close());
 window.addEventListener("pageshow", (event) => {
@@ -4145,15 +4200,14 @@ function connect() {
       state.monitor !== undefined && JSON.stringify(state.monitor.latest) !== JSON.stringify(monitor.latest);
     newestPipeline = pipelineVersion;
     state.device = device;
-    const before = state.summary?.counts;
+    const before = state.summary && whatIsCounted(state.summary);
     state.summary = summary;
     state.monitor = monitor;
     state.live = true;
     state.lastUpdate = Date.now();
-    const changed = before
-      ? JSON.stringify(before) !== JSON.stringify(summary.counts)
-      : !pageLoaded && loadsInFlight === 0;
-    if (changed && route() !== "workflow") {
+    const changed = before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0;
+    if (changed && document.hidden && route() === "inbox") reviewChangedWhileHidden = true;
+    else if (changed && route() !== "workflow") {
       const r = route();
       const composing = document.activeElement instanceof HTMLTextAreaElement;
       if (r === "qa") state.findings = undefined;
@@ -5017,11 +5071,14 @@ function picksAgain(asset: string, run: Run, step: Step): boolean {
   return isPreviewGate(step) && Boolean(steps?.picks?.length) && newestPreviewRun === run;
 }
 
-const decideInReview = (asset: string, batch: string) =>
-  `<p class="mono note decide-in-review"><a href="${esc(routeHref("inbox", { asset, batch }))}" data-nav>${icon("approve", "sm")} Decide in Review</a></p>`;
+const isFirstToReview = ({ steps }: Run, step: Step) =>
+  steps.find((each) => canBeReviewed(steps, each)) === step && !step.notAsked;
+
+const decideInReview = (asset: string, run: Run, step: Step) =>
+  `<p class="mono note decide-in-review"><a href="${esc(routeHref("inbox", { asset, batch: run.batch, ...(isFirstToReview(run, step) ? {} : { stage: step.stage }) }))}" data-nav>${icon("approve", "sm")} Decide in Review</a></p>`;
 
 const stepDecision = (asset: string, run: Run, step: Step) =>
-  awaitsReview(run.steps, step) ? decideInReview(asset, run.batch) : stepActions(asset, run, step);
+  canBeReviewed(run.steps, step) ? decideInReview(asset, run, step) : stepActions(asset, run, step);
 
 function stepActions(
   asset: string,
@@ -5031,11 +5088,11 @@ function stepActions(
 ): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment in the image review</a></p>`;
-  if (!state.steps?.runner || !(awaitsReview(run.steps, step) || picksAgain(asset, run, step))) return "";
+  if (!state.steps?.runner || !(canBeReviewed(run.steps, step) || picksAgain(asset, run, step))) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
   const rounds = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designRoundsOf(asset, run, step) : [];
-  if (rounds.length) return designPicks(asset, rounds, step, key, busy, awaitsReview(run.steps, step));
+  if (rounds.length) return designPicks(asset, rounds, step, key, busy, canBeReviewed(run.steps, step));
   const seeds = seedsToKeep(run, step);
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
@@ -5136,7 +5193,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
       ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${withTransfers(step.rental.transfers)}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} kind-${step.kind}">
-    <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
+    <div class="step-head">${stateChip(step.chip, { ...(step.notAsked ? { said: step.notAsked.why } : {}), percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}${nextForFailed(asset, run, step)}
@@ -5717,7 +5774,9 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
     batch === undefined
       ? undefined
       : state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === batch);
-  const gate = run?.steps.find((s) => awaitsReview(run.steps, s));
+  if (item.batch === batch && run?.steps.some((s) => s.stage === item.stage && canBeReviewed(run.steps, s)))
+    return listed;
+  const gate = run?.steps.find((s) => canBeReviewed(run.steps, s));
   if (!run || !gate || (gate.stage === item.stage && run.batch === item.batch)) return listed;
   return {
     item: { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round },
@@ -5734,7 +5793,7 @@ function inboxDetail(item: InboxItem, label: string): string {
   if (item.stage === IMAGE_REVIEW_STAGE)
     return `${top}${sources}<p>Its drawn views wait for your approval or a comment.</p><div class="rv-dock"><div class="rv-decide"><button type="button" class="btn approve" data-action="inbox-approve-images">${icon("approve", "sm")} Approve</button><button type="button" class="btn reject" data-action="inbox-redo-images">${icon("comment", "sm")} Ask for a redo</button></div></div>`;
   const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
-  const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));
+  const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && canBeReviewed(run.steps, s));
   if (!run || !step)
     return `${top}${sources}${state.steps?.runner === false ? approveWithoutRunner : waitingFor("review", "Loading…")}`;
   const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
@@ -5850,7 +5909,7 @@ const decisionOf = ({ asset, type }: Pick<InboxItem, "asset" | "type">) => `${as
 function waitingItems(): Listed[] {
   const decided = new Set(
     [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
-      images.map(({ item }) => decisionOf(item)),
+      images.filter(({ item }) => item.why === undefined).map(({ item }) => decisionOf(item)),
     ),
   );
   const waits = ({ asset, type, round }: InboxItem) =>
@@ -5858,12 +5917,50 @@ function waitingItems(): Listed[] {
   return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
 
+function replacedItems(): (InboxItem & ReplacedImage)[] {
+  const deciding = new Set(
+    [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
+      images.map(({ item }) => tileKey(item)),
+    ),
+  );
+  const type = reviewType();
+  return (state.inbox?.replaced ?? []).filter((item) => !deciding.has(tileKey(item)) && (!type || item.type === type));
+}
+
+const listedReplaced = (item: InboxItem): Listed => ({
+  item,
+  label: state.inbox?.labels[item.stage] ?? item.stage,
+});
+
+function stillShown(items: Listed[]): Listed | undefined {
+  const params = filters();
+  const [asset, batch, stage, list] = ["asset", "batch", "stage", "list"].map((key) => params.get(key));
+  return [...items, ...replacedItems().map(listedReplaced)].find(
+    ({ item, label }) =>
+      tileKey(item) === state.inboxAt &&
+      (asset === null || asset === item.asset) &&
+      (batch === null || batch === item.batch) &&
+      (stage === null || stage === item.stage) &&
+      (asset !== null || list === null || list === label),
+  );
+}
+
 function listedInInbox(): Listed | undefined {
   const items = waitingItems();
+  const shown = stillShown(items);
+  if (shown) return shown;
   const asked = filters().get("asset");
   if (asked !== null) {
     const own = items.filter(({ item }) => item.asset === asked);
-    return own.find(({ item }) => item.batch === filters().get("batch")) ?? own[0];
+    const batch = filters().get("batch");
+    const stage = filters().get("stage");
+    const replaced = replacedItems().find(
+      (item) => item.asset === asked && item.batch === batch && (stage === null || item.stage === stage),
+    );
+    const named = own.find(({ item }) => item.batch === batch && item.stage === stage);
+    if (named) return named;
+    if (stage !== null && replaced) return listedReplaced(replaced);
+    return own.find(({ item }) => item.batch === batch) ?? (replaced ? listedReplaced(replaced) : own[0]);
   }
   return items.find(({ label }) => label === filters().get("list")) ?? items[0];
 }
@@ -5988,7 +6085,7 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   const pictureOf = (key: string) => tilePicture(items.get(key) as InboxItem);
   dockGrid(
     slot,
-    queue.map((item) => ({ key: tileKey(item), asset: item.asset })),
+    queue.map((item) => ({ key: tileKey(item), asset: item.asset, when: clock(item.at ?? undefined) })),
     state.gridSelected,
     pictureOf,
     kept,
@@ -6149,7 +6246,7 @@ function stagePicture(item: InboxItem, pictures: Picture[]): string {
   if (!shown && !other) return icon("review");
   const label = other
     ? `${source === "earlier" ? `Earlier round ${item.earlier?.round}` : "Subject"}, not the image to decide`
-    : `${shown?.view} · round ${item.round}`;
+    : [shown?.view, `round ${item.round}`, ...(item.at ? [clock(item.at)] : [])].join(" · ");
   lightboxGroups.inbox = other
     ? [{ src: fileUrl(other), label: `${item.asset} · ${label}` }]
     : pictures.map(({ url, view }) => ({ src: url, label: `${item.asset} · round ${item.round} · ${view}` }));
@@ -6236,38 +6333,69 @@ function keepCurrentInFilm() {
 const sizeText = ({ type, width, height }: InboxItem) =>
   type === "2d" && width && height ? ` · ${width} × ${height} px` : "";
 
+const REPLACED_LIST = "replaced";
+const typeAsked = (): { type?: ResultType } => {
+  const type = reviewType();
+  return type ? { type } : {};
+};
+const leftOut = () => leftOutLine(replacedItems().length, routeHref("inbox", { show: REPLACED_LIST, ...typeAsked() }));
+
+function replacedList(): string {
+  const rows = replacedItems().map((item) =>
+    replacedRow(item, {
+      picture: rowPicture(inboxPictures(item)[0]?.path ?? null, item.preview),
+      when: clock(item.at ?? undefined),
+      open: routeHref("inbox", { asset: item.asset, batch: item.batch, stage: item.stage }),
+    }),
+  );
+  const back = `<a class="btn ghost" data-nav href="${esc(routeHref("inbox", typeAsked()))}">${icon("back")} Back to the queue</a>`;
+  const count = `<p class="rv-counts">${rows.length} replaced ${rows.length === 1 ? "version" : "versions"}, newest first. None is approved or rejected.</p>`;
+  return `${head(count)}<div class="rv-switches">${reviewTypes()}${back}</div>${rows.length ? listRows("Replaced versions", rows) : ""}`;
+}
+
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
   const label = shownLabel();
   const list = shownList();
-  if (!label) return `${head()}${caughtUp()}`;
+  if (filters().get("show") === REPLACED_LIST) return replacedList();
+  if (!label) return `${head()}${leftOut()}${caughtUp()}`;
   if (list !== "waiting") return `${reviewHead(label, list)}${settledList(label, list)}`;
   const type = reviewType();
-  if (!waitingItems().length && !filters().has("show"))
-    return `${reviewHead(label, list)}${type ? nothingIn(list, TYPE_LABEL[type]) : caughtUp()}`;
+  if (!listedInInbox() && !waitingItems().length && !filters().has("show"))
+    return `${reviewHead(label, list)}${leftOut()}${type ? nothingIn(list, TYPE_LABEL[type]) : caughtUp()}`;
   if (filters().has("show") && !waitingItems().some((each) => each.label === label))
-    return `${reviewHead(label, list)}${nothingIn(list, label)}`;
+    return `${reviewHead(label, list)}${leftOut()}${nothingIn(list, label)}`;
   const asked = filters().get("asset");
   const listed = listedInInbox();
   const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
   if (!listed || !picked)
-    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p>${settledLinks(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
+    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided.</p>${settledLinks(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
+  state.inboxAt = tileKey(listed.item);
   const queue = gateQueue(listed);
   const offersGrid = canShowGrid(queue);
   const mode = offersGrid ? reviewMode(listed, queue) : "one";
-  const top = reviewHead(label, list, offersGrid ? modeSwitch(mode) : "");
-  const agentNote = `<p class="inbox-agent-note note">Gates an agent decides never show here. Who decides is a setting of each gate stage on the <a data-nav href="${ROUTE_PATH.workflow}">Pipeline</a> page.</p>`;
+  const top = `${reviewHead(label, list, offersGrid ? modeSwitch(mode) : "")}${leftOut()}`;
+  if (mode === "grid" && isReplacedImage(listed.item)) {
+    state.inboxAt = undefined;
+    return inboxView();
+  }
   if (mode === "grid")
     return state.steps
-      ? `${top}<div class="rv-grid-tools">${sizeSwitch()}${GRID_KEYS}</div><div data-grid style="--in-game: ${inGameSize()}px"></div>${agentNote}`
+      ? `${top}<div class="rv-grid-tools">${sizeSwitch()}${GRID_KEYS}</div><div data-grid style="--in-game: ${inGameSize()}px"></div>`
       : `${top}${waitingFor("review", "Loading the images…")}`;
   const pictures = inboxPictures(picked.item);
   return `${top}<div class="rv">
     ${inboxStage(picked.item, pictures)}
-    <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}${sizeText(picked.item)}</p>${inboxDetail(picked.item, picked.label)}</section>
-  </div>${inboxFilm(listed, queue)}
-  ${agentNote}`;
+    <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}">${placeInQueue(listed.item, queue)}${inboxDetail(picked.item, picked.label)}</section>
+  </div>${inboxFilm(listed, queue)}`;
 }
+
+function placeInQueue(item: InboxItem, queue: InboxItem[]): string {
+  if (isReplacedImage(item)) return replacedNote(item);
+  return `<p class="note rv-count">${queue.indexOf(item) + 1} of ${queue.length}${sizeText(item)}</p>`;
+}
+
+const isReplacedImage = (item: InboxItem): item is InboxItem & ReplacedImage => item.why !== undefined;
 
 function stepGraph(): string {
   const { graph, wholeNode } = state;
