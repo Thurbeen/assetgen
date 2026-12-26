@@ -2957,6 +2957,7 @@ const newClick = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 async function commit(pending: Pending) {
   const decided = `${pending.asset}|${pending.round}`;
   onItsWay.add(decided);
+  pending.bar?.remove();
   let recorded = false;
   try {
     const res = await post(`${BASE}/api/decisions`, {
@@ -5948,7 +5949,9 @@ function waitingItems(): Listed[] {
     ),
   );
   const waits = ({ asset, type, round }: InboxItem) =>
-    !decided.has(decisionOf({ asset, type })) && !(state.pending?.asset === asset && state.pending.round === round);
+    !decided.has(decisionOf({ asset, type })) &&
+    !(state.pending?.asset === asset && state.pending.round === round) &&
+    !onItsWay.has(`${asset}|${round}`);
   return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
 
@@ -5959,7 +5962,10 @@ function replacedItems(): (InboxItem & ReplacedImage)[] {
     ),
   );
   const type = reviewType();
-  return (state.inbox?.replaced ?? []).filter((item) => !deciding.has(tileKey(item)) && (!type || item.type === type));
+  return (state.inbox?.replaced ?? []).filter(
+    (item) =>
+      !deciding.has(tileKey(item)) && !onItsWay.has(`${item.asset}|${item.round}`) && (!type || item.type === type),
+  );
 }
 
 const listedReplaced = (item: InboxItem): Listed => ({
