@@ -143,6 +143,7 @@ function decidedTogether(found: ReviewAsks, versions: AssetVersion[], waiting: U
 
 function sayingWhatItSettles({ asks, asksNothing }: ReviewAsks, versions: AssetVersion[]): ReviewAsks {
   const isAskedLater = ({ by, why }: NotAsked) => why === "file missing" || why === askedAfter(by).why;
+  const isAResultToDecide = (item: NotAsked) => !isNotContinued(item) && item.why !== "file missing";
   const isWithItsModel = ({ by, why }: NotAsked) => why === decidedWith(by).why;
   const undecided = [...asks, ...asksNothing.filter(isAskedLater)];
   const undecidedForAnother = [...undecided, ...asksNothing.filter(isWithItsModel)];
@@ -160,7 +161,9 @@ function sayingWhatItSettles({ asks, asksNothing }: ReviewAsks, versions: AssetV
     };
   return {
     asks: asks.map(withWhatItSettles(undecided)),
-    asksNothing: asksNothing.map(withWhatItSettles(undecidedForAnother)),
+    asksNothing: asksNothing.map((item) =>
+      isAResultToDecide(item) ? withWhatItSettles(undecidedForAnother)(item) : item,
+    ),
   };
 }
 

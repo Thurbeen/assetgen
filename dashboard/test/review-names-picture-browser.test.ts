@@ -47,6 +47,10 @@ describe("Review names every picture that the approval of a model decides", {
       ["barrel", [drawn("concept", ["picture.png"]), { ...model, gate: "qa" }]],
       ["bucket", [drawn("concept", ["picture.png"]), model]],
       ["stool", [drawn("concept", ["picture.png"]), model]],
+      [
+        "bench",
+        [drawn("concept", ["picture.png"]), stage("shape", { gate: "owner", params: { files: ["shape.glb"] } }), model],
+      ],
     ] as const)
       assert.equal(addBatch(world, batch(world, `make-${asset}`, [asset], [...stages])).code, 0);
     assert.equal(cli(world, "run").code, 0);
@@ -109,6 +113,14 @@ describe("Review names every picture that the approval of a model decides", {
     await browser.viewport(LAPTOP);
     await open("crate&batch=make-crate&stage=game");
     assert.equal(await text(LINE), "This also settles concept of r1 without approving it.");
+  });
+
+  test("a 3D step before the result settles no picture and says nothing of one", async () => {
+    await browser.viewport(LAPTOP);
+    await open("bench&batch=make-bench&stage=shape");
+    assert.equal(await browser.evaluate("document.querySelector('.inbox-detail .decides-too') === null"), true);
+    await open("bench&batch=make-bench&stage=game");
+    assert.equal(await text(LINE), "This also approves the picture.");
   });
 
   test("a model with a QA gate in one batch and a person's in another names the picture", async () => {
