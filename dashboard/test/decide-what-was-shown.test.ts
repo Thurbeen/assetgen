@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, markedPng, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
+import { standInBlender } from "./model-store.ts";
 
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find(({ name }) => name === "desktop") as Viewport;
@@ -18,6 +19,7 @@ const NOT_SHOWN = /was drawn again since it was shown/;
 type Manifest = { rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }> };
 
 describe("a decision counts only for the files that were on screen", () => {
+  const blender = standInBlender();
   let world: World;
   let models: World;
   let dashboard: { server: ChildProcess; base: string };
@@ -78,10 +80,14 @@ describe("a decision counts only for the files that were on screen", () => {
       { id: "models", name: "Models", store: models.store },
     ];
     writeFileSync(config, JSON.stringify({ projects }));
-    dashboard = await startDashboard(["--config", config]);
+    blender.hold();
+    dashboard = await startDashboard(["--config", config], { env: { ...world.env, ...blender.env } });
   });
 
-  after(() => dashboard?.server.kill());
+  after(() => {
+    blender.release();
+    dashboard?.server.kill();
+  });
 
   for (const decision of ["approved", "redo"])
     test(`${decision} is refused for a picture drawn again in the same round, and recorded for the shown one`, async () => {
@@ -287,7 +293,7 @@ describe("a decision counts only for the files that were on screen", () => {
           const picture = `${itemOf(redrawn)}.querySelector('img').getAttribute('src')`;
           await openModels(view, `${itemOf(redrawn)}?.querySelector('img')`);
           const before = await live.evaluate<string>(picture);
-          assert.match(before, /still\.png/);
+          assert.match(before, /mesh\.glb/, "the preview all models have, not the still that came with this one");
           if (view === "grid") await live.evaluate(`${tileOf(redrawn)}.click()`);
           drawAgainInPlace(redrawn);
           await approvedModel(other);

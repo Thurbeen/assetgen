@@ -6062,8 +6062,12 @@ function previewToDecide(item: InboxItem): ModelPreview | undefined {
 
 function tilePicture(item: InboxItem): TilePicture | undefined {
   const preview = previewToDecide(item);
-  if (preview?.shows === "model" && preview.address)
-    return { large: preview.address.replace("w=160", "w=320"), inGame: preview.address, isModelStill: true };
+  if (preview) {
+    const { address, shows } = preview;
+    if (!address) return undefined;
+    const isModelStill = shows === "model";
+    return { large: address.replace("w=160", "w=320"), inGame: address, isModelStill };
+  }
   const picture = inboxPictures(item)[0];
   if (!picture) return undefined;
   const hasThumbnail = picture.path.endsWith(".png");

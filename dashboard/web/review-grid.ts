@@ -1,7 +1,7 @@
 import { MODEL_STILL } from "./model-preview.ts";
 
 export type Tile = { key: string; asset: string; when: string };
-export type TilePicture = { large: string; inGame: string; isModelStill?: true };
+export type TilePicture = { large: string; inGame: string; isModelStill?: boolean };
 
 export const IN_GAME_SIZES = [48, 64, 96] as const;
 
