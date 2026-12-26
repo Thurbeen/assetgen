@@ -4220,9 +4220,7 @@ function connect() {
     const composing = document.activeElement instanceof HTMLTextAreaElement;
     const cameBack = isAway && !composing;
     isAway &&= composing;
-    const changed =
-      cameBack ||
-      (before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0);
+    const changed = cameBack || (before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0);
     if (changed && route() !== "workflow") {
       const r = route();
       if (r === "qa" && !cameBack) state.findings = undefined;
