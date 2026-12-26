@@ -132,7 +132,7 @@ With a bulk root, new outputs go to `<bulk root>/<asset>/<stage>/<round>/<file>`
 
 ## Stopping a batch
 
-A worker or runner killed by hand leaves its stages `running` in the manifest. `status`, the Pipeline page and the Activity page do not repeat that: such a stage reads `stopped, not finished` once no runner holds the store, and the next `run` makes it. While another run works, it reads so once its rented machine has been deleted for 5 minutes, which is the time a live run may need to record what it lost. This is worked out on each read and changes no file. Still shown as recorded: the versions of an asset, the state of the batch in the core `status`, and a stage of this computer while a later run works on something else.
+A worker or runner killed by hand leaves its stages `running` in the manifest. `status`, the Pipeline page and the Activity page do not repeat that: such a stage reads `stopped, not finished` once no runner holds the store, and the next `run` makes it. While another run works, it reads so once its rented machine has been deleted for 5 minutes, since a live run normally needs less than that to record what it lost. This is worked out on each read and changes no file. Still shown as recorded: the versions of an asset, the state of the batch in the core `status`, and a stage of this computer while a later run works on something else.
 
 `stop` records that a batch is not to go on:
 

@@ -228,3 +228,13 @@ export function standInCutout(world: World): Record<string, unknown> {
     },
   };
 }
+
+export function sayTheMachinesEndedAnHourAgo(world: World) {
+  const folder = join(world.store, "_pipeline", "rentals", "instances");
+  const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  for (const file of readdirSync(folder)) {
+    const record = readJsonFile<object>(join(folder, file));
+    const times = { created_at: anHourAgo, running_at: anHourAgo, deleted_at: anHourAgo };
+    writeFileSync(join(folder, file), JSON.stringify({ ...record, ...times }));
+  }
+}

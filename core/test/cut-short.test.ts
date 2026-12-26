@@ -126,7 +126,7 @@ test("a live run that loses its machine goes from running to failed, never over 
   const world = rentalWorld();
   const provider = await startProvider(t, { interrupt_on_post: 1 });
   writeSettings(world, enabled(provider));
-  addBatch(world, rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 60_000 }));
+  addBatch(world, rentedBatch("b1", ["anvil", "barrel"], { sleep_ms: 1000 }));
   const seen = await statesSeenWhile(world, cliStart(world, "run"));
   assert.ok(seen.has("failed"));
   assert.ok(!seen.has("stopped"), [...seen].join());

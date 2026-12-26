@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
@@ -20,6 +20,7 @@ import {
   RTX_4090,
   rentalWorld,
   rentedBatch,
+  sayTheMachinesEndedAnHourAgo,
   startProvider,
   writeSettings,
 } from "../../core/test/rental/support.ts";
@@ -489,13 +490,7 @@ test("a step whose rented machine is deleted is not running, also while another 
   first.child.kill("SIGKILL");
   await first.exited;
   assert.equal(coreCli(world, "rentals", "watchdog").code, 0);
-  const records = join(world.store, "_pipeline", "rentals", "instances");
-  for (const file of readdirSync(records)) {
-    const record = JSON.parse(readFileSync(join(records, file), "utf8"));
-    const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
-    const times = { created_at: anHourAgo, running_at: anHourAgo, deleted_at: anHourAgo };
-    writeFileSync(join(records, file), JSON.stringify({ ...record, ...times }));
-  }
+  sayTheMachinesEndedAnHourAgo(world);
 
   const release = join(tempDir("status-cut-short"), "go");
   addBatch(world, batch(world, "other", ["barrel"], [stage("concept", { params: { hold_until_file: release } })]));
