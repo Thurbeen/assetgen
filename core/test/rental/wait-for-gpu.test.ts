@@ -27,6 +27,7 @@ const NO_STOCK = {
   detail:
     "There are no longer any instances available with the requested specifications. Please refresh and try again.",
 };
+const UNANSWERED = 0;
 const SOON: RentalSettings = { gpuRetrySeconds: 0.05 };
 
 async function withoutStock(t: TestContext, more: RentalSettings = {}) {
@@ -268,12 +269,13 @@ test("no run waits while an idle machine cannot be deleted, and one refusal to d
 test("a stop asked for during an attempt that fails for another reason does not reach the next batch", async (t) => {
   const { world, provider, run } = await waiting(t, { gpuRetrySeconds: 1 });
   addBatch(world, rentedBatch("b2", ["barrel"]));
-  await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" }, create_delay_ms: 1000 });
-  const before = await asked(provider);
-  await new Promise((resolve) => setTimeout(resolve, 1200));
-  cli(world, "rentals", "stop-waiting");
+  const attempts = async () => creations(await provider.state()).map(({ status }) => status);
+  await provider.behave({ refuse_create: { status: 402, detail: "insufficient balance" }, hold_creates: true });
+  await until(async () => (await attempts()).includes(UNANSWERED), "the attempt that will fail");
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  await provider.behave({ hold_creates: false });
   await run.exited;
-  assert.ok((await asked(provider)) > before);
+  assert.ok((await attempts()).includes(402));
   assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);
 });
 

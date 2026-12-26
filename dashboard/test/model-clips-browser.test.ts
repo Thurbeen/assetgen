@@ -216,14 +216,14 @@ describe("the animations of a model", {
   test("a slower speed slows the clip and stays for the next one", async () => {
     await open(DANCER);
     await click(labelled("Quarter speed"));
-    await click(clipNamed("hop"));
     const ran = await browser.evaluate<{ clip: number; clock: number }>(
       `new Promise((done) => {
-        const [clip, clock] = [${TIME}, performance.now()];
+        const clock = performance.now();
+        ${clipNamed("hop")}.click();
         const look = () => {
-          const ran = ${TIME} - clip;
-          if (ran < 0.25) requestAnimationFrame(look);
-          else done({ clip: ran, clock: (performance.now() - clock) / 1000 });
+          const clip = ${TIME};
+          if (clip < 0.25) requestAnimationFrame(look);
+          else done({ clip, clock: (performance.now() - clock) / 1000 });
         };
         look();
       })`,
