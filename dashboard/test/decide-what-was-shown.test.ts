@@ -11,7 +11,7 @@ import { startDashboard } from "./dashboard-server.ts";
 
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find(({ name }) => name === "desktop") as Viewport;
-const ASSETS = Array.from({ length: 20 }, (_, i) => `tin_cup_${String(i + 1).padStart(2, "0")}`);
+const ASSETS = Array.from({ length: 30 }, (_, i) => `tin_cup_${String(i + 1).padStart(2, "0")}`);
 const NOT_SHOWN = /was drawn again since it was shown/;
 
 type Manifest = { rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }> };
@@ -230,21 +230,55 @@ describe("a decision counts only for the files that were on screen", () => {
         assert.deepEqual(decided(), before);
       });
 
-      test("the grid shows a picture drawn again, and no longer selects it", async () => {
+      const openGrid = async () => {
         await openOne();
         await live.evaluate("document.querySelector('[data-mode=grid]').click()");
         await live.until("document.querySelectorAll('.rv-tile').length > 2", "the grid");
-        const [redrawn = "", other = ""] = await live.evaluate<string[]>(
-          "[...document.querySelectorAll('.rv-tile')].slice(0, 2).map((tile) => tile.dataset.asset)",
-        );
-        const tile = `document.querySelector('.rv-tile[data-asset="${redrawn}"]')`;
-        const picture = `${tile}.querySelector('img').getAttribute('src')`;
-        await live.evaluate(`${tile}.click()`);
+        return live.evaluate<string[]>("[...document.querySelectorAll('.rv-tile')].map((tile) => tile.dataset.asset)");
+      };
+      const tileOf = (asset: string) => `document.querySelector('.rv-tile[data-asset="${asset}"]')`;
+      const isSelected = (asset: string) => live.evaluate(`${tileOf(asset)}.getAttribute("aria-pressed") === "true"`);
+
+      test("the grid shows a picture drawn again, no longer selects it, and keeps the focus on it", async () => {
+        const [redrawn = "", other = ""] = await openGrid();
+        const picture = `${tileOf(redrawn)}.querySelector('img').getAttribute('src')`;
+        await live.evaluate(`${tileOf(redrawn)}.click(); ${tileOf(redrawn)}.focus()`);
         const before = await live.evaluate<string>(picture);
         drawAgainInPlace(redrawn);
         await approvedFromTheChat(other);
         await live.until(`${picture} !== ${JSON.stringify(before)}`, "the new picture on its tile");
-        assert.equal(await live.evaluate(`${tile}.getAttribute("aria-pressed")`), "false");
+        assert.equal(await isSelected(redrawn), false);
+        assert.equal(await live.evaluate("document.activeElement.dataset.asset"), redrawn);
+      });
+
+      test("Undo in the grid selects again only the pictures that did not change", async () => {
+        const [redrawn = "", kept = "", other = ""] = await openGrid();
+        await live.evaluate(`${tileOf(redrawn)}.click(); ${tileOf(kept)}.click()`);
+        await live.evaluate("document.querySelector('[data-action=grid-approve]').click()");
+        await live.until("document.querySelector('[data-held]')", "the approval to be held");
+        drawAgainInPlace(redrawn);
+        await approvedFromTheChat(other);
+        await live.evaluate("document.querySelector('[data-held] .btn').click()");
+        await live.until(`${tileOf(redrawn)} && ${tileOf(kept)}`, "both tiles to come back");
+        assert.deepEqual([await isSelected(redrawn), await isSelected(kept)], [false, true]);
+      });
+
+      test("a grid redo names the picture that was decided while its cost was asked", async () => {
+        const [first = "", second = ""] = await openGrid();
+        await live.evaluate(`${tileOf(first)}.click(); ${tileOf(second)}.click()`);
+        await live.evaluate("document.querySelector('[data-action=grid-redo]').click()");
+        await live.until("document.querySelector('#grid-note')", "the note");
+        await live.evaluate(
+          "(() => { const note = document.querySelector('#grid-note'); note.value = 'a wider base'; note.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-action=grid-redo]').click(); })()",
+        );
+        await live.until("document.querySelector('dialog[open] .approve')", "the estimate");
+        await approvedFromTheChat(first);
+        await live.evaluate("document.querySelector('dialog[open] .approve').click()");
+        await live.until(
+          `${ERROR}.includes("Not recorded: ${first} no longer waits here.")`,
+          "the name of the image left out",
+        );
+        await live.evaluate("document.querySelector('[data-held] .btn').click()");
       });
     });
 

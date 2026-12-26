@@ -87,8 +87,10 @@ export function dockGrid(
   kept: { focus: HTMLElement | undefined; scroll: number },
 ) {
   syncTiles(wanted, selected, pictureOf);
-  if (root.parentElement === slot) return;
-  slot.replaceChildren(root);
-  scrollTo(scrollX, kept.scroll);
-  kept.focus?.focus({ preventScroll: true });
+  if (root.parentElement !== slot) {
+    slot.replaceChildren(root);
+    scrollTo(scrollX, kept.scroll);
+  } else if (kept.focus?.isConnected) return;
+  const remade = tiles.get(kept.focus?.dataset.key ?? "");
+  (remade ?? kept.focus)?.focus({ preventScroll: true });
 }

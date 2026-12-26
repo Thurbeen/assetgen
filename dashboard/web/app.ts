@@ -3170,7 +3170,8 @@ function undoHeld() {
 }
 
 function selectAgain(held: Held, images: HeldImage[]) {
-  state.gridSelected = new Set(images.map(({ item }) => tileKey(item)));
+  const unchanged = images.filter(({ item, seen }) => seen?.join() === shasToDecide(item).join());
+  state.gridSelected = new Set(unchanged.map(({ item }) => tileKey(item)));
   state.gridNote = held.note;
   document.getElementById("grid-note")?.blur();
 }
@@ -3370,12 +3371,11 @@ async function redoSelected() {
   const selected = selectedInGrid();
   if (!(await askOnce(() => confirmRedo(selected, comment)))) return;
   const waiting = new Set(waitingItems().map(({ item }) => tileKey(item)));
-  decideSelected(
-    "redo",
-    comment,
-    selected.filter(({ item }) => waiting.has(tileKey(item))),
-    shown,
-  );
+  const stillWaits = ({ item }: Listed) => waiting.has(tileKey(item));
+  const gone = selected.filter((image) => !stillWaits(image)).map(({ item }) => item.asset);
+  if (gone.length)
+    toast(`Not recorded: ${gone.join(", ")} no longer ${gone.length === 1 ? "waits" : "wait"} here.`, "error");
+  decideSelected("redo", comment, selected.filter(stillWaits), shown);
 }
 
 async function confirmRedo(images: Listed[], comment: string): Promise<boolean> {
