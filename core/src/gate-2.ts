@@ -18,6 +18,7 @@ export type Gate2Approval = {
   round: string;
   seed: number | undefined;
   by: string;
+  words?: string | undefined;
   comment?: string;
   batchB: BatchBTemplate;
   agentTask?: string;
@@ -35,7 +36,7 @@ function kindOf(store: string, asset: string): string {
 
 export function approveGate2(
   store: string,
-  { asset, round, seed, by, comment, batchB, agentTask, beforeWriting }: Gate2Approval,
+  { asset, round, seed, by, comment, words, batchB, agentTask, beforeWriting }: Gate2Approval,
 ): { review: Review; queued: QueueEntry } & StartForecast {
   const textured = texturedTry(loadManifest(store, asset));
   if (textured)
@@ -95,6 +96,7 @@ export function approveGate2(
       decision: "approved",
       comment: comment?.trim() ? `kept seed ${seed}: ${comment.trim()}` : `kept seed ${seed}`,
       by,
+      ...(words ? { words } : {}),
     },
     new Date(),
     { choosesOne: true, beforeWriting },

@@ -2,6 +2,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { envVar, NAME } from "./compat.ts";
+import { type Said, saidByThePerson, SESSION_NAME, SESSION_NAME_RULE } from "./said.ts";
 import { chosenBy } from "./own-choice.ts";
 import { forecastLines, forecastOf } from "./estimate.ts";
 import { agentNamed, COMMAND_LINE_AGENT, takeRunStarter } from "./run-starter.ts";
@@ -87,7 +88,9 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      approve the shape try that batch B textures: the try whose silhouette
                      best matches the approved views, or try N when given;
                      for both, --seen is the value that sheet asset printed: it refuses files
-                     made again since. It is optional here: the choice is the caller's own
+                     made again since. It is needed with --words, and optional for the caller's own choice.
+                     In a Fleet Task both need --session NAME --words "what the person said";
+                     without the person, "thurcast review approve" records the Task's own choice
   adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
   adapters init LOOP TEMPLATE [--every N]
                      train an adapter LOOP from the TEMPLATE file (a batch without round
@@ -147,6 +150,8 @@ function options() {
         "as-written": { type: "boolean", default: false },
         comment: { type: "string" },
         seen: { type: "string" },
+        session: { type: "string" },
+        words: { type: "string" },
         reason: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         "wait-for-gpu": { type: "boolean", default: false },
@@ -247,7 +252,18 @@ if (values.all && (command !== "run" || values.batch))
 const batchAsked = (nameOrTitle: string) => batchNamed(readQueue(store as string), nameOrTitle);
 
 const asItWasShown = (asset: string, round: string, stage: string) =>
-  onlyAsShown(store as string, { asset, round, stage, seen: values.seen, isRequired: false });
+  onlyAsShown(store as string, { asset, round, stage, seen: values.seen, isRequired: Boolean(values.words?.trim()) });
+
+const { FLEET_TASK: fleetTask } = process.env;
+
+function chosen(command: string): Said {
+  const { session, words, comment } = values;
+  if (session && !SESSION_NAME.test(session.trim())) refuse(SESSION_NAME_RULE);
+  if (!fleetTask && !words?.trim())
+    return { by: chosenBy(session?.trim() ? `session ${session.trim()}` : agentTask, comment) };
+  const isTyped = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  return saidByThePerson({ agentTask, fleetTask, session, words, isTyped }, command);
+}
 
 async function main(): Promise<number> {
   if (command === "verify" && rest.length === 0) {
@@ -392,7 +408,7 @@ async function main(): Promise<number> {
       asset,
       round,
       seed,
-      by: chosenBy(agentTask, values.comment),
+      ...chosen("gate-2 approve"),
       comment: values.comment ?? "",
       beforeWriting: asItWasShown(asset, round, GATE_2_STAGE),
       batchB: readBatchFile(template) as BatchBTemplate,
@@ -433,7 +449,7 @@ async function main(): Promise<number> {
       asset,
       round,
       pick: values.try === undefined || values.try === "best" ? undefined : Number(values.try),
-      by: chosenBy(agentTask, values.comment),
+      ...chosen("winner approve"),
       comment: values.comment ?? "",
       beforeWriting: asItWasShown(asset, round, WINNER_STAGE),
       agentTask,

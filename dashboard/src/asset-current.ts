@@ -16,12 +16,15 @@ import { assetLine } from "./asset-line.ts";
 import { versionNumber } from "./asset-versions.ts";
 import type { Command } from "./cli.ts";
 import { wrongUsage } from "./input.ts";
+import { decidedByThePersonIn } from "./chat-decisions.ts";
+import { recordWords, wordsLost, type WordsNotRecorded } from "./stated.ts";
+import type { Said } from "../../core/src/said.ts";
 import { refuseUnlessTyped } from "./person-commands.ts";
 import { byAPerson } from "./regenerate.ts";
 import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
 
-type Asked = { asset: string; version: number | "newest"; session?: string };
+type Asked = { asset: string; version: number | "newest"; session?: string; said?: Said };
 
 export type CurrentChange = {
   asset: string;
@@ -34,7 +37,7 @@ export type CurrentChange = {
   state: VersionState | null;
   by: string;
   back: string | null;
-};
+} & WordsNotRecorded;
 
 const listed = (versions: number[]) => new Intl.ListFormat("en-GB").format(versions.map(String));
 const named = (versions: number[]) => `${versions.length === 1 ? "Version" : "Versions"} ${listed(versions)}`;
@@ -49,11 +52,11 @@ function refuseWithoutAResult(asset: string, version: number, isMade: boolean, w
   );
 }
 
-function change(scope: Scope, { asset, version: wanted, session }: Asked): CurrentChange {
+function change(scope: Scope, { asset, version: wanted, session, said }: Asked): CurrentChange {
   const store = storeOf(scope);
   const { versions, current: was } = assetLine(scope, asset);
   const kept = keptVersion(store, asset);
-  const by = decidedBy(sessionNamed(session));
+  const by = said?.by ?? decidedBy(sessionNamed(session));
   const withResult = versions.filter(({ results }) => results.length > 0).map(({ version }) => version);
   const isTheSame = wanted === "newest" ? kept === undefined : kept?.version === wanted;
   if (wanted === "newest") {
@@ -69,12 +72,12 @@ function change(scope: Scope, { asset, version: wanted, session }: Asked): Curre
     if (!isTheSame)
       keepVersion(store, asset, {
         version: wanted,
-        kept_by: OWNER,
-        ...(session === undefined ? {} : { session }),
+        ...(session === undefined ? { kept_by: said?.by ?? OWNER } : { kept_by: OWNER, session }),
         was,
       });
   }
   const { current, versions: after } = isTheSame ? { current: was, versions } : assetLine(scope, asset);
+  const written = said && !isTheSame ? recordWords(store, said, "asset current", [asset]) : {};
   const before = kept ? String(kept.version) : "--newest";
   return {
     asset,
@@ -86,6 +89,7 @@ function change(scope: Scope, { asset, version: wanted, session }: Asked): Curre
     newer: versions.map(({ version }) => version).filter((version) => current !== null && version > current),
     state: after.find(({ version }) => version === current)?.state ?? null,
     by: isTheSame && kept ? keptBy(kept) : by,
+    ...written,
     back: isTheSame ? null : commandIn(scope, `asset current ${asset} ${before}`),
   };
 }
@@ -136,6 +140,7 @@ function changeLines(change: CurrentChange): string {
     `${asset}: ${headLine(change)}`,
     `${stays}Nothing was approved, deleted or run.`,
     ...(state === null ? [] : [`Version ${current} is ${state}${state === "approved" ? "" : ", not approved"}.`]),
+    ...wordsLost(change),
     ...(back === null ? [] : [`Back: ${back}`]),
   ].join("\n");
 }
@@ -143,14 +148,22 @@ function changeLines(change: CurrentChange): string {
 export const CURRENT_COMMAND: Record<string, Command> = {
   "asset current": {
     usage: "asset current ASSET [N]",
-    help: "keep Version N of ASSET as the current one, which the lists, the review page, the sheets and the next steps use, or with --newest follow the newest version that has a result again. The later versions stay with their files, a queued batch keeps its inputs, and nothing is approved, deleted or run. It is the person's decision: typed by a person in a terminal, or with --session NAME once the person said so in the chat, and recorded as theirs through that session; a Fleet Task is refused",
-    run: ({ args: [asset = "", version], values, scope }) => {
+    help: "keep Version N of ASSET as the current one, which the lists, the review page, the sheets and the next steps use, or with --newest follow the newest version that has a result again. The later versions stay with their files, a queued batch keeps its inputs, and nothing is approved, deleted or run. It is the person's decision: typed by a person in a terminal, or with --session NAME once the person said so in the chat, and recorded as theirs through that session; a Fleet Task needs --session NAME and --words TEXT, the words of the person",
+    run: (call) => {
+      const {
+        args: [asset = "", version],
+        values,
+        scope,
+      } = call;
       const wanted = wantedIn(version, values.newest ?? false);
       const session = values.session?.trim();
       const isInATask = Boolean(scope().env.FLEET_TASK);
-      const hint = isInATask ? "" : "; an agent adds --session NAME once the person said so";
-      if (isInATask || !session) refuseUnlessTyped(scope(), undefined, hint);
-      return changeCurrent(scope(), { asset, version: wanted, ...(session ? { session } : {}) });
+      const isTypedAlone = !isInATask && !session;
+      if (isTypedAlone) refuseUnlessTyped(scope(), undefined, "; an agent adds --session NAME once the person said so");
+      const decided = decidedByThePersonIn(call, "asset current");
+      const said = isTypedAlone ? { ...decided, by: OWNER } : decided;
+      const named = isInATask || !session ? {} : { session };
+      return changeCurrent(scope(), { asset, version: wanted, said, ...named });
     },
     line: changeLines,
   },

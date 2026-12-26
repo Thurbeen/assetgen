@@ -9,7 +9,10 @@ export const KeptVersion = Type.Object(
   {
     version: VersionNumber,
     kept_at: Timestamp,
-    kept_by: Type.String({ minLength: 1, description: "who decided it: owner" }),
+    kept_by: Type.String({
+      minLength: 1,
+      description: "who decided it: owner, or owner, through Fleet Task NAME, session NAME",
+    }),
     session: Type.Optional(
       Type.String({
         minLength: 1,

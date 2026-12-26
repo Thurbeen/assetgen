@@ -384,6 +384,21 @@ describe("thurcast dashboard", () => {
     );
   });
 
+  test("a Fleet Task cannot approve or comment on the images of an asset through the route", async () => {
+    const recorded = () => (existsSync(decisionsPath()) ? decisions().length : 0);
+    const before = recorded();
+    for (const said of [{ decision: "approve" }, { decision: "comment", text: "wider" }]) {
+      const body = { asset: "vase", round: "v1+v1-top", ...said };
+      const refused = await post(body, { "x-thurcast-task": "lamp-task" });
+      assert.equal(refused.status, 409);
+      assert.match(
+        ((await refused.json()) as { error: string }).error,
+        /only the person decides.*Review page; nothing changed/,
+      );
+    }
+    assert.equal(recorded(), before);
+  });
+
   test("approve locks the round, sends nothing, and a new round returns to the queue", async () => {
     assert.equal((await post({ asset: "vase", round: "v1+v1-top", decision: "approve" })).status, 200);
     const entry = decisions().at(-1);

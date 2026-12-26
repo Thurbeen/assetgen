@@ -25,7 +25,7 @@
             "kept_by": {
               "type": "string",
               "minLength": 1,
-              "description": "who decided it: owner"
+              "description": "who decided it: owner, or owner, through Fleet Task NAME, session NAME"
             },
             "session": {
               "type": "string",

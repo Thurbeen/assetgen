@@ -60,6 +60,7 @@ export type WinnerApproval = {
   round: string;
   pick: number | undefined;
   by: string;
+  words?: string | undefined;
   comment?: string;
   agentTask?: string;
   beforeWriting?: BeforeWriting | undefined;
@@ -86,7 +87,7 @@ function batchOfTheWinner(store: string, asset: string, round: string, madeBy: s
 
 export function approveWinner(
   store: string,
-  { asset, round, pick, by, comment, agentTask, beforeWriting }: WinnerApproval,
+  { asset, round, pick, by, comment, words, agentTask, beforeWriting }: WinnerApproval,
 ): { review: Review; queued: QueueEntry; winner: number } & StartForecast {
   const manifest = loadManifest(store, asset);
   const record = own(own(manifest?.rounds ?? {}, round)?.stages ?? {}, WINNER_STAGE);
@@ -146,6 +147,7 @@ export function approveWinner(
       decision: "approved",
       comment: comment?.trim() ? `${automatic}: ${comment.trim()}` : automatic,
       by,
+      ...(words ? { words } : {}),
     },
     new Date(),
     { choosesOne: true, beforeWriting },

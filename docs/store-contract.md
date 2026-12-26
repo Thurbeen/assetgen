@@ -43,7 +43,7 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, version 2 | the [runner](runner.md) |
 | `reviews` | `_pipeline/reviews.json`: QA passes, approvals and redo requests per output file | the dashboard and the QA agents |
-| `review-notes` | `_pipeline/review-notes.json`: the call and the words of an approval from a chat, and the entries that were undone | `thurcast approve` and `review redo` |
+| `review-notes` | `_pipeline/review-notes.json`: the call and the words of a decision from a chat, and the entries that were undone | every command that records a review or a pick |
 | `go-on` | `_pipeline/go-on.json`: the waiting pictures a person said to go on with, each with its files, their sha256 and the words | `thurcast asset go-on` |
 | `findings` | `_pipeline/findings.json` | the runner |
 | `settings` | `_pipeline/settings.json`, such as the [rental](rental.md#settings) settings | the owner |

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
 import { approveGate2 } from "../../src/gate-2.ts";
+import { readRegistry } from "../../src/adapters.ts";
+import { seenValue } from "../../src/seen.ts";
+import { readReviews } from "../../src/runner/plan.ts";
 import { recordReview } from "../../src/runner/reviews.ts";
 import type { TryScores } from "../../src/shape-tries.ts";
-import { cli, cliJson, makeWorld, readManifestJson, type World, workerNotes } from "../runner/support.ts";
+import { batch, cli, cliJson, makeWorld, readManifestJson, stage, type World, workerNotes } from "../runner/support.ts";
 import { queueShapeTries } from "./shape-tries-fixture.ts";
 
 async function shapeTriesRan(): Promise<World> {
@@ -197,4 +200,99 @@ test("a pick that is refused for a lost file leaves the queue as it was", async 
   );
 
   assert.deepEqual(entries(), before);
+});
+
+const inATask = (world: World): World => ({ ...world, env: { ...world.env, FLEET_TASK: "scout-builder" } });
+const PICK = ["winner", "approve", "scout", "r1", "--try", "3", "--comment", "clean"];
+
+test("a Fleet Task approves a winner only with the session and the words of the person, recorded as theirs", async () => {
+  const world = await shapeTriesRan();
+  assert.match(cli(inATask(world), ...PICK).stderr, /winner approve needs --session NAME.*nothing changed/);
+  assert.match(cli(inATask(world), ...PICK, "--session", "props").stderr, /winner approve needs --words/);
+  assert.deepEqual(readReviews(world.store), []);
+
+  const words = ["--session", "props", "--words", "take the wide one"];
+  assert.match(cli(inATask(world), ...PICK, ...words).stderr, /needs --seen VALUE.*nothing changed/);
+  assert.deepEqual(readReviews(world.store), []);
+  const winner = readManifestJson(world, "scout").rounds.r1?.stages.winner?.outputs ?? {};
+  const said = cli(inATask(world), ...PICK, ...words, "--seen", seenValue(winner));
+
+  assert.equal(said.code, 0, said.stderr);
+  assert.deepEqual(
+    readReviews(world.store).map(({ by, words }) => [by, words]),
+    [["owner, through Fleet Task scout-builder, session props", "take the wide one"]],
+  );
+});
+
+test("a choice whose batch cannot be queued is recorded once, and the repeat only queues", async () => {
+  const world = await shapeTriesRan();
+  const queue = join(world.store, "_pipeline", "queue");
+  chmodSync(queue, 0o555);
+  const failed = cli(world, ...PICK);
+  chmodSync(queue, 0o755);
+  assert.notEqual(failed.code, 0);
+  const before = readReviews(world.store);
+  assert.equal(before.length, 1);
+
+  const repeat = cli(world, ...PICK);
+
+  assert.equal(repeat.code, 0, repeat.stderr);
+  assert.deepEqual(readReviews(world.store), before);
+  cliJson<RunReport>(world, "run");
+  assert.match(textureFile(world), /shape\/try-3\.glb=/);
+});
+
+test("picking an earlier try again after another one is a new choice", async () => {
+  const world = await shapeTriesRan();
+  for (const pick of ["3", "1", "3"])
+    assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", pick, "--comment", "clean").code, 0);
+  assert.equal(readReviews(world.store).length, 3);
+});
+
+test("a repeated choice tries the adapter round again, and says when it still cannot be queued", async () => {
+  const world = await shapeTriesRan();
+  writeFileSync(join(world.store, "_pipeline", "adapters.json"), "not a document");
+  const request = {
+    asset: "scout",
+    round: "r1",
+    stage: "winner",
+    decision: "approved",
+    comment: "",
+    by: "owner",
+  } as const;
+  const choose = () => recordReview(world.store, request, new Date(), { choosesOne: true });
+  assert.ok(choose().rounds_not_queued);
+  assert.ok(choose().rounds_not_queued);
+  assert.equal(readReviews(world.store).length, 1);
+});
+
+test("an adapter round that a repeated choice queues has the time it was queued, not that of the first choice", async () => {
+  const world = await shapeTriesRan();
+  const registry = join(world.store, "_pipeline", "adapters.json");
+  writeFileSync(registry, "not a document");
+  const request = {
+    asset: "scout",
+    round: "r1",
+    stage: "winner",
+    decision: "approved",
+    comment: "",
+    by: "owner",
+  } as const;
+  const choose = (at: string) => recordReview(world.store, request, new Date(at), { choosesOne: true });
+  assert.ok(choose("2026-01-01T10:00:00Z").rounds_not_queued);
+  const trains = stage("turn-lora", { params: { files: ["adapter.safetensors"] } });
+  const { round: _round, assets: _assets, ...template } = batch(world, "adapters-turn", [], [trains]);
+  const turn = { every: 1, template, approvals_counted: 0, rounds: [] };
+  writeFileSync(registry, JSON.stringify({ version: 1, loops: { turn } }));
+
+  assert.equal(choose("2026-01-02T10:00:00Z").rounds_not_queued, undefined);
+
+  const [queued] = readRegistry(world.store)?.loops.turn?.rounds ?? [];
+  assert.equal(Date.parse(queued?.queued_at ?? ""), Date.parse("2026-01-02T10:00:00Z"));
+});
+
+test("a choice of an agent outside a Fleet Task is recorded under the session it names", async () => {
+  const world = await shapeTriesRan();
+  assert.equal(cli(world, ...PICK, "--session", "props").code, 0);
+  assert.equal(readReviews(world.store)[0]?.by, "session props");
 });

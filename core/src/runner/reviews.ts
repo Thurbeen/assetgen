@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { queueDueRounds } from "../adapters.ts";
 import { own } from "./files.ts";
 import { isProduced, loadManifest } from "./plan.ts";
-import { appendReviews, isTheSameEntry, type NotedReview, overwrittenIn } from "./review-log.ts";
+import { appendReviews, isTheSameEntry, type NotedReview, overwrittenIn, readReviews } from "./review-log.ts";
 import { designsIn, PREVIEW_STAGE } from "../designs.ts";
 import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "../seeds.ts";
 import { whatChangedOnDisk } from "../files-as-made.ts";
@@ -30,18 +30,27 @@ export function copyItsImages(store: string, { asset, outputs }: Pick<NotedRevie
 }
 
 export const recordReview = (...given: Parameters<typeof judgedReview>): NotedReview & NotCopied & NotQueued => {
-  const [store, request, at, how] = given;
-  const judged = judgedReview(...given);
+  const [store, request, at = new Date(), how] = given;
+  const judged = judgedReview(store, request, at, how);
   const { entry, ...notQueued } = withReviewsLocked(store, () => {
     const { outputs } = judgedReview(store, request, at, { ...how, filesAreChecked: true });
     if (!isDeepStrictEqual(outputs, judged.outputs))
       throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
+    const recorded = how?.choosesOne ? theSameChoice(store, judged) : undefined;
+    if (recorded) return { entry: recorded, ...queueRoundsAfter(store, recorded, at) };
     const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
     return { entry: judged, ...kept };
   });
   return { ...entry, ...notQueued, ...(isAnApproval(entry) ? copyItsImages(store, entry) : {}) };
 };
+
+function theSameChoice(store: string, { at: _at, ...asked }: NotedReview): NotedReview | undefined {
+  const last = readReviews(store).findLast(({ asset, stage }) => asset === asked.asset && stage === asked.stage);
+  if (!last) return undefined;
+  const { at: _lastAt, ...leading } = last;
+  return isDeepStrictEqual(leading, asked) ? last : undefined;
+}
 
 const isAnApproval = (entry: NotedReview) => entry.decision === "approved" && !isAnAgentsChoice(entry);
 
@@ -53,11 +62,15 @@ export function keepReviews(store: string, entries: NotedReview[]): { lost: Note
       : entry;
   const { lost } = appendReviews(store, entries.map(withItsCopies));
   const last = entries.findLast((entry) => isAnApproval(entry) && !lost.some(isTheSameEntry(entry)));
+  return { lost, ...(last ? queueRoundsAfter(store, last, new Date(last.at)) : {}) };
+}
+
+function queueRoundsAfter(store: string, approval: NotedReview, at: Date): NotQueued {
   try {
-    if (last) queueDueRounds(store, new Date(last.at));
-    return { lost };
+    if (isAnApproval(approval)) queueDueRounds(store, at);
+    return {};
   } catch (error) {
-    return { lost, rounds_not_queued: (error as Error).message };
+    return { rounds_not_queued: (error as Error).message };
   }
 }
 

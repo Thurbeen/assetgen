@@ -183,6 +183,7 @@ export const CAPABILITIES: Capability[] = [
       "review pass ASSET ROUND STAGE",
     ],
     routes: ["POST /api/stage-reviews"],
+    limit: "the person's decision: a Fleet Task is refused without --session and the person's words",
   }),
   entry("review.missing", "review", "List the results that nobody can judge because their file is missing", {
     pages: ["/review"],
@@ -199,7 +200,7 @@ export const CAPABILITIES: Capability[] = [
         "approve --kind KIND --dry-run",
         "approve --all --dry-run",
         "approve --all --listed ID --words TEXT --session NAME",
-        "approve undo CALL --session NAME",
+        "approve undo CALL --session NAME [--words TEXT]",
       ],
       limit:
         "the person's decision: the call approves only the list that --dry-run printed, and keeps the person's words; the page's bulk route refuses an agent",

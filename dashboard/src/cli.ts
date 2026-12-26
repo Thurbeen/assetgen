@@ -36,7 +36,8 @@ import { assetLine } from "./asset-line.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
 import { DECISIONS_OF_AN_ASSET, isOneOfTheTwoDecisions, stepToDecide } from "../../core/src/asked-steps.ts";
 import { PREVIEW_STAGE } from "../../core/src/designs.ts";
-import { asShown, CHAT_DECISIONS } from "./chat-decisions.ts";
+import { SESSION_NAME, SESSION_NAME_RULE } from "../../core/src/said.ts";
+import { asShown, CHAT_DECISIONS, decidedByThePersonIn } from "./chat-decisions.ts";
 import { DISMISS_COMMAND } from "./dismiss-command.ts";
 import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
@@ -162,7 +163,17 @@ const TAKEN_BY: Record<string, string[]> = {
   "new-seed": ["asset regenerate"],
   request: ["asset regenerate"],
   what: ["review redo"],
-  words: ["asset go-on", "approve"],
+  words: [
+    "asset go-on",
+    "approve",
+    "approve undo",
+    "review approve",
+    "review redo",
+    "gate pick",
+    "gate repick",
+    "gate restore",
+    "asset current",
+  ],
   listed: ["approve"],
   seen: ["review approve", "review redo", "gate pick", "gate repick", "gate restore"],
   input: ["step run"],
@@ -225,45 +236,51 @@ function designNumber(design = ""): number {
   return Number(number);
 }
 
-const pick = (replace: boolean, restore: boolean) =>
+const pick = (command: string, replace: boolean, restore: boolean) =>
   onRoute("POST /api/designs/pick", (operation, call) => {
     const [asset = "", round = "", name] = call.args;
     const design = designNumber(name);
+    const said = decidedByThePersonIn(call, command);
     const seen = asShown(call, { asset, round, stage: PREVIEW_STAGE, design });
-    return operation(call.scope(), { asset, round, design, replace, restore, ...seen });
+    return operation({ ...call.scope(), said }, { asset, round, design, replace, restore, ...seen });
   });
 
-function seenIn(call: Call, decision: string) {
+function decidedHere(call: Call, decision: string) {
   const [asset = "", round = "", stage = ""] = call.args;
   const what = DECISIONS_OF_AN_ASSET.find((each) => each === call.values.what);
   const step = what ? stepToDecide(store(call), asset, what) : { round, stage };
-  const isOwnChoice = decision === "approved" && !isOneOfTheTwoDecisions(store(call), asset, step);
-  return asShown(call, { asset, ...step, isOwnChoice });
+  const isOwnChoice =
+    decision === "approved" && !call.values.words?.trim() && !isOneOfTheTwoDecisions(store(call), asset, step);
+  const said = isOwnChoice
+    ? {}
+    : { said: decidedByThePersonIn(call, decision === "approved" ? "review approve" : "review redo") };
+  return { said, seen: asShown(call, { asset, ...step, isOwnChoice }) };
 }
 
 const review = (decision: string) =>
   onRoute("POST /api/stage-reviews", (operation, call) => {
     const { args, values, scope } = call;
     const [asset, round, stage] = args;
-    return operation(scope(), {
-      ...(decision === "qa-passed" ? {} : seenIn(call, decision)),
-      asset,
-      round,
-      stage,
-      decision,
-      comment: values.comment ?? "",
-      ...(values.what === undefined ? {} : { what: values.what }),
-      ...(values.seed === undefined ? {} : { seed: Number(values.seed) }),
-      ...(values.try === undefined || values.try === "best" ? {} : { try: Number(values.try) }),
-    });
+    const { said, seen } = decision === "qa-passed" ? {} : decidedHere(call, decision);
+    return operation(
+      { ...scope(), ...said },
+      {
+        ...seen,
+        asset,
+        round,
+        stage,
+        decision,
+        comment: values.comment ?? "",
+        ...(values.what === undefined ? {} : { what: values.what }),
+        ...(values.seed === undefined ? {} : { seed: Number(values.seed) }),
+        ...(values.try === undefined || values.try === "best" ? {} : { try: Number(values.try) }),
+      },
+    );
   });
-
-const SESSION_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
 
 function agentTaskOf(env: NodeJS.ProcessEnv, session?: string) {
   const name = session?.trim();
-  if (name && !SESSION_NAME.test(name))
-    throw new Usage("--session takes a name of up to 60 letters, digits, spaces, dots, dashes or underscores");
+  if (name && !SESSION_NAME.test(name)) throw new Usage(SESSION_NAME_RULE);
   if (env.FLEET_TASK) return `Fleet Task ${env.FLEET_TASK}`;
   return name ? `session ${name}` : COMMAND_LINE_AGENT;
 }
@@ -481,19 +498,19 @@ export const COMMANDS: Record<string, Command> = {
   "gate pick": {
     usage: "gate pick ASSET ROUND DESIGN",
     help: "pick a preview design at gate 1; batch A is queued when rentals are allowed",
-    ...pick(false, false),
+    ...pick("gate pick", false, false),
     line: picked,
   },
   "gate repick": {
     usage: "gate repick ASSET ROUND DESIGN",
     help: "pick again when the current pick already started: replaces it and stops its batch A, keeping its outputs",
-    ...pick(true, false),
+    ...pick("gate repick", true, false),
     line: picked,
   },
   "gate restore": {
     usage: "gate restore ASSET ROUND DESIGN",
     help: "make an earlier pick lead again; like repick, it replaces a pick that already started",
-    ...pick(true, true),
+    ...pick("gate restore", true, true),
     line: picked,
   },
   "review approve": {
@@ -968,7 +985,9 @@ ${helpOf(Object.values(COMMANDS))}
   --json          print JSON; the default when stdout is not a terminal
   --text          print the lines a person reads, also when stdout is not a terminal; --json wins over it
   --session NAME  the chat or session this call comes from: a decision is recorded as "owner, through session NAME";
-                  under FLEET_TASK the Task's name is used instead
+                  under FLEET_TASK the Task's name is recorded with it
+  --words TEXT    what the person said, quoted: a Fleet Task needs it with --session for an approval, a redo,
+                  a pick, an undo or a kept version, and both are recorded
 
 exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
       settings check whose report is not ok (the report still prints), 2 wrong usage or a config
