@@ -273,7 +273,7 @@ test("a batch cut short says why also while another run works", { skip }, async 
   try {
     await browser.until(`${rowOf("other")}?.dataset.standing === "running"`, "the other batch to run");
     const text = await browser.evaluate<string>(textOf(ROW));
-    assert.match(text, /ready to start.*its rented machine is deleted.*It starts with the next run/s);
+    assert.match(text, /ready to start.*its rented machine is deleted.*Start it once the run that works now ends/s);
   } finally {
     writeFileSync(release, "");
     await second.exited;
