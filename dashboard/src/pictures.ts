@@ -1,3 +1,4 @@
+import { alsoDecides } from "../../core/src/review-asks.ts";
 import { resolve } from "node:path";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
 import { recordedSteps } from "../../core/src/recorded-steps.ts";
@@ -123,6 +124,11 @@ type WaitingAsset = Waiting & { asset: string };
 
 const isAtAStep = (waiting: Waiting): waiting is WaitingAsset => waiting.asset !== undefined;
 
+function decidedWithIt(assets: AssetSteps[], { asset, batch, stage }: WaitingAsset) {
+  const run = assets.find(({ id }) => id === asset)?.runs.find((candidate) => candidate.batch === batch);
+  return run?.steps.find((step) => step.kind === "gate" && step.stage === stage && step.decidesToo)?.decidesToo ?? [];
+}
+
 function picturesWaiting(config: Config, assets: AssetSteps[], { asset, batch, stage }: WaitingAsset) {
   const run = assets.find(({ id }) => id === asset)?.runs.find((candidate) => candidate.batch === batch);
   const step = run?.steps.find((candidate) => candidate.kind === "stage" && candidate.stage === stage);
@@ -143,7 +149,11 @@ export function gatesWaiting(config: Config, { waiting }: Pick<Status, "waiting"
     id: stage,
     label: labels.get(stage) ?? stage,
     stages: [stage],
-    waiting: decisions.map((each) => ({ ...each, pictures: picturesWaiting(config, assets, each) })),
+    waiting: decisions.map((each) => ({
+      ...each,
+      pictures: picturesWaiting(config, assets, each),
+      decides_too: decidedWithIt(assets, each),
+    })),
   }));
 }
 
@@ -151,8 +161,9 @@ export const gateLines = (gates: ReturnType<typeof gatesWaiting>): string =>
   gates
     .flatMap(({ id, waiting }) => [
       `${id}: ${waiting.map(({ asset }) => asset).join(", ")}`,
-      ...waiting.flatMap(({ asset, pictures }) =>
-        pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
-      ),
+      ...waiting.flatMap(({ asset, pictures, decides_too }) => [
+        ...pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
+        ...decides_too.map((each) => `  ${asset}  approving ${id} ${alsoDecides(each)}`),
+      ]),
     ])
     .join("\n") || "no step waits for a decision";

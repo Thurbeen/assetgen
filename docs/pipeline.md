@@ -28,7 +28,7 @@ A step wears the icon of what it made, a picture or a 3D model, from `RESULT_ICO
 | Command | Prints |
 | --- | --- |
 | `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, and its batches in the words of `thurcast status`. |
-| `thurcast gate list` | Each step that waits for a decision, under the step's own name, first run first, and `no step waits for a decision` when none does. Every gate is the person's. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, unless a newer version [replaced](#what-review-asks-for) it, and count each asset once for its pictures and once for its models, as the Review queue does. |
+| `thurcast gate list` | Each step that waits for a decision, under the step's own name, first run first, and `no step waits for a decision` when none does. Every gate is the person's. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, unless a newer version [replaced](#what-review-asks-for) it, and count each asset once for its pictures and once for its models, as the Review queue does. Under a model it names each picture that the approval decides too, as `thurcast status` does. |
 | `thurcast status` | `no approval asked` on the line of a batch when none of its steps has an owner gate (`"approval": "none asked"` in the JSON). |
 
 ```console

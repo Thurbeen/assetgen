@@ -16,7 +16,7 @@ import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./rev
 import { missingFileOf } from "./missing-files.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
-import type { NotAsked } from "../../core/src/review-asks.ts";
+import type { DecidedToo, NotAsked } from "../../core/src/review-asks.ts";
 import { isLeftOut, waitsForAPerson, waitsInReview } from "../../core/src/undecided.ts";
 
 export type Modelled = { model?: string; preview?: ModelPreview };
@@ -31,6 +31,7 @@ export type InboxItem = {
   at: string | null;
   width: number | null;
   height: number | null;
+  decidesToo?: DecidedToo[];
 } & Modelled &
   DrawnFrom;
 export type ReplacedItem = InboxItem & Pick<NotAsked, "version" | "why"> & { missing?: string };
@@ -294,6 +295,7 @@ function readInbox(config: Config): Inbox {
     ...widestOf(config, imagesOf(run.steps, gate.stage)),
     ...modelled(outputsOf(run.steps, gate.stage)),
     ...drawnFromOf(asset.id, run, gate),
+    ...(gate.decidesToo ? { decidesToo: gate.decidesToo } : {}),
   });
   const missingIn = (asset: string, round: string, { notAsked, stage }: ReportStep): { missing?: string } => {
     const missing = notAsked?.why === "file missing" ? missingFileOf(config.store, asset, round, stage) : undefined;

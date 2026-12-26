@@ -1,3 +1,4 @@
+import { alsoDecides } from "./review-asks.ts";
 import { NAME } from "./compat.ts";
 import { PREVIEW_STAGE } from "./designs.ts";
 import type { RentalWait } from "./rental/schema.ts";
@@ -112,7 +113,10 @@ function decisionOf({ asset, run, step }: Placed): Waiting {
     return { ...about, what: "pick a design", next: `${NAME} gate pick ${asset} ${round} DESIGN` };
   if (step.gate === "qa")
     return { ...about, what: "pass or fail QA", next: `${NAME} review pass ${asset} ${round} ${stage}` };
-  return { ...about, what: "approve or redo", next: `${NAME} review approve ${asset} ${round} ${stage}` };
+  const what = ["approve or redo", ...(step.decidesToo ?? []).map((each) => `approving ${alsoDecides(each)}`)].join(
+    ", ",
+  );
+  return { ...about, what, next: `${NAME} review approve ${asset} ${round} ${stage}` };
 }
 
 export type RefusalCause = "stopped" | "limit" | "batch limit" | "agent cap" | "no stock" | "key" | "other";

@@ -24,6 +24,7 @@ export type NotAsked = {
 export type Continuation = { next: string } | { because: string };
 export const isNotContinued = ({ why }: Pick<NotAsked, "why">) => why === NOT_CONTINUED;
 export type PictureDecidedToo = StepOfRound & { void?: string };
+export type DecidedToo = PictureDecidedToo & { approves: boolean };
 export type ReviewItem = StepOfRound & {
   version: number | null;
   group: ResultType;
@@ -32,6 +33,12 @@ export type ReviewItem = StepOfRound & {
   picture?: PictureDecidedToo;
   settles?: PictureDecidedToo[];
 };
+export const alsoDecides = ({ approves, stage, round, void: why }: DecidedToo): string =>
+  `also ${approves ? "approves" : "settles"} ${stage} of ${round}${why ? ` (${why})` : ""}`;
+export const decidedToo = ({ picture, settles = [] }: Pick<ReviewItem, "picture" | "settles">): DecidedToo[] => [
+  ...(picture ? [{ ...picture, approves: true }] : []),
+  ...settles.map((step) => ({ ...step, approves: false })),
+];
 export type ReviewAsks = { asks: ReviewItem[]; asksNothing: (ReviewItem & NotAsked)[] };
 
 const filesOf = (names: string[]) => names.map((name) => ({ media: mediaOf(name) }));
@@ -64,6 +71,7 @@ export type UndecidedSteps = {
 const isDecided = ({ record }: VersionStep) => record.state === "approved" || record.state === "redo";
 
 const replacedBy = (by: number) => ({ by, why: `replaced by Version ${by}` as const });
+const decidedWith = (by: number) => ({ by, why: `decided with the 3D result of Version ${by}` as const });
 const askedAfter = (by: number) => ({ by, why: `asked after Version ${by}, which you keep` as const });
 
 function keptFirst(found: ReviewAsks, askedIfNewest: ReviewItem[], kept: AssetVersion): ReviewAsks {
@@ -129,28 +137,39 @@ function decidedTogether(found: ReviewAsks, versions: AssetVersion[], waiting: U
       if (item === picture) return [];
       return item === model ? [{ ...item, picture: itsPicture }] : [item];
     }),
-    asksNothing: [
-      ...found.asksNothing,
-      { ...picture, version, by, why: `decided with the 3D result of Version ${by}` },
-    ],
+    asksNothing: [...found.asksNothing, { ...picture, version, ...decidedWith(by) }],
   };
 }
 
-function sayingWhatItSettles({ asks, asksNothing }: ReviewAsks, versions: AssetVersion[]): ReviewAsks {
+function sayingWhatItSettles(
+  { asks, asksNothing }: ReviewAsks,
+  versions: AssetVersion[],
+  waiting: Undecided[],
+): ReviewAsks {
+  const beforeTheResult = waiting.filter(({ goesOn }) => goesOn !== undefined);
   const isAskedLater = ({ by, why }: NotAsked) => why === "file missing" || why === askedAfter(by).why;
+  const isAResultToDecide = (item: ReviewItem & NotAsked) =>
+    item.why !== "file missing" && !beforeTheResult.some(isSameStep(item));
+  const isWithItsModel = ({ by, why }: NotAsked) => why === decidedWith(by).why;
   const undecided = [...asks, ...asksNothing.filter(isAskedLater)];
+  const undecidedForAnother = [...undecided, ...asksNothing.filter(isWithItsModel)];
   const isSettledBy = (model: ReviewItem) => (item: ReviewItem) =>
     item.group === "2d" && item.gate !== "qa" && coveringVersion(versions, [model], item) !== undefined;
-  const settledWith = (model: ReviewItem) =>
+  const settledWith = (model: ReviewItem, open: ReviewItem[]) =>
     model.group === "3d" && model.gate !== "qa"
-      ? undecided.filter(isSettledBy(model)).map(({ round, stage }) => ({ round, stage }))
+      ? open.filter(isSettledBy(model)).map(({ round, stage }) => ({ round, stage }))
       : [];
-  return {
-    asks: asks.map((item) => {
-      const settles = settledWith(item);
+  const withWhatItSettles =
+    (open: ReviewItem[]) =>
+    <Item extends ReviewItem>(item: Item): Item => {
+      const settles = settledWith(item, open);
       return settles.length ? { ...item, settles } : item;
-    }),
-    asksNothing,
+    };
+  return {
+    asks: asks.map(withWhatItSettles(undecided)),
+    asksNothing: asksNothing.map((item) =>
+      isAResultToDecide(item) ? withWhatItSettles(undecidedForAnother)(item) : item,
+    ),
   };
 }
 
@@ -164,7 +183,7 @@ export function whatReviewAsks(
   const kept = versions.find(({ number }) => number === keptNumber);
   const upToKept = versions.filter(({ number }) => kept && number <= kept.number);
   const found = kept ? keptFirst(newest, whatTheNewestAsks(asset, upToKept, undecided).asks, kept) : newest;
-  return sayingWhatItSettles(decidedTogether(found, versions, undecided.waiting), versions);
+  return sayingWhatItSettles(decidedTogether(found, versions, undecided.waiting), versions, undecided.waiting);
 }
 
 function whatTheNewestAsks(
