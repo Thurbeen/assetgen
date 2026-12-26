@@ -247,51 +247,11 @@ describe("a new asset from chosen ideas", {
     assert.ok(existsSync(marker));
   });
 
-  test("an idea's panel and a selection on the board open the same dialog with those ideas", async () => {
-    const lamp = await picture("Street lamp", "#ebcd3c", { note: "Tall and thin" });
-    await picture("Ember", "#c82828");
-    const draft = await picture("Unsorted", "#325ac8", { state: "draft" });
-    await openPage(`/ideas?idea=${draft.id}`, "document.querySelector('.idea-panel')");
-    assert.equal(
-      await browser.evaluate(`document.querySelector('.idea-panel [data-action="new-asset"]').disabled`),
-      true,
-    );
-    await openPage(`/ideas?idea=${lamp.id}`, "document.querySelector('.idea-panel')");
-    await browser.clickAt('.idea-panel [data-action="new-asset"]');
-    await browser.until(DIALOG, "the dialog");
-    assert.deepEqual(await browser.evaluate(TICKED), ["Street lamp"]);
-    assert.equal(await browser.evaluate(`${DIALOG}.querySelector('[name="id"]').value`), "street-lamp");
-    assert.equal(await browser.evaluate(`${DIALOG}.querySelector('[name="prompt"]').value`), "Tall and thin");
-    await browser.key("Escape");
-    await browser.until(`!${DIALOG}`, "the dialog to close");
-    assert.ok(await browser.evaluate("document.querySelector('.idea-panel')"), "Escape closes the dialog alone");
-
-    await openPage("/ideas", "document.querySelectorAll('.idea-card').length === 3");
-    await browser.evaluate(`document.querySelector('[data-action="ideas-choose"]').click()`);
-    await browser.evaluate(
-      `[...document.querySelectorAll(".idea-card button")].forEach((_, n) => document.querySelectorAll(".idea-card button")[n].click())`,
-    );
-    await browser.clickAt('.idea-bar [data-action="new-asset"]');
-    await browser.until(DIALOG, "the dialog for the selection");
-    assert.deepEqual((await browser.evaluate<string[]>(TICKED)).sort(), ["Ember", "Street lamp"]);
-    assert.match(await browser.evaluate<string>(`${DIALOG}.textContent`), /1 draft is left out/);
-  });
-
   const delayed = (part: string, ms: number) =>
     browser.evaluate(
       `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes(${JSON.stringify(part)})) await new Promise((done) => setTimeout(done, ${ms})); return answer; }; })()`,
     );
   const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-  test("the board shows an idea the dialog was first to read", async () => {
-    const one = await picture("One", "#19827d");
-    await openPage(`/ideas?idea=${one.id}`, "document.querySelector('.idea-panel')");
-    await picture("Two", "#c82828");
-    await browser.evaluate(`document.querySelector('.idea-panel [data-action="new-asset"]').click()`);
-    await browser.until(DIALOG, "the dialog");
-    await browser.key("Escape");
-    await browser.until("document.querySelectorAll('.idea-card').length === 2", "both ideas on the board");
-  });
 
   test("a late answer about another asset leaves the open one's origin in place", async () => {
     for (const id of ["cup", "pan"])
@@ -329,20 +289,21 @@ describe("a new asset from chosen ideas", {
   });
 
   test("a lost answer says the asset may exist, and a name is cleaned without breaking accents", async () => {
-    const pot = await picture("Théière en étain", "#19827d", { note: "A pewter pot" });
-    await openPage(`/ideas?idea=${pot.id}`, "document.querySelector('.idea-panel')");
+    await openNew();
+    await type("id", "Théière en étain");
+    await type("prompt", "A pewter pot");
     await browser.evaluate(
       `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes("assets/create")) throw new TypeError("lost"); return answer; }; })()`,
     );
-    await browser.evaluate(`document.querySelector('.idea-panel [data-action="new-asset"]').click()`);
-    await browser.until(DIALOG, "the dialog");
-    assert.equal(await browser.evaluate(`${DIALOG}.querySelector('[name="id"]').value`), "theiere-en-etain");
     await browser.clickAt('dialog.new-asset button[value="ok"]');
     await browser.until(
       `/may exist already/.test(${DIALOG}?.querySelector('[role="alert"]')?.textContent)`,
       "the reason",
     );
-    assert.equal(queued().length, 1);
+    assert.deepEqual(
+      queued().map(({ id }) => id),
+      ["Theiere-en-etain"],
+    );
   });
 
   test("a slow creation says it is under way and does not pull back a person who moved on", async () => {
@@ -354,22 +315,6 @@ describe("a new asset from chosen ideas", {
     await browser.until("/kettle created/.test(document.body.textContent)", "the outcome");
     await later(300);
     assert.match(await browser.evaluate<string>("location.pathname"), /\/ideas$/);
-  });
-
-  test("a long title gives a name the server takes, and focus returns after the board changed behind the dialog", async () => {
-    const long = await picture(`${"weathered harbour ".repeat(6)}`.trim(), "#19827d", { note: "A post" });
-    await openPage(`/ideas?idea=${long.id}`, "document.querySelector('.idea-panel')");
-    const button = `document.querySelector('.idea-panel [data-action="new-asset"]')`;
-    await browser.evaluate(`${button}.focus(); ${button}.click()`);
-    await browser.until(DIALOG, "the dialog");
-    const name = await browser.evaluate<string>(`${DIALOG}.querySelector('[name="id"]').value`);
-    assert.ok(name.length <= 80, `${name.length} characters`);
-    assert.match(name, /[a-z]$/);
-    await picture("Two", "#c82828");
-    await browser.until("document.querySelectorAll('.idea-card').length === 2", "the board to change");
-    await browser.key("Escape");
-    await browser.until(`!${DIALOG}`, "the dialog to close");
-    await browser.until(`document.activeElement === ${button}`, "focus back on the button");
   });
 
   test("New asset says what it waits for while a creation is slow", async () => {

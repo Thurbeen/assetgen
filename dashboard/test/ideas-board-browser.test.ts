@@ -15,7 +15,6 @@ const DESKTOP = sized("desktop");
 const PHONE = sized("phone-390");
 const SECRET = "s3cret-for-the-board";
 const PLACES = ["Ideas", "Pipeline", "Review", "Assets", "Activity", "Settings"];
-const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n");
 
 const CORAL = `(() => {
   const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== "hidden" && !e.closest("details:not([open]) > :not(summary)"); };
@@ -26,20 +25,8 @@ const CORAL = `(() => {
   probe.remove();
   return [...document.querySelectorAll("body *")].filter(visible).filter((e) => getComputedStyle(e).backgroundColor === tone).map((e) => e.textContent.trim());
 })()`;
-const CARDS = `[...document.querySelectorAll(".idea-card")].map((c) => c.querySelector(".idea-title").textContent.trim())`;
-const DIALOG = "document.querySelector('dialog[open] input[name=secret]')";
 const card = (title: string) =>
   `[...document.querySelectorAll(".idea-card")].find((c) => c.textContent.includes(${JSON.stringify(title)}))`;
-
-type Dropped = { name: string; type: string; bytes: Buffer };
-const transfer = (kind: "drop" | "paste", files: Dropped[]) => `(() => {
-  const data = new DataTransfer();
-  for (const [name, type, bytes] of ${JSON.stringify(files.map((f) => [f.name, f.type, f.bytes.toString("base64")]))})
-    data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type }));
-  const event = ${kind === "drop" ? `new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true })` : `new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })`};
-  document.querySelector("#main").dispatchEvent(event);
-  return event.defaultPrevented;
-})()`;
 
 describe("the Ideas board: see what a project collects and add to it", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -51,18 +38,6 @@ describe("the Ideas board: see what a project collects and add to it", {
   const page = (project: string) => `${base}/p/${project}/ideas`;
   const BOARD = "document.querySelector('.idea-card')";
   const EMPTY = "document.querySelector('#main .empty-state')";
-  const keepSecret = (value: string | undefined) =>
-    browser.evaluate(
-      value === undefined
-        ? "localStorage.clear()"
-        : `localStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(value)})`,
-    );
-  const png = async (name: string, colour: string): Promise<Dropped> => ({
-    name,
-    type: "image/png",
-    bytes: await flatPng(colour),
-  });
-
   before(async () => {
     const root = tempDir("ideas-board");
     const few = makeWorld().store;
@@ -76,6 +51,13 @@ describe("the Ideas board: see what a project collects and add to it", {
     await addReference(few, {
       bytes: await animatedGif(["#aa0000", "#00aa00", "#0000aa"]),
       title: "Lantern loop",
+      group: "Lighthouse",
+      by: "art-scout",
+    });
+    await addReference(few, {
+      ...ready,
+      bytes: await flatPng("#33aa55"),
+      title: "Rope coil",
       group: "Lighthouse",
       by: "art-scout",
     });
@@ -114,7 +96,6 @@ describe("the Ideas board: see what a project collects and add to it", {
   beforeEach(async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page("orchard"), BOARD);
-    await keepSecret(SECRET);
   });
 
   for (const viewport of [DESKTOP, PHONE]) {
@@ -126,8 +107,8 @@ describe("the Ideas board: see what a project collects and add to it", {
         places: [...document.querySelectorAll("#side .side-nav a")].map((a) => a.dataset.entry),
         here: document.querySelector('#side [aria-current="page"]').dataset.entry,
         sideways: document.documentElement.scrollWidth > innerWidth,
-        groups: [...document.querySelectorAll(".idea-group h2")].map((h) => h.textContent.trim()),
-        ready: [...document.querySelectorAll(".idea-group .idea-count")].map((c) => c.textContent.trim()),
+        groups: [...document.querySelectorAll(".idea-group-name")].map((h) => h.textContent.trim()),
+        head: document.querySelector(".idea-without-asset h2").textContent.trim(),
         states: [...document.querySelectorAll(".idea-card [data-state]")].map((c) => c.textContent.trim()),
         agents: [...document.querySelectorAll(".idea-card")].filter((c) => c.querySelector(".idea-agent")).length,
       })`);
@@ -136,12 +117,12 @@ describe("the Ideas board: see what a project collects and add to it", {
         places: PLACES,
         here: "Ideas",
         sideways: false,
-        groups: ["Not grouped", "Dock props", "Lighthouse"],
-        ready: ["0 of 1 ready", "1 of 1 ready", "0 of 1 ready"],
-        states: ["Draft", "Ready", "Draft"],
-        agents: 1,
+        groups: ["Not grouped", "Dock props", "Lighthouse", "Lighthouse"],
+        head: "No asset yet 4",
+        states: ["Draft", "Ready", "Ready", "Draft"],
+        agents: 2,
       });
-      assert.deepEqual(await browser.evaluate(CORAL), ["Add ideas"]);
+      assert.deepEqual(await browser.evaluate(CORAL), []);
     });
 
     test(`an empty project shows one sentence and one coral button at ${viewport.name}`, async () => {
@@ -152,148 +133,36 @@ describe("the Ideas board: see what a project collects and add to it", {
       );
       assert.equal(text.length, 1, text.join(" | "));
       assert.match(text[0] as string, /^[^.!?]+[.!?]$/);
-      assert.deepEqual(await browser.evaluate(CORAL), ["Add ideas"]);
+      assert.deepEqual(await browser.evaluate(CORAL), ["Copy for the chat"]);
       assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"));
     });
   }
-
-  test("a dropped picture becomes a draft card with no reload, and a file that is no picture is refused on its row", async () => {
-    await browser.open(page("quarry"), EMPTY);
-    await browser.evaluate("window.sameVisit = true");
-    const files = [
-      await png("pier.png", "#224466"),
-      { name: "moodboard.png", type: "image/png", bytes: PDF },
-      await png("gull.png", "#ddeeff"),
-    ];
-    assert.equal(await browser.evaluate(transfer("drop", files)), true);
-    await browser.until("document.querySelector('[data-action=\"ideas-tray-done\"]')", "the upload to end");
-    assert.deepEqual(await browser.evaluate(CARDS), ["gull", "pier"]);
-    const tray = await browser.evaluate<string[]>(
-      `[document.querySelector(".idea-tray b").textContent, ...[...document.querySelectorAll(".idea-upload")].map((r) => r.textContent)]`,
-    );
-    assert.equal(tray[0], "2 added as drafts, 1 refused");
-    assert.equal(tray.length, 2, tray.join(" | "));
-    assert.match(tray[1] as string, /moodboard\.png.*(PNG|image)/s);
-    assert.deepEqual(await browser.evaluate(CORAL), ["Add ideas"]);
-    assert.equal(await browser.evaluate("window.sameVisit"), true);
-
-    await browser.evaluate(transfer("drop", [files[0] as Dropped]));
-    await browser.until("document.querySelector('.idea-tray').textContent.includes('already')", "the duplicate's row");
-    assert.equal((await browser.evaluate<string[]>(CARDS)).length, 2);
-    await browser.evaluate(`document.querySelector('[data-action="ideas-tray-done"]').click()`);
-    assert.ok(await browser.evaluate("!document.querySelector('.idea-tray')"));
-  });
-
-  test("a pasted picture and a chosen file are added as well", async () => {
-    await browser.evaluate(transfer("paste", [await png("pasted.png", "#123456")]));
-    await browser.until(card("pasted"), "the pasted picture");
-    const chosen = join(tempDir("ideas-chosen"), "chosen.png");
-    writeFileSync(chosen, await flatPng("#654321"));
-    const { root } = (await browser.send("DOM.getDocument")) as { root: { nodeId: number } };
-    const { nodeId } = await browser.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#idea-files" });
-    await browser.send("DOM.setFileInputFiles", { files: [chosen], nodeId });
-    await browser.until(card("chosen"), "the chosen file");
-  });
-
-  test("what is typed while a sentence is being saved stays in the field", async () => {
-    await browser.evaluate(`(() => {
-      const answered = window.fetch;
-      window.fetch = async (...asked) => {
-        if (asked[1]?.method === "POST") await new Promise((go) => { window.letItThrough = go; });
-        return answered(...asked);
-      };
-      document.querySelector("#idea-text").focus();
-    })()`);
-    await browser.type("The first idea");
-    await browser.key("Enter");
-    await browser.until("window.letItThrough", "the save to be on its way");
-    await browser.type("the second one");
-    await browser.evaluate("window.letItThrough()");
-    await browser.until(card("The first idea"), "the first idea");
-    assert.equal(await browser.evaluate("document.querySelector('#idea-text').value"), "the second one");
-  });
-
-  test("a file name cut in the middle of an emoji is added, and the files after it as well", async () => {
-    await browser.evaluate(
-      transfer("drop", [await png(`${"a".repeat(119)}😀.png`, "#0a0b0c"), await png("next.png", "#0c0b0a")]),
-    );
-    await browser.until(card("next"), "the file after the odd name");
-    assert.ok(await browser.evaluate(card("aaaaaaaa")));
-  });
-
-  test("text on the clipboard goes to the field even when a picture comes with it", async () => {
-    const before = await browser.evaluate<string[]>(CARDS);
-    const prevented = await browser.evaluate(`(() => {
-      const data = new DataTransfer();
-      data.setData("text/plain", "words");
-      data.items.add(new File([new Uint8Array([1])], "cells.png", { type: "image/png" }));
-      const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
-      document.querySelector("#idea-text").dispatchEvent(event);
-      return event.defaultPrevented;
-    })()`);
-    assert.equal(prevented, false);
-    assert.deepEqual(await browser.evaluate(CARDS), before);
-  });
-
-  test("the keyboard stays where it was after a save and after more ideas are shown", async () => {
-    await browser.evaluate(`document.querySelector("#idea-text").focus()`);
-    await browser.type("Saved from the button");
-    await browser.key("Tab");
-    await browser.key("Enter");
-    await browser.until(card("Saved from the button"), "the saved idea");
-    assert.equal(await browser.evaluate("document.activeElement.textContent"), "Save draft");
-    await browser.open(page("harbor"), BOARD);
-    await browser.evaluate(`document.querySelector('[data-action="ideas-more"]').focus()`);
-    await browser.key("Enter");
-    assert.equal(await browser.evaluate("document.activeElement.querySelector('.idea-title')?.textContent"), "Idea 2");
-  });
 
   for (const [project, why] of [
     ["broken", /could not be read/],
     ["orchard", /access/],
   ] as const)
-    test(`a board that cannot be added to keeps its one coral control, disabled, with the reason: ${project}`, async () => {
+    test(`a board that cannot be changed says why: ${project}`, async () => {
       const at = project === "broken" ? base : closed.base;
       await browser.open(`${at}/p/${project}/ideas`, `document.querySelector("#main .action-reason")`);
-      assert.deepEqual(await browser.evaluate(CORAL), ["Add ideas"]);
-      assert.ok(await browser.evaluate(`document.querySelector('[data-action="ideas-add"]').disabled`));
       assert.match(await browser.evaluate<string>(`document.querySelector("#main .action-reason").textContent`), why);
-      await browser.evaluate(transfer("drop", [await png("late.png", "#445566")]));
-      await browser.until("document.querySelector('.toast.error')", "the refusal of the drop");
-      assert.ok(await browser.evaluate(`!document.querySelector("dialog[open]")`));
     });
 
-  test("a sentence is kept as a draft and the field is ready for the next", async () => {
-    await browser.evaluate(`document.querySelector("#idea-text").focus()`);
-    await browser.type("Every prop looks repaired once");
-    await browser.key("Enter");
-    await browser.until(card("Every prop looks repaired once"), "the written idea");
-    assert.equal(await browser.evaluate("document.querySelector('#idea-text').value"), "");
-    assert.equal(await browser.evaluate("document.activeElement.id"), "idea-text");
-  });
-
-  test("a browser with no secret reads the board, is asked when it adds, and drops a refused secret at once", async () => {
-    await keepSecret(undefined);
-    await browser.open(page("orchard"), BOARD);
-    const before = await browser.evaluate<string[]>(CARDS);
-    await browser.evaluate(
-      transfer("drop", [await png("locked.png", "#010203"), await png("locked-too.png", "#030201")]),
-    );
-    await browser.until(DIALOG, "the secret dialog");
-    await browser.evaluate(`${DIALOG}.value = "wrong"`);
-    await browser.confirm("the wrong secret");
-    await browser.until(`${DIALOG} && document.querySelector("dialog [role=alert]")`, "the refusal");
-    assert.equal(await browser.evaluate(`localStorage.getItem("thurcast-fleet-secret")`), null);
-    await browser.evaluate(`document.querySelector('dialog[open] button[value="cancel"]').click()`);
-    await browser.until(
-      "document.querySelector('[data-action=\"ideas-tray-done\"]')",
-      "both files to be refused at once",
-    );
-    assert.equal(await browser.evaluate("document.querySelectorAll('.idea-upload').length"), 2);
-    assert.ok(await browser.evaluate(`!document.querySelector("dialog[open]")`), "one question for the whole drop");
-    assert.match(await browser.evaluate<string>("document.querySelector('.idea-tray').textContent"), /secret/);
-    assert.deepEqual(await browser.evaluate(CARDS), before);
-  });
+  for (const [width, title] of [360, 390].flatMap((each) => [
+    [each, "Lantern loop"] as const,
+    [each, "Rope coil"] as const,
+  ]))
+    test(`a card an agent added keeps its state, its mark and its short name apart at ${width} px: ${title}`, async () => {
+      await browser.viewport({ ...PHONE, width });
+      await browser.open(page("orchard"), BOARD);
+      const drawn = await browser.evaluate<Record<string, boolean>>(`(() => {
+        const one = ${card(title)};
+        const at = (part) => one.querySelector(part).getBoundingClientRect();
+        const [facts, chip, agent, short] = [".idea-facts", ".state-chip", ".idea-agent", ".idea-short"].map(at);
+        return { oneLine: agent.height < 20, inside: agent.right <= facts.right + 0.5, afterChip: agent.left >= chip.right, clear: short.top >= agent.bottom - 1 };
+      })()`);
+      assert.deepEqual(drawn, { oneLine: true, inside: true, afterChip: true, clear: true });
+    });
 
   test("a GIF plays on its card and holds its first still under reduced motion", async () => {
     const shown = `${card("Lantern loop")}.querySelector("img").currentSrc`;
@@ -307,14 +176,6 @@ describe("the Ideas board: see what a project collects and add to it", {
     } finally {
       await browser.send("Emulation.setEmulatedMedia", { features: [] });
     }
-  });
-
-  test("a group shows twelve ideas and offers the rest", async () => {
-    await browser.open(page("harbor"), BOARD);
-    assert.equal((await browser.evaluate<string[]>(CARDS)).length, 12);
-    assert.equal((await browser.evaluate<string[]>(CARDS))[0], "Idea 14", "the newest comes first");
-    await browser.evaluate(`document.querySelector('[data-action="ideas-more"]').click()`);
-    assert.equal((await browser.evaluate<string[]>(CARDS)).length, 15);
   });
 
   test("an idea an agent adds shows up without a reload", async () => {

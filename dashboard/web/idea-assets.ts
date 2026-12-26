@@ -137,7 +137,7 @@ export const assetsOf = (idea: Idea) => tilesOf([idea], "");
 
 export function assetsBeside(group: string, members: Idea[], words: string): string {
   const tiles = tilesOf(members, words);
-  if (!tiles.length) return `<p class="idea-no-asset muted">no asset yet</p>`;
+  if (!tiles.length) return "";
   const few = phone.matches ? TILES_SHOWN_ON_A_PHONE : TILES_SHOWN;
   const open = openGroups.has(group);
   const more =
