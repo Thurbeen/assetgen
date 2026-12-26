@@ -145,6 +145,7 @@ describe("Assets: the row of versions under the picture", {
         return points.map(([x, y]) => document.elementFromPoint(x, y)).filter((e) => !e?.closest('.asset-lit')).map((e) => e?.className ?? 'none');
       })()`);
       assert.deepEqual(covered, []);
+      await browser.until(`${CORAL}.length > 0`, "the page at rest");
       const coral = await browser.evaluate<string[]>(CORAL);
       assert.equal(coral.length, 1, coral.join(" | "));
       for (const version of [5, 4, 3, 2, 1]) {
@@ -324,10 +325,12 @@ describe("Assets: the row of versions under the picture", {
   test("a version made at noon UTC stands on the reader's own day", async () => {
     const day = "document.querySelector('.version-entry[data-version=\"1\"] small').textContent";
     await browser.send("Emulation.setTimezoneOverride", { timezoneId: "Pacific/Kiritimati" });
-    await open(LAPTOP, "asset=lantern");
-    assert.match(await browser.evaluate(day), /^13 Dec/);
-    await browser.send("Emulation.setTimezoneOverride", { timezoneId: "" });
-    await open(LAPTOP, "asset=lantern");
+    try {
+      await open(LAPTOP, "asset=lantern");
+      assert.match(await browser.evaluate(day), /^13 Dec/);
+    } finally {
+      await browser.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    }
   });
 
   test("a model keeps a stage of 300 px above the row on a phone", async () => {
@@ -445,28 +448,34 @@ const LATE_CONNECTION = `{
       super();
       window.goLive = () => {
         const live = new Live(address);
-        live.onopen = () => this.onopen?.();
+        live.onopen = () => {
+          this.onopen?.();
+          window.isLive = true;
+        };
       };
     }
     close() {}
   };
 }`;
 
-const LATE_LINE_ONLY = `{
+const lateAnswer = (path: string) => `{
   const ask = window.fetch;
+  const held = [];
   let isHeld = true;
   window.fetch = async (...asked) => {
     const answer = await ask(...asked);
-    if (!isHeld || !String(asked[0]?.url ?? asked[0]).includes("/api/asset-versions?")) return answer;
+    if (!isHeld || !String(asked[0]?.url ?? asked[0]).includes(${JSON.stringify(path)})) return answer;
     await new Promise((resolve) => {
+      held.push(resolve);
       window.letGo = () => {
         isHeld = false;
-        resolve();
+        for (const release of held) release();
       };
     });
     return answer;
   };
 }`;
+const LATE_LINE_ONLY = lateAnswer("/api/asset-versions?");
 const LATE_LINE = `${LATE_LINE_ONLY}
 {
   const Live = window.EventSource;
@@ -556,8 +565,9 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
   const showsStill = (version: number) => `${ROW} && ${small(version)}.includes('&still=') && ${says(version)} === ''`;
 
   test("a still that is ready before the live connection opens shows once it does", async () => {
-    blender.hold();
+    await browser.open("about:blank", "true");
     await addModel("late-lamp", { hasPicture: true });
+    blender.hold();
     await browser.viewport(LAPTOP);
     await withScript(LATE_CONNECTION, async () => {
       await browser.open(`${assets}?type=3d&asset=late-lamp`, `${ROW} && ${small(1)} && Boolean(window.goLive)`);
@@ -571,12 +581,14 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
   });
 
   test("a still drawn while the line is on its way shows when the line arrives", async () => {
-    blender.hold();
+    await browser.open("about:blank", "true");
     await addModel("slow-bell", { hasPicture: true });
+    blender.hold();
     await withScript(LATE_LINE, async () => {
       const card = `document.querySelector('.asset-tile[data-asset="slow-bell"]')`;
       await browser.open(`${assets}?type=3d`, `${card} && window.isLive`);
       await browser.evaluate(`${card}.scrollIntoView({ block: "center" })`);
+      await browser.until(`${card}.querySelector('img')?.naturalWidth > 0`, "the picture of the card");
       await browser.evaluate(`(${card}.querySelector('a') ?? ${card}).click()`);
       await browser.until("Boolean(window.letGo)", "the line to be held");
       blender.release();
@@ -587,8 +599,9 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
   });
 
   test("a line that arrives after the connection opened still gets a still made before it", async () => {
-    blender.hold();
+    await browser.open("about:blank", "true");
     await addModel("slow-cup", { hasPicture: true });
+    blender.hold();
     await withScript(`${LATE_CONNECTION}\n${LATE_LINE_ONLY}`, async () => {
       await browser.open(`${assets}?type=3d&asset=slow-cup`, "Boolean(window.goLive) && Boolean(window.letGo)");
       blender.release();
@@ -596,7 +609,7 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
       await fetch(await browser.evaluate<string>(`${drawn}.src`));
       await stillIsMade("slow-cup", 2);
       await browser.evaluate("window.goLive()");
-      await pause(500);
+      await browser.until("window.isLive", "the live connection");
       await browser.evaluate("window.letGo()");
       await browser.until(showsStill(2), "the still of Version 2");
     });
@@ -606,6 +619,47 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
     await addModel("plain-key", { hasPicture: false });
     await browser.open(`${assets}?type=3d&asset=plain-key`, ROW);
     await browser.until(showsStill(1), "the still of Version 1", 20_000);
+  });
+
+  test("a version whose model is gone is not said to be missing while its still is looked for", async () => {
+    const outside = scratchFolder();
+    for (const shade of [30, 220]) {
+      const still = writePng(outside, `still-${shade}`, 48, 48, () => [0, shade, shade, 255]);
+      const model = await writeGlb(outside, `ring-${shade}`, [cube()], { translation: [0, shade, shade] });
+      const { round } = answer<{ round: string }>(
+        at,
+        ...["asset", "add-model", "brass-ring", model, "--still", still, "--kind", "prop"],
+      );
+      rmSync(join(at.world.store, "brass-ring", "game", round, "model.glb"));
+    }
+    await withScript(lateAnswer("/api/asset-steps?"), async () => {
+      await browser.open(`${assets}?type=2d&asset=brass-ring`, `${ROW} && Boolean(window.letGo)`);
+      const hero = "document.querySelector('.asset-hero .asset-lit').textContent";
+      assert.equal(await browser.evaluate(hero), "Loading the version…");
+      await browser.evaluate("window.letGo()");
+      await browser.until(`${PICTURE}.includes('still.png')`, "the still of Version 2");
+    });
+  });
+
+  test("a still that settled earlier gives way to a newer answer, and the next one is taken", async () => {
+    await browser.open(`${assets}?type=3d&asset=${REMADE}`, ROW);
+    const shown = await browser.evaluate<string[]>(`(async () => {
+      const row = await import("/version-row.js");
+      const path = "tin-cup/dense/r1/mesh.glb";
+      const waiting = { address: "/thumb/tin-cup?w=160&from=drawing", tag: "a", shows: "picture" };
+      const read = async () => ({
+        versions: [{ results: [{ tries: [{ path, small: { ...waiting }, says: "yet" }] }] }],
+      });
+      const shows = () => row.lineOf("tin-cup").versions[0].results[0].tries[0].small.address;
+      row.showStillInLine(path, { shows: "picture", address: "/drawing", tag: "a", says: "failed" });
+      await row.loadLine("tin-cup", true, read);
+      const seen = [shows()];
+      row.showStillInLine(path, { shows: "picture", address: "/drawing", tag: "a", says: "failed" });
+      seen.push(shows());
+      row.showStillInLine(path, { shows: "model", address: "/still", tag: "b", says: null });
+      return [...seen, shows()];
+    })()`);
+    assert.deepEqual(shown, ["/thumb/tin-cup?w=160&from=drawing", "/drawing", "/still"]);
   });
 
   test("a recorded still that is gone is never asked for as the large picture", async () => {

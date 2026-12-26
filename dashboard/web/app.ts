@@ -2764,7 +2764,13 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
   const line = lineOf(id);
   const files = line && entry && [modelIn(line, entry, []), pictureIn(entry, null), recordedStill(id, entry)];
   const hasFile = files?.some((file) => file !== undefined);
-  if (entry && !hasFile) return hero(`<div class="asset-lit no-result"><p>${esc(noResultText(entry))}</p></div>`);
+  if (entry && !hasFile) {
+    const isListed = entry.results.some(({ tries }) => tries.some(({ path }) => path === entry.preview));
+    const mayHaveStill = entry.preview !== null && !isListed;
+    const isLookedFor = mayHaveStill && !shownVersions(id)?.steps.has(entry.version);
+    const looking = stepsProblem ? "" : "Loading the version…";
+    return hero(`<div class="asset-lit no-result"><p>${esc(isLookedFor ? looking : noResultText(entry))}</p></div>`);
+  }
   const { pictures: current, first } = versionPictures(id, drawn);
   lightboxGroups.gallery = current.map((i) => ({
     src: img(i.path),

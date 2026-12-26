@@ -77,7 +77,7 @@ export const loadLine = (asset: string, force: boolean, read: Read) =>
     asset,
     force,
     async () => ({
-      line: withSettledPreviews(await read<AssetLine>(`/api/asset-versions?asset=${encodeURIComponent(asset)}`)),
+      line: withDrawnStills(await read<AssetLine>(`/api/asset-versions?asset=${encodeURIComponent(asset)}`)),
     }),
     {},
   );
@@ -86,23 +86,28 @@ const isBeingDrawn = ({ small }: Try) =>
   small?.shows === "nothing" ||
   (small?.shows === "picture" && new URL(small.address, location.href).searchParams.has("from"));
 
-const settledPreviews = new Map<string, ModelPreview>();
+const drawnStills = new Map<string, ModelPreview>();
+const triesOfLine = ({ versions }: AssetLine) =>
+  versions.flatMap(({ results }) => results.flatMap(({ tries }) => tries));
 
-function withSettledPreviews(line: AssetLine): AssetLine {
-  for (const each of line.versions.flatMap(({ results }) => results.flatMap(({ tries }) => tries))) {
-    const settled = settledPreviews.get(each.path);
-    if (!settled || !isBeingDrawn(each)) continue;
-    const { address, tag, shows, says } = settled;
-    each.small = address === null ? null : { address, tag, shows };
-    each.says = says ?? undefined;
+function show(each: Try, { address, tag, shows, says }: ModelPreview) {
+  each.small = address === null ? null : { address, tag, shows };
+  each.says = says ?? undefined;
+}
+
+function withDrawnStills(line: AssetLine): AssetLine {
+  for (const each of triesOfLine(line)) {
+    const drawn = drawnStills.get(each.path);
+    if (drawn && isBeingDrawn(each)) show(each, drawn);
   }
   return line;
 }
 
 export function showStillInLine(model: string, preview: ModelPreview) {
-  settledPreviews.set(model, preview);
+  if (preview.shows === "model") drawnStills.set(model, preview);
+  else drawnStills.delete(model);
   const line = openedLine.last()?.line;
-  if (line) withSettledPreviews(line);
+  for (const each of line ? triesOfLine(line) : []) if (each.path === model) show(each, preview);
 }
 
 export const awaitsStill = (asset: string) =>
