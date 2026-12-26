@@ -2502,7 +2502,8 @@ function shownNumber(asset: string): number | undefined {
   const needsTheSteps = asked.version === null && (asked.model !== null || asked.stage !== null);
   if (needsTheSteps && !versionsOfAsset(asset)) return undefined;
   const versions = (line ?? found)?.versions.map(({ version }) => version) ?? [];
-  return chosenVersion({ versions, current: line?.current ?? null, held: found?.held ?? [] }, asked);
+  const current = line ? line.current : (found?.opensOn ?? null);
+  return chosenVersion({ versions, current, held: found?.held ?? [] }, asked);
 }
 
 const shownEntry = (asset: string): LineEntry | undefined =>
@@ -2648,6 +2649,15 @@ type ModelFile = Pick<StepFile, "name" | "path" | "url">;
 const recordedModels = (asset: string): ModelVersion[] =>
   state.timelineOf === asset && typeof state.timeline === "object" ? state.timeline.models : [];
 
+function waitsInVersion(asset: string, number: number): boolean {
+  const { state: standing, stage, round } = boardRow(asset) ?? {};
+  const held = versionsOfAsset(asset)?.held ?? [];
+  return (
+    standing === "waiting-for-you" &&
+    held.some((each) => each.version === number && each.step === stage && each.round === round)
+  );
+}
+
 function rowOf(asset: string, shownFile: string | undefined): string {
   const line = lineOf(asset);
   const entry = shownEntry(asset);
@@ -2660,7 +2670,7 @@ function rowOf(asset: string, shownFile: string | undefined): string {
     line,
     shown: entry.version,
     shownFile,
-    waitsForYou: assetStations(asset).some(({ chip }) => chip === "waiting-for-you"),
+    waitsForYou: waitsInVersion(asset, entry.version),
     compareWithCurrent: isComparable && isOlder ? hrefHere({ compare: pairText(entry.version, current) }) : undefined,
     links: {
       version: (version) => hrefHere({ ...other, version: String(version) }),

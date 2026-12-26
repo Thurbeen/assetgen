@@ -84,6 +84,7 @@ export type AssetVersions = {
   asset: string;
   versions: ShownVersion[];
   held: HeldStep[];
+  opensOn?: number | null;
   steps: Map<number, StepFacts[]>;
   problem?: string;
 };
@@ -124,21 +125,24 @@ const openedVersions = latestAnswer<AssetVersions>();
 export const versionsOfAsset = openedVersions.of;
 export const forgetVersions = openedVersions.forget;
 
-async function readVersions(asset: string, version: number | undefined, kept: Map<number, StepFacts[]>, read: Read) {
+type Known = Pick<AssetVersions, "opensOn" | "steps">;
+
+async function readVersions(asset: string, version: number | undefined, known: Known, read: Read) {
   const query = `/api/asset-steps?asset=${encodeURIComponent(asset)}${version === undefined ? "" : `&version=${version}`}`;
   const { versions, held, version: answered, steps } = await read<AssetStepsReport>(query);
-  return { asset, versions, held, steps: new Map([...kept, [answered ?? 0, steps]]) };
+  const opensOn = version === undefined ? answered : known.opensOn;
+  return { asset, versions, held, opensOn, steps: new Map([...known.steps, [answered ?? 0, steps]]) };
 }
 
 let outdatedSteps: Map<number, StepFacts[]> | undefined;
 
 export function loadVersions(asset: string, version: number | undefined, force: boolean, read: Read) {
   const held = openedVersions.of(asset);
-  const known = held?.steps;
-  const readNamed = () => readVersions(asset, version, kept, read);
-  const readAny = () => readVersions(asset, undefined, kept, read);
-  if (force) outdatedSteps = known;
-  const kept = known && known !== outdatedSteps ? known : new Map<number, StepFacts[]>();
+  if (force) outdatedSteps = held?.steps;
+  const steps = held && held.steps !== outdatedSteps ? held.steps : new Map<number, StepFacts[]>();
+  const known = { opensOn: held?.opensOn, steps };
+  const readNamed = () => readVersions(asset, version, known, read);
+  const readAny = () => readVersions(asset, undefined, known, read);
   return openedVersions.load(
     asset,
     force,

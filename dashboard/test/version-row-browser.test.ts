@@ -764,9 +764,9 @@ describe("Assets: the row with a version a person keeps", {
   const keep = (version: number) => keepVersion(world.store, "anvil", { version, kept_by: "owner", was: 3 });
   const MARKED = "document.querySelector('.version-entry.is-current b')?.textContent";
   const SAYS = "document.querySelector('.version-reading').textContent";
-  const open = async (named: string, version: number) => {
-    const { pathname } = new URL(await browser.evaluate<string>("location.href"));
-    await browser.open(`${dashboard.base}${pathname}?type=2d&asset=anvil${named}`, `${ROW} && ${isShown(version)}`);
+  const addressOf = (asset: string) => `${dashboard.base}/p/demo/assets?type=2d&asset=${asset}`;
+  const open = async (named: string, version: number, asset = "anvil") => {
+    await browser.open(`${addressOf(asset)}${named}`, `${ROW} && ${isShown(version)}`);
     await browser.until(`${STEPS}.length > 0`, "the steps of the version on show");
   };
 
@@ -774,9 +774,6 @@ describe("Assets: the row with a version a person keeps", {
     dashboard = await startDashboard(["--config", configFileOf(world)], { env: world.env });
     browser = await Browser.launch(chromium as string);
     await browser.viewport(LAPTOP);
-    await browser.open(dashboard.base, `document.querySelector('.side-nav a[href$="/assets"]')`);
-    await browser.evaluate(`document.querySelector('.side-nav a[href$="/assets"]').click()`);
-    await browser.until("location.pathname.endsWith('/assets')", "the Assets page");
   });
 
   after(async () => {
@@ -804,5 +801,29 @@ describe("Assets: the row with a version a person keeps", {
     await open("&version=3", 3);
     assert.match(await browser.evaluate<string>(SAYS), /asked after Version 2, which you keep/);
     assert.doesNotMatch(await browser.evaluate<string>(SAYS), /waits for your review/);
+  });
+
+  test("a version that waits says so also when a newer one failed", async () => {
+    await open("", 2, "oil-lamp");
+    assert.match(await browser.evaluate<string>(SAYS), /checked, waits for your review/);
+    await open("&version=3", 3, "oil-lamp");
+    assert.doesNotMatch(await browser.evaluate<string>(SAYS), /waits for your review/);
+  });
+
+  test("the kept version is on show also when the line of versions cannot be read", async () => {
+    keep(2);
+    const fails = `() => Response.json({ error: "the store is away" }, { status: 500 })`;
+    const script = (await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: changedAnswer("/api/asset-versions?", fails),
+    })) as { identifier: string };
+    try {
+      await browser.open(addressOf("anvil"), `${STEPS}.length > 0`);
+      const view = await browser.evaluate<string>("document.querySelector('.asset-view').textContent");
+      assert.match(view, /The versions could not be read/);
+      assert.match(await browser.evaluate<string>("document.querySelector('.version-full').textContent"), /Version 2/);
+      assert.doesNotMatch(view, /has no picture of its own/);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.identifier });
+    }
   });
 });

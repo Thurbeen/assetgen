@@ -153,7 +153,8 @@ describe("the Direction tab", {
     assert.match(withTwo.said, /^3 ready ideas\. 2 ideas lead direction v3\. 0 drafts/);
     await proposeDirection(store, RULES, by);
     await lead("Kettle", "#705030");
-    assert.doesNotMatch((await both(3)).said, /changed since/);
+    await openTab(`document.querySelector('.direction-card[data-version="4"]')`);
+    assert.doesNotMatch(await browser.evaluate<string>(topLine), /changed since/);
   });
 
   test("with no direction the tab says so and gives the commands, with a copy for the chat", async () => {
