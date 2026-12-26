@@ -28,9 +28,9 @@ const rentedRun = (rents: Rents | undefined, batch: string, step: FailedStep) =>
     ? `. <b>${costSaid(rents)}.</b>${movedToARentedMachine(step, rents)} The dry run shows the estimate first and rents nothing: <code class="mono">${esc(`thurcast batch run ${batch} --dry-run`)}</code>`
     : "";
 
-const sinceMade = (asset: string, { redone_by: newer }: FailedBatch) =>
+const newerResults = ({ name, redone_by: newer }: FailedBatch) =>
   newer
-    ? `Batch ${esc(newer)} has since made a result of the same kind for ${esc(asset)}: run the old one only if you still need it. `
+    ? `What failed in ${esc(name)} has newer results of the same kind, for example in batch ${esc(newer)}: run the old one only if you still need it. `
     : "";
 
 function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: FailedStep[]) {
@@ -45,6 +45,6 @@ function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: Fa
 
 export function failedStepNext(asset: string, batch: FailedBatch, step: FailedStep, steps: FailedStep[]): string {
   return step.state === "failed"
-    ? `<p class="failed-next" data-failed-next>${sinceMade(asset, batch)}${nextFor(asset, batch, step, steps)}</p>`
+    ? `<p class="failed-next" data-failed-next>${newerResults(batch)}${nextFor(asset, batch, step, steps)}</p>`
     : "";
 }

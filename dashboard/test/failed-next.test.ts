@@ -82,7 +82,10 @@ test("a batch that was only redone is still offered, with the newer batch and th
   const rents = { cost: 0.3, steps: ["shape"] };
   const redone = { name: "lamps-1", standing: "failed", rents, redone_by: "lamps-2" };
   const said = failedStepNext("lamp", redone, torn, [torn]);
-  assert.match(said, /Batch lamps-2 has since made a result of the same kind for lamp/);
+  assert.match(
+    said,
+    /What failed in lamps-1 has newer results of the same kind, for example in batch lamps-2: run the old one only if/,
+  );
   assert.match(said, /thurcast batch run lamps-1<\/code>.*costs money, about \$0\.30/);
-  assert.match(failedStepNext("lamp", redone, check, [made, check]), /lamps-2 has since.*batch rerun lamp shape/);
+  assert.match(failedStepNext("lamp", redone, check, [made, check]), /in batch lamps-2: .*batch rerun lamp shape/);
 });
