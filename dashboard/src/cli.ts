@@ -103,6 +103,7 @@ export const OPTIONS = {
   placement: { type: "string" },
   "new-seed": { type: "boolean" },
   request: { type: "string" },
+  what: { type: "string" },
   sheet: { type: "boolean" },
   again: { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
@@ -135,6 +136,7 @@ const TAKEN_BY: Record<string, string[]> = {
   from: ["step run", "asset regenerate"],
   "new-seed": ["asset regenerate"],
   request: ["asset regenerate"],
+  what: ["review redo"],
   input: ["step run"],
   placement: ["step run"],
   sheet: ["asset compare"],
@@ -201,8 +203,9 @@ const review = (decision: string) =>
       stage,
       decision,
       comment: values.comment ?? "",
+      ...(values.what === undefined ? {} : { what: values.what }),
       ...(values.seed === undefined ? {} : { seed: Number(values.seed) }),
-      ...(values.try === undefined ? {} : { try: Number(values.try) }),
+      ...(values.try === undefined || values.try === "best" ? {} : { try: Number(values.try) }),
     }),
   );
 
@@ -240,7 +243,9 @@ const picked = withForecast((result: { batch: string | null; waiting?: string },
 
 const batchQueued = withForecast((result: { batch: string }, titleOf) => `batch ${titleOf(result.batch)} queued`);
 
-const decided = withForecast((result: { decision: string }) => result.decision);
+const decided = withForecast(({ decision, still_stopped: batch }: { decision: string; still_stopped?: string }) =>
+  batch ? `${decision}; batch ${batch} is still stopped: ${NAME} batch resume ${batch}` : decision,
+);
 
 export const COMMANDS: Record<string, Command> = {
   capabilities: {
@@ -416,13 +421,13 @@ export const COMMANDS: Record<string, Command> = {
   },
   "review approve": {
     usage: "review approve ASSET ROUND STAGE",
-    help: "approve a stage [--comment TEXT] [--seed N at gate 2] [--try N for the winner]",
+    help: "approve a stage [--comment TEXT] [--seed N at gate 2] [--try N, or --try best, for the winner]; a step that is neither the picture nor the 3D result is the caller's own choice: it needs --comment, is recorded under the caller's name, and is no approval",
     ...review("approved"),
     line: decided,
   },
   "review redo": {
-    usage: "review redo ASSET ROUND STAGE",
-    help: "send a stage back to be redone [--comment TEXT]",
+    usage: "review redo ASSET [ROUND] [STAGE]",
+    help: "send a stage back to be redone [--comment TEXT], or with --what picture or --what model the picture or the 3D result that Review asks about, else the newest one; neither approves the other",
     ...review("redo"),
     line: decided,
   },

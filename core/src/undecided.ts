@@ -14,8 +14,11 @@ export const isUndecidedGate = (steps: SeenStep[], step: SeenStep): boolean =>
 const isUndecided = (run: SeenRun, step: SeenStep): boolean =>
   !ENDED.has(run.state) && isUndecidedGate(run.steps, step);
 
-export const waitsForAPerson = (run: SeenRun, step: SeenStep): boolean =>
+export const waitsInReview = (run: SeenRun, step: SeenStep): boolean =>
   step.notAsked === undefined && isUndecided(run, step);
+
+export const waitsForAPerson = (run: SeenRun, step: SeenStep): boolean =>
+  step.gate !== "qa" && waitsInReview(run, step);
 
 export const isLeftOut = (run: SeenRun, step: SeenStep): boolean =>
   step.notAsked !== undefined && isUndecided(run, step);

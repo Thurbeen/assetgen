@@ -7,6 +7,7 @@ import { designsIn, PREVIEW_STAGE } from "../designs.ts";
 import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "../seeds.ts";
 import { assertRunnerStore, PIPELINE, Refusal } from "./queue.ts";
 import { keepApprovedImages } from "../bulk.ts";
+import { isAnAgentsChoice } from "../decided-by.ts";
 
 export type ReviewRequest = Pick<Review, "asset" | "round" | "stage" | "decision" | "comment" | "by">;
 
@@ -40,7 +41,7 @@ export function recordReview(
   const entry: Review = { ...request, outputs: { ...record.outputs }, at: at.toISOString() };
   const path = join(store, PIPELINE, "reviews.json");
   writeJsonAtomic(path, parseReviews({ version: 2, entries: [...readReviews(store), entry] }, path));
-  if (entry.decision === "approved") {
+  if (entry.decision === "approved" && !isAnAgentsChoice(entry)) {
     keepApprovedImages(store, request.asset, Object.keys(entry.outputs));
     queueDueRounds(store, at);
   }

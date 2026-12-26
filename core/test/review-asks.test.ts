@@ -32,7 +32,7 @@ const versionsMade = (...made: Made[]): AssetVersion[] =>
     totals: { steps: 1, seconds: 0, cost: 0, without_seconds: 1, without_cost: 1 },
   }));
 
-const waitingAt = (...waiting: { round: string; stage: string }[]) => ({ waiting, settled: [] });
+const waitingAt = (...waiting: { round: string; stage: string }[]) => ({ waiting, settled: [], approvedIn3d: [] });
 const picture: Made = { file: "final.png" };
 const model: Made = { file: "shape.glb", stage: "shape" };
 const at = (number: number, stage = "concept") => ({ round: `r${number}`, stage });
@@ -83,6 +83,6 @@ test("a step the newest version keeps still asks, each in the group of what it m
 test("an undecided result that asks nothing itself replaces nothing, and a settled one does", () => {
   const versions = versionsMade(picture, picture);
   const older = (settled: { round: string; stage: string }[]) =>
-    whatReviewAsks("lantern", versions, { waiting: [at(1)], settled }).asks.length;
+    whatReviewAsks("lantern", versions, { waiting: [at(1)], settled, approvedIn3d: [] }).asks.length;
   assert.deepEqual([older([]), older([at(2)])], [1, 0]);
 });

@@ -321,7 +321,7 @@ describe("the board", () => {
       strip: ["preview waiting-for-you", "concept blocked", "cutout blocked", "shape blocked", "retopo blocked"],
       next: "bake",
     });
-    assert.deepEqual(row("lamp")?.stage, "gate-2");
+    assert.deepEqual([row("lamp")?.stage, row("lamp")?.state], ["cutout", "blocked"]);
     assert.deepEqual(row("crate"), {
       stage: "batch-a",
       state: "failed",
@@ -331,11 +331,11 @@ describe("the board", () => {
     assert.deepEqual(row("stool")?.strip, ["preview done", "concept done", "cutout done", "shape done", "retopo done"]);
     const column = (id: string) => board.columns.find((c) => c.id === id)?.counts;
     assert.equal(column("gate-1")?.["waiting-for-you"], 1);
-    assert.equal(column("gate-2")?.["waiting-for-you"], 1);
+    assert.deepEqual([column("gate-2")?.["waiting-for-you"], column("cutout")?.blocked], [0, 1]);
     assert.equal(column("batch-a")?.failed, 1);
     assert.deepEqual(
       { waiting: board.counts["waiting-for-you"], failed: board.counts.failed, done: board.counts.done },
-      { waiting: 2, failed: 1, done: 1 },
+      { waiting: 1, failed: 1, done: 1 },
     );
   });
 

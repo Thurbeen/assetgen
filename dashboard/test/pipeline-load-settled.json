@@ -1,7 +1,7 @@
 {
   "track": {
     "crumb": "Demo / 3 paths · 9 steps · 564 assets",
-    "lead": "182 assets wait for you. 0 jobs are running.",
+    "lead": "78 assets wait for you. 0 jobs are running.",
     "tools": "Edit stagesStart a run",
     "stations": [
       {
@@ -23,12 +23,12 @@
         "jobs": 260,
         "label": "Cutout",
         "meta": "cutout · this machine",
-        "counts": ["waiting-for-you: 104 waiting for you", "done: 156 done"],
+        "counts": ["done: 260 done"],
         "reason": "",
         "pictures": [
-          "amber-bench-242 /p/demo/thumb/amber-bench-242/concept/r1/concept.png?w=160",
-          "amber-candle-253 /p/demo/thumb/amber-candle-253/concept/r1/concept.png?w=160",
-          "amber-flask-165 /p/demo/thumb/amber-flask-165/concept/r1/concept.png?w=160"
+          "amber-bench-000 /p/demo/thumb/amber-bench-000/concept/r1/concept.png?w=160",
+          "amber-bench-121 /p/demo/thumb/amber-bench-121/concept/r1/concept.png?w=160",
+          "amber-bench-242 /p/demo/thumb/amber-bench-242/concept/r1/concept.png?w=160"
         ],
         "more": "+257"
       },
@@ -133,7 +133,7 @@
         "more": "+47"
       }
     ],
-    "decision": "Your next decisionearly-hammer-312Gate 1: pick a design · round r1 Review 182",
+    "decision": "Your next decisionearly-hammer-312Gate 1: pick a design · round r1 Review 78",
     "decisionPictures": [
       "early-hammer-312 /p/demo/thumb/early-hammer-312/preview/r1/concept-1.png?w=320",
       "early-hammer-312 1 /p/demo/thumb/early-hammer-312/preview/r1/concept-1.png?w=160",

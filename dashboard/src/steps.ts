@@ -1,13 +1,17 @@
+import type { QueueEntry } from "../../core/src/runner/schema.ts";
+import { alreadyTextured, texturedTry } from "../../core/src/textured-try.ts";
+import { DECISIONS_OF_AN_ASSET, isOneOfTheTwoDecisions, stepToDecide } from "../../core/src/asked-steps.ts";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { decidedBy, OWNER } from "../../core/src/decided-by.ts";
+import { chosenBy } from "../../core/src/own-choice.ts";
 import { adapterReport } from "../../core/src/adapters.ts";
 import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import type { Review } from "../../core/src/documents.ts";
 import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
-import { GATE_2_STAGE, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
+import { GATE_2_STAGE, seedsOf, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
 import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { loadManifest } from "../../core/src/runner/plan.ts";
@@ -103,11 +107,27 @@ export function readingTheStoreOnce<T>(work: () => T, alreadyRead = nothingRead(
   }
 }
 
+const BATCH_B_FIRST = "name batch_b in the dashboard config";
+
+function sayHowASeedGoesOn({ assets }: StepsReport, { store, batchB }: Config) {
+  for (const { id, runs } of assets)
+    for (const { stage, notAsked } of runs.flatMap(({ steps }) => steps)) {
+      if (stage !== GATE_2_STAGE || !notAsked?.next?.includes(" --seed ")) continue;
+      const textured = batchB ? texturedTry(loadManifest(store, id)) : undefined;
+      if (textured) {
+        notAsked.because = alreadyTextured(id, textured);
+        delete notAsked.next;
+      } else if (!batchB && notAsked.next.includes(" --seed N"))
+        notAsked.next = `${BATCH_B_FIRST}, then ${notAsked.next}`;
+    }
+}
+
 export function reportOf(config: Config): StepsReport {
   const kept = sharedRead?.reports.get(config.id);
   if (kept) return kept;
   const { findings, reviewed } = config.qa;
   const report = stepsReport(config.store, Date.now(), { findings, reviewed });
+  sayHowASeedGoesOn(report, config);
   sharedRead?.reports.set(config.id, report);
   return report;
 }
@@ -386,7 +406,28 @@ function wholeNumber(value: unknown, field: string): number | undefined {
   return value;
 }
 
-const reviewed = (answer: { review: Review } & StartForecast) => ({ ...answer.review, ...forecastOf(answer) });
+const reviewed = ({ review, queued, ...forecast }: { review: Review; queued: QueueEntry } & StartForecast) => ({
+  ...review,
+  ...forecastOf(forecast),
+  ...(queued.state === "stopped" ? { still_stopped: queued.batch.name } : {}),
+});
+
+function stepNamed(
+  store: string,
+  asset: string,
+  decision: string,
+  { what, round, stage }: Record<string, unknown>,
+): { round: string; stage: string } {
+  if (what === undefined) {
+    if (round === undefined && stage === undefined)
+      throw new Refused(400, "name the round and the stage, or --what picture or model");
+    return { round: text(round, "round"), stage: text(stage, "stage") };
+  }
+  const known = DECISIONS_OF_AN_ASSET.find((each) => each === what);
+  if (!known || decision !== "redo" || round !== undefined || stage !== undefined)
+    throw new Refused(400, "--what takes picture or model, for a redo that names no round and no stage");
+  return stepToDecide(store, asset, known);
+}
 
 export async function stageReview(config: Config, body: unknown, agentTask?: string) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
@@ -395,18 +436,20 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
   if (!decision) throw new Refused(400, `decision must be one of ${DECISIONS.join(", ")}`);
   const comment = typeof request.comment === "string" ? request.comment : "";
   const asset = text(request.asset, "asset");
-  const round = text(request.round, "round");
-  const stage = text(request.stage, "stage");
   try {
+    const { round, stage } = stepNamed(config.store, asset, decision, request);
     const outputs = loadManifest(config.store, asset)?.rounds[round]?.stages?.[stage]?.outputs;
     if (outputs) refuseUnseen(asset, request.seen, Object.values(outputs));
-    if (stage === GATE_2_STAGE && decision === "approved" && config.batchB)
+    const seeds = stage === GATE_2_STAGE && decision === "approved" ? seedsOf(Object.keys(outputs ?? {})).size : 0;
+    if (seeds > 1 && !config.batchB)
+      throw new Refused(409, `a kept seed goes on to batch B, and no template is set: ${BATCH_B_FIRST}`);
+    if (seeds > 0 && config.batchB)
       return reviewed(
         approveGate2(config.store, {
           asset,
           round,
           seed: wholeNumber(request.seed, "seed"),
-          by: decidedBy(agentTask),
+          by: chosenBy(agentTask, comment),
           comment,
           batchB: batchBTemplate(config.batchB),
           ...(agentTask ? { agentTask } : {}),
@@ -418,12 +461,14 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
           asset,
           round,
           pick: wholeNumber(request.try, "try"),
-          by: decidedBy(agentTask),
+          by: chosenBy(agentTask, comment),
           comment,
           ...(agentTask ? { agentTask } : {}),
         }),
       );
-    const by = decision === "qa-passed" ? (agentTask ?? OWNER) : decidedBy(agentTask);
+    const isAChoice = decision === "approved" && !isOneOfTheTwoDecisions(config.store, asset, { round, stage });
+    const by =
+      decision === "qa-passed" ? (agentTask ?? OWNER) : isAChoice ? chosenBy(agentTask, comment) : decidedBy(agentTask);
     const forecast =
       decision === "redo" ? forecastStart(config.store, redoStages(config.store, asset, stage), 1, agentTask) : {};
     return { ...recordReview(config.store, { asset, round, stage, decision, comment, by }), ...forecast };

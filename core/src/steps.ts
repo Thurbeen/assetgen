@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Manifest, Review, StageRecord } from "./documents.ts";
+import { type Media, mediaOf } from "./media.ts";
 import { hasLiveAssets, type LiveSources, liveSteps } from "./live-steps.ts";
 import { readFindings } from "./runner/findings.ts";
 import { keepingHashesOfUnchangedFiles } from "./runner/file-hash.ts";
@@ -18,9 +19,11 @@ import {
   runOrder,
   type StagePlan,
 } from "./runner/plan.ts";
-import { isSameStep, type NotAsked, whatReviewAsks } from "./review-asks.ts";
-import { isUndecidedGate } from "./undecided.ts";
-import { versionsOf } from "./versions.ts";
+import { isAnAgentsChoice } from "./decided-by.ts";
+import { modelsOnlyChecked, undecidedIn } from "./asked-steps.ts";
+import { isSameStep, type NotAsked, type StepOfRound, type UndecidedSteps, whatReviewAsks } from "./review-asks.ts";
+import { isAPlainPicture } from "./two-decisions.ts";
+import { type AssetVersion, versionsOf } from "./versions.ts";
 import { own } from "./runner/files.ts";
 import { jobsToSendWith } from "./runner/runner.ts";
 import { jobsSentTogether } from "./runner/transport.ts";
@@ -36,8 +39,8 @@ import { fileIn } from "./bulk.ts";
 import { readingManifestsOnce } from "./store.ts";
 import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
 
+export { type Media, mediaOf };
 export type StepState = "queued" | "running" | "stopped" | "done" | "failed";
-export type Media = "image" | "model" | "other";
 export type StepFile = { name: string; path: string; sha256: string; media: Media };
 export type StepDecision = { decision: Review["decision"]; by: string; at: string; comment: string };
 export type StepFinding = { id: string; source: string; severity: string; status: string; what: string; at: string };
@@ -118,20 +121,6 @@ const GATE_WAITS: Record<Gate, string> = {
   qa: "waits for a QA review",
   owner: "waits for the owner's approval",
 };
-const MEDIA: Record<string, Media> = {
-  png: "image",
-  jpg: "image",
-  jpeg: "image",
-  webp: "image",
-  gif: "image",
-  glb: "model",
-  gltf: "model",
-  obj: "model",
-  fbx: "model",
-};
-
-export const mediaOf = (file: string): Media => MEDIA[file.split(".").pop()?.toLowerCase() ?? ""] ?? "other";
-
 const fileAt = (asset: string, path: string, sha256: string, name = fileWithinRound(path)): StepFile => ({
   name,
   path: `${asset}/${path}`,
@@ -371,8 +360,11 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
       state: "failed",
       detail: withNote(`a check did not pass: ${failedChecks.join("; ")}`),
     };
+  const last = decisions.at(-1);
+  const isChosen = record.state === "approved" && last && isAnAgentsChoice(last);
+  const settled = isChosen ? `chosen by ${last.by}: ${last.comment}` : record.state;
   if (RANK[record.state] >= RANK[GATE_NEEDS[gate]])
-    return { ...shared, ...decided, state: "done", detail: withNote(record.state) };
+    return { ...shared, ...decided, state: "done", detail: withNote(settled) };
   return { ...shared, state: "queued", detail: withNote(GATE_WAITS[gate]) };
 }
 
@@ -421,31 +413,47 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
   return positions;
 }
 
-function gatesWhere(runs: Run[], isWanted: (steps: Step[], gate: Step) => boolean) {
-  return runs.flatMap(({ steps }) =>
-    steps.flatMap((step) =>
-      step.kind === "gate" && step.round !== undefined && isWanted(steps, step)
-        ? [{ step, round: step.round, stage: step.stage }]
-        : [],
-    ),
-  );
+const ASKS_A_PERSON = { gate: "owner", label: GATE_LABEL.owner, state: "queued", detail: GATE_WAITS.owner } as const;
+
+function checksOfTheStepsBetween(versions: AssetVersion[], model: StepOfRound): Check[] {
+  const own = versions.find(({ steps }) => steps.some((step) => !step.kept && isSameStep(model)(step)))?.steps ?? [];
+  return own
+    .slice(0, own.findIndex(isSameStep(model)))
+    .filter(({ stage, record }) => !isAPlainPicture(stage, record))
+    .flatMap(({ stage, record }) =>
+      (record.checks ?? []).map((check) => ({ ...check, name: `${stage}: ${check.name}` })),
+    );
 }
 
-function markWhatIsNotAsked({ id, runs }: AssetSteps, manifest: Manifest | undefined) {
-  const waiting = gatesWhere(
-    runs.filter(({ state }) => state !== "stopped"),
-    isUndecidedGate,
-  );
-  if (!manifest || !waiting.length) return;
-  const settled = gatesWhere(runs, (_, { state }) => state === "done");
-  const { asksNothing } = whatReviewAsks(id, versionsOf(manifest), { waiting, settled });
-  for (const { step, ...at } of waiting) {
-    const found = asksNothing.find(isSameStep(at));
-    if (!found) continue;
-    const { version, by, why } = found;
-    step.notAsked = { version, by, why };
-    step.detail = step.detail.replace(GATE_WAITS[step.gate ?? "owner"], why);
+function markWhatReviewAsks({ id, runs }: AssetSteps, manifest: Manifest, undecided: UndecidedSteps) {
+  const versions = versionsOf(manifest);
+  const { asks, asksNothing } = whatReviewAsks(id, versions, undecided);
+  for (const waiting of undecided.waiting) {
+    const isIt = isSameStep(waiting);
+    const isForQa = waiting.gate === "qa";
+    const notAsked = asksNothing.find((item) => isIt(item) && (item.gate === "qa") === isForQa);
+    const asksFor3d = !isForQa && asks.some((item) => item.group === "3d" && isIt(item));
+    const checksBefore = asksFor3d ? checksOfTheStepsBetween(versions, waiting) : [];
+    const gates = runs
+      .flatMap(({ steps }) => steps)
+      .filter(({ kind, round, stage }) => kind === "gate" && round !== undefined && isIt({ round, stage }));
+    const hasAGateOfItsOwn = gates.some(({ gate }) => gate !== "qa");
+    for (const step of gates) {
+      if ((step.gate === "qa") !== isForQa && (isForQa || hasAGateOfItsOwn)) continue;
+      if (!isForQa && (step.gate !== "owner" || step.state === "done")) Object.assign(step, ASKS_A_PERSON);
+      step.checks = [...checksBefore, ...step.checks];
+      if (!notAsked) continue;
+      const { version, by, why, next, because } = notAsked;
+      step.notAsked = { version, by, why, ...(next ? { next } : {}), ...(because ? { because } : {}) };
+      step.detail = step.detail.replace(GATE_WAITS[step.gate ?? "owner"], why);
+    }
   }
+}
+
+function sayWhatOnlyItsChecksDecided({ runs }: AssetSteps, models: StepOfRound[]) {
+  for (const step of runs.flatMap(({ steps }) => steps))
+    if (step.kind === "gate" && models.some(({ round, stage }) => step.round === round && step.stage === stage))
+      step.detail = "not asked: checks only";
 }
 
 export const stepsReport = (store: string, now = Date.now(), live: LiveSources = {}): StepsReport =>
@@ -486,6 +494,11 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     alive: { runnerWorks: runnerWorked(), machines: rentals.instances, now },
     ahead: queuePositions(entries, plansByEntry),
   };
+  const plannedFor = (asset: string) =>
+    entries.map((entry) => ({
+      ...entry,
+      plans: (plansByEntry.get(entry) ?? []).filter((plan) => plan.asset === asset),
+    }));
   const titles = batchTitles(entries);
   const assets = new Map<string, AssetSteps>();
   for (const entry of entries) {
@@ -530,7 +543,12 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     }
   }
   for (const asset of assets.values()) {
-    markWhatIsNotAsked(asset, manifests.get(asset.id));
+    const manifest = manifests.get(asset.id);
+    if (manifest) {
+      const planned = plannedFor(asset.id);
+      markWhatReviewAsks(asset, manifest, undecidedIn(manifest, planned, decisions));
+      sayWhatOnlyItsChecksDecided(asset, modelsOnlyChecked(manifest, planned));
+    }
     const previews = previewRoundsOf(asset.id, manifests.get(asset.id));
     if (previews.length) asset.previews = previews;
     const picks = picksOf(asset.id, reviews, manifests.get(asset.id));

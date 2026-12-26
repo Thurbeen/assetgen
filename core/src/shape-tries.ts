@@ -1,9 +1,11 @@
+import { texturedTry } from "./textured-try.ts";
 import { readFileSync } from "node:fs";
 import { parseBatch, type Review } from "./documents.ts";
 import type { BatchBTemplate } from "./gate-2.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
-import { isProduced, loadManifest } from "./runner/plan.ts";
+import { isProduced, loadManifest, reviewedAsset } from "./runner/plan.ts";
+import { jobsOf } from "./queued-work.ts";
 import { forecastBatch, type StartForecast } from "./estimate.ts";
 import { readQueue, Refusal, writeEntry } from "./runner/queue.ts";
 import { recordReview } from "./runner/reviews.ts";
@@ -61,22 +63,22 @@ export type WinnerApproval = {
   agentTask?: string;
 };
 
-export function texturedTry(store: string, asset: string): string | undefined {
-  const textured = Object.values(loadManifest(store, asset)?.rounds ?? {})
-    .map((each) => own(each.stages, TEXTURE_STAGE))
-    .find((texture) => texture && isProduced(texture));
-  if (!textured) return undefined;
-  const tried = TRY_INPUT.exec(Object.keys(textured.inputs).find((name) => TRY_INPUT.test(name)) ?? "")?.[1];
-  return tried ? `try ${tried}` : "no pinned try";
-}
-
-function queuedBatchB(store: string, asset: string): QueueEntry {
-  const entry = readQueue(store).find(
-    (candidate) =>
-      candidate.batch.stages.some((stage) => stage.stage === WINNER_STAGE) &&
-      candidate.batch.assets.some((spec) => spec.id === asset),
+function batchOfTheWinner(store: string, asset: string, round: string, madeBy: string | undefined): QueueEntry {
+  const candidates = readQueue(store).filter(
+    ({ batch }) =>
+      batch.stages.some((stage) => stage.stage === WINNER_STAGE) && batch.assets.some((spec) => spec.id === asset),
   );
-  if (!entry) throw new Refusal(`no queued batch picks the winner of ${asset}: there is no batch B to approve`);
+  const known = reviewedAsset(store, asset);
+  const holdsIt = (entry: QueueEntry) =>
+    known !== undefined &&
+    jobsOf(store, entry, known.manifest, known.decisions).some(
+      (plan) => plan.kind === "done" && plan.stage === WINNER_STAGE && plan.round === round,
+    );
+  const isTheMaker = ({ batch }: QueueEntry) => batch.name === madeBy;
+  const holders = candidates.filter(holdsIt).sort((a, b) => Number(isTheMaker(b)) - Number(isTheMaker(a)));
+  const entry = holders.find(({ state }) => state !== "stopped") ?? holders[0] ?? candidates.find(isTheMaker);
+  if (!entry)
+    throw new Refusal(`no queued batch picks the winner of ${asset} in round ${round}: there is no batch B to approve`);
   return entry;
 }
 
@@ -103,9 +105,9 @@ export function approveWinner(
     .flatMap((each) => Object.entries(own(each.stages, SHAPE_STAGE)?.outputs ?? {}))
     .find(([path, sha256]) => path.endsWith(`/${chosen.mesh}`) && sha256 === meshSha256)?.[0];
   if (!meshSha256 || !meshFile) throw new Refusal(`the mesh of try ${winner} of ${asset} is not in its shape stage`);
-  const ran = texturedTry(store, asset);
+  const ran = texturedTry(manifest);
   if (ran) throw new Refusal(`the texture of ${asset} already ran for ${ran}: exactly one texture job runs per asset`);
-  const entry = queuedBatchB(store, asset);
+  const entry = batchOfTheWinner(store, asset, round, record.run?.batch);
   if (isHeld(runnerLockName(store)))
     throw new Refusal(`a runner is working on the store: approve the winner of ${asset} again once it stops`);
   const automatic =
@@ -132,7 +134,7 @@ export function approveWinner(
     "batch B",
   );
   const forecast = forecastBatch(store, batch, agentTask);
-  const queued: QueueEntry = { ...entry, state: "queued", batch };
+  const queued: QueueEntry = { ...entry, state: entry.state === "stopped" ? "stopped" : "queued", batch };
   writeEntry(store, queued);
   const review = recordReview(
     store,

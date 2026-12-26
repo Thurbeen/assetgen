@@ -91,7 +91,7 @@ An asset is the steps that were really run for it, read from its manifest alone:
 
 | Field | What it holds |
 | --- | --- |
-| `state` | `queued`, `running`, `failed`, `stopped`, `redo asked`, `checked`, `approved` or `replaced by Version N` ([what Review asks for](#what-review-asks-for)). A step whose check did not pass makes the version `failed`, and a QA pass reads `checked`. |
+| `state` | `queued`, `running`, `failed`, `stopped`, `redo asked`, `checked`, `approved`, `chosen by NAME` for [the choice of an agent](#what-review-asks-for), `nothing asked, not continued` or `replaced by Version N` ([what Review asks for](#what-review-asks-for)). A step whose check did not pass makes the version `failed`, and a QA pass reads `checked`. |
 | `results` | A list with a `kind` for each: today `picture` and `model`, and `furthest` marks the one that stands for the version. Each has its `tries`, such as two seeds, with the path of the file and of its preview; at most 8 are listed, and `try_count` counts all. On the route, `small` is the address of a small preview: for a model it is the [preview](dashboard.md#preview-of-a-3d-model) every card shows, `shows` tells the `model` from the `picture` it was made from, and `says` gives the words to show with it. Models that one program made in one batch by several steps are tries of one result, except a model that another step used. |
 | `kept` | The steps taken from an earlier version, which lists their results. |
 | `why` | The comment of a regenerate, else the redo comment this version answers, with where it was said. `null` when neither is recorded. |
@@ -104,9 +104,32 @@ A batch that is queued shows as a version as soon as it would start one, dated w
 
 ### What Review asks for
 
-Review asks only for the newest version of an asset that has a result: the newest picture, and the newest model. An older version that still waits is neither approved nor rejected: it reads `replaced by Version N`, and no count of what waits includes it. A new picture replaces no model, and a new model no picture. A newer version replaces an older result once it asks for a result of its own, or has made that step or a later one; until then, and when it failed or its batch was stopped or refused before a decision, the older one still asks.
+A person decides at most two things about an asset: its picture, and its 3D result. The 3D result is the last model of a version that its batch asks a person about, once no later model step with an owner gate is still to run. An asset that stays 2D has one decision. Review asks only for the newest version of an asset that has a result: the newest picture, and the newest model. An older version that still waits is neither approved nor rejected: it reads `replaced by Version N`, and no count of what waits includes it. A new picture replaces no model, and a new model no picture. The approval of a 3D result settles the picture of its version and every older waiting picture: they read `covered by the 3D approval of Version N`, no count includes them, and nothing is approved in their name. A newer version replaces an older result once it asks for a result of its own, or has made that step or a later one; until then, and when it failed or its batch was stopped or refused before a decision, the older one still asks.
 
-`whatReviewAsks` in `core/src/review-asks.ts` holds the rule. The report of the steps writes its answer on each gate as `notAsked`, and the Review queue, the menu, the cards of the Assets page, `thurcast status`, `thurcast gate list` and `thurcast board show` read it there, so they give one number. Nothing is stored for a replaced version, and a gate never passes because of it: a later step still needs the approval of the version it uses. A person can still approve a replaced version or ask for a redo of it. A step that the newest version keeps from an older one is not replaced.
+```text
+picture ──► views ──► cutout ──► shape tries ──► winner ──► texture ──► game model
+   ▲          └─────────┴───────────┬──────────────┴───────────┘            ▲
+ person        an owner gate here asks nobody and still holds:            person
+               the next step starts only when it is ordered by name
+```
+
+An owner gate that a batch puts on views, a cutout, a mask, the winner, an own step or an earlier model asks nobody. It still blocks: the result reads `nothing asked, not continued`, no count includes it, and nothing after it starts, not in a run for its batch, nor in one for another batch. Thurcast never picks a seed or a try by itself. `thurcast status` names the command that goes on, as the `next` of the batch:
+
+```sh
+thurcast review approve ASSET ROUND views --comment "WHY"
+thurcast review approve ASSET ROUND cutout --seed N --comment "WHY"
+thurcast review approve ASSET ROUND winner --try best --comment "WHY"
+```
+
+The line names the `batch_b` setting first when a kept seed needs it and the dashboard config has none. When the asset already has its one texture, it gives that reason and no command. A choice for a batch that is stopped or on hold releases nothing: a seed or a try is written into that batch, the answer says that it is still stopped, and `thurcast batch resume BATCH` starts it with the choice.
+
+Such a choice is no approval. An agent's choice needs its reason and is recorded under the agent's own name, never as the owner: it reads `chosen by session NAME: WHY`, is not copied with the approved images, and counts for no [adapter](adapters.md) round. A person's choice is recorded as the owner's.
+
+A picture asks when the batch that drew it has an owner gate; a 3D result too. A later model step under a name of its own, one that is not `shape`, `texture`, `retopo`, `bake`, `rig` or `game`, does not hold the question about the model before it back, so both ask. A model whose own gate is its checks asks nobody, also when it is the last one: it reads `not asked: checks only`. The rule only takes questions away. A QA gate is not a person's decision: `status` and `gate list` name it, and no count includes it. The gate of a step is read from its batch in the queue, also while that batch is refused; when that batch is gone, the last model of the version counts as its 3D result. An old store is read by the same rule and not rewritten: its old approvals stay shown as they are, and an update starts, queues and releases nothing in it.
+
+An approval of a 3D result starts none of the steps and batches that still wait for the picture. A regenerate that a person asks for may keep a covered picture: its batch then needs that picture on its checks only. A covered picture is no approval by hand: it is not copied with the approved images, and counts for no [adapter](adapters.md) round.
+
+`whatReviewAsks` in `core/src/review-asks.ts` holds the rule, over what `undecidedIn` in `core/src/asked-steps.ts` finds. The report of the steps writes its answer on each gate as `notAsked`, and the Review queue, the menu, the cards of the Assets page, `thurcast status`, `thurcast gate list` and `thurcast board show` read it there, so they give one number. Nothing is stored for a replaced version, and a gate never passes because of it: a later step still needs the approval of the version it uses. A person can still approve a replaced version or ask for a redo of it. A step that the newest version keeps from an older one is not replaced.
 
 ### Batch titles
 
@@ -158,7 +181,7 @@ A project of the dashboard config can rename and reorder steps: `"steps": { "lab
 
 ### Gate 2
 
-Gate 2 approves the HQ concepts and their views on their cutouts, and keeps one seed (`gate-2 approve` in `node core/src/cli.ts --help`, or the gate 2 card when the dashboard config names `batch_b`). `approveGate2` in `core/src/gate-2.ts`:
+Gate 2 keeps one seed of the HQ concepts and their views, by their cutouts. It asks nobody, and batch B is queued only when somebody keeps a seed by name: `thurcast review approve ASSET ROUND cutout --seed N --comment "WHY"` when the dashboard config names `batch_b`, or `gate-2 approve` (`node core/src/cli.ts --help`), or the gate 2 card, which opens from the results Review leaves out. `approveGate2` in `core/src/gate-2.ts`:
 
 - records one `approved` review of every cutout output, so changing any of them voids it and batch B waits;
 - queues batch B from the template, named `<template name>-<asset>`, with the kept seed's cutouts pinned as inputs;
@@ -166,11 +189,13 @@ Gate 2 approves the HQ concepts and their views on their cutouts, and keeps one 
 
 ### Shape tries and the winner
 
-Batch B (`batchBTemplate` in `core/src/shape-tries.ts`) runs N `shape` tries from the kept seed, a `winner` stage that scores each try's silhouette against the approved views, and one `texture` of the try the owner approves (`winner approve`).
+Batch B (`batchBTemplate` in `core/src/shape-tries.ts`) runs N `shape` tries from the kept seed, a `winner` stage that scores each try's silhouette against the approved views, and one `texture` of the try somebody picks by name (`thurcast review approve ASSET ROUND winner --try N`, or `--try best` for the best score).
 
 Exactly one texture job runs per asset. `approveWinner` writes the mesh pin before the review, so the texture never starts without a mesh, and refuses a new pick once the texture ran. The runner holds a stage that needs `winner` until exactly one `shape/try-<n>.glb` is pinned and it is one of the winner's own inputs, so a pin left from another seed textures nothing. The plain stage approval is refused on the winner, since it names no try.
 
 ### Review a stage
+
+`thurcast review redo ASSET --what picture|model` finds the step itself: the picture or the 3D result that Review asks about, else the newest one. A redo of the model leaves the picture as it is, and a redo of the picture draws a new one.
 
 A stage review appends to `_pipeline/reviews.json`. The entry names every output of the stage with the sha256 the manifest holds, so changing a file afterwards voids the decision. A store that is not a runner store is refused with 409, so the dashboard never writes a store the runner does not own.
 

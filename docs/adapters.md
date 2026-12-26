@@ -22,6 +22,7 @@ The template is the round's batch without `round` and `assets`. Its stage that w
 
 ## Rounds
 
+- Only approvals by a person count, never a [choice an agent made](pipeline.md#what-review-asks-for) nor a picture a 3D approval covers.
 - Only approvals made after the loop exists count, once per asset, stage and round: approving the same record again adds nothing. An approval that later turns void still counts.
 - With `every` at 50, the 50th new approval queues the next round. The round is a batch named `adapters-<loop>-N` for one asset `<loop>-N`, so it shows on the Activity page and the Pipeline page like any batch.
 - A round stays `training` until its training record passes its stage's gate. Then it settles once: `keep` when the verdict starts with `keep` and the metrics hold an evaluation against the baseline, `drop` otherwise. A settled round never changes, so a redo of its training cannot swap the kept adapter.

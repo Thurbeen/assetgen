@@ -51,7 +51,7 @@ describe("On a phone nothing in the bars or the Review sheet passes the right ed
         return [view === "front" ? "concept.png" : `concept_${view}.png`, file];
       }),
     );
-    const drawn = stage("views", { gate: "owner", params: { files: [], copies } });
+    const drawn = stage("concept", { gate: "owner", params: { files: [], copies } });
     assert.equal(addBatch(world, batch(world, "lanterns", WAITING, [drawn])).code, 0);
     assert.equal(cli(world, "run").code, 0);
     mkdirSync(join(world.store, "_pipeline"), { recursive: true });

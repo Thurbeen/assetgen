@@ -1,6 +1,8 @@
 import { type Dirent, existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type Approval, parseBatchManifest } from "./documents.ts";
+import { typeOfStage } from "./result-type.ts";
+import type { NotAsked } from "./review-asks.ts";
 import type { BatchState } from "./runner/schema.ts";
 import {
   type AssetSteps,
@@ -13,6 +15,7 @@ import {
   type StepState,
 } from "./steps.ts";
 import { latestDecisions, listAssets, readApprovals, readManifest } from "./store.ts";
+import { isUndecidedGate } from "./undecided.ts";
 
 export type LiveSources = { findings?: string | undefined; reviewed?: string | undefined };
 
@@ -365,8 +368,35 @@ function runOf(
   return { batch: batch?.name ?? round, state, round, batch_cost: 0, steps };
 }
 
-const latestOf = (run: Run) =>
-  Math.max(0, ...run.steps.flatMap((step) => [step.started_at, step.ended_at]).map((t) => instant(t) ?? 0));
+const latestIn = (steps: Step[]) =>
+  Math.max(0, ...steps.flatMap((step) => [step.started_at, step.ended_at]).map((t) => instant(t) ?? 0));
+
+const latestOf = ({ steps }: Run) => latestIn(steps);
+const drawnAt = ({ steps }: Run) => latestIn(steps.filter(({ kind }) => kind === "stage"));
+
+const isDrawn = (run: Run) => run.steps.every((step) => step.kind === "gate" || step.state === "done");
+
+function notAskedIn(runs: Run[], at: number): NotAsked | undefined {
+  const typeOf = (run: Run) => typeOfStage(run.steps, run.steps.at(-1)?.stage ?? "");
+  const type = typeOf(runs[at] as Run);
+  const isApprovedIn3d = (run: Run) => typeOf(run) === "3d" && run.steps.at(-1)?.state === "done";
+  const covering = type === "2d" ? runs.findIndex((run, index) => index > at && isApprovedIn3d(run)) : -1;
+  if (covering > 0)
+    return { version: at + 1, by: covering + 1, why: `covered by the 3D approval of Version ${covering + 1}` };
+  const newest = runs.findLastIndex((run) => typeOf(run) === type && isDrawn(run));
+  return newest > at ? { version: at + 1, by: newest + 1, why: `replaced by Version ${newest + 1}` } : undefined;
+}
+
+function withWhatReviewAsks(runs: Run[]): Run[] {
+  const versions = runs.toSorted((a, b) => drawnAt(a) - drawnAt(b));
+  return runs.map((run) => ({
+    ...run,
+    steps: run.steps.map((step) => {
+      const notAsked = isUndecidedGate(run.steps, step) ? notAskedIn(versions, versions.indexOf(run)) : undefined;
+      return notAsked ? { ...step, notAsked, detail: notAsked.why } : step;
+    }),
+  }));
+}
 
 export function hasLiveAssets(store: string): boolean {
   return existsSync(join(store, "_pipeline", "manifests")) || listAssets(store).length > 0;
@@ -388,7 +418,7 @@ export function liveSteps(store: string, given: LiveSources = {}): AssetSteps[] 
     ]);
     const runs = [...rounds].map((round) => runOf(context, id, round, batchOf.get(round), outputs));
     runs.sort((a, b) => latestOf(a) - latestOf(b));
-    return { id, kind: kinds.get(id) ?? "", runs };
+    return { id, kind: kinds.get(id) ?? "", runs: withWhatReviewAsks(runs) };
   });
   const latest = (asset: AssetSteps) => Math.max(0, ...asset.runs.map(latestOf));
   return assets.sort((a, b) => latest(b) - latest(a) || a.id.localeCompare(b.id));

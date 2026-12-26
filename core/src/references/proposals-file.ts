@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
-import { PIPELINE, readQueue, Refusal } from "../runner/queue.ts";
+import { PIPELINE } from "../runner/pipeline-folder.ts";
+import { readQueue, Refusal } from "../runner/queue.ts";
 import { type Proposal, Proposals } from "../schema/references.ts";
 import { listAssets, readJson } from "../store.ts";
 

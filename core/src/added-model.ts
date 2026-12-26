@@ -1,3 +1,4 @@
+import { WILL_RUN } from "./queued-work.ts";
 import { basename, extname } from "node:path";
 import { parseBatch } from "./documents.ts";
 import { inspectImage } from "./references/images.ts";
@@ -5,7 +6,7 @@ import { bytesOf, copied, keepCopies, type Pinned, pinsOf } from "./pinned-copie
 import { ADDED_MODEL_STAGE } from "./result-type.ts";
 import { loadManifest } from "./runner/plan.ts";
 import { assertRunnerStore, nextBatchName, readQueue, Refusal } from "./runner/queue.ts";
-import type { Batch, BatchState } from "./runner/schema.ts";
+import type { Batch } from "./runner/schema.ts";
 import { assertAssetName } from "./runner/names.ts";
 import type { PinnedFile } from "./workers/klein/style.ts";
 
@@ -66,8 +67,6 @@ async function linkedPicture(picture: string | PinnedFile): Promise<Record<strin
   const extension = extname(isInStore ? picture.file : picture).toLowerCase();
   return { [`picture${extension}`]: isInStore ? { pin: picture, copies: [] } : await pictureAt(picture) };
 }
-
-export const WILL_RUN = new Set<BatchState>(["queued", "running", "waiting"]);
 
 function refuseTheSameFiles(store: string, asset: string, given: Record<string, Pinned>) {
   const added = Object.entries(given).filter(([input]) => !input.startsWith("picture."));

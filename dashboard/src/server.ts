@@ -1,3 +1,4 @@
+import { AGENT_OUTSIDE_THE_PAGE } from "../../core/src/decided-by.ts";
 import { provenanceOf } from "./provenance.ts";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -283,13 +284,11 @@ function sameOrigin(origin: string | undefined, host: string | undefined): boole
   }
 }
 
-const OUTSIDE_THE_PAGE = "an agent outside the dashboard page";
-
 function agentTaskOf(req: IncomingMessage): string | undefined {
   const named = headerOf(req, AGENT_TASK_HEADER);
   if (typeof named === "string" && named) return `Fleet Task ${named}`;
   const fromThePage = req.headers.origin !== undefined && sameOrigin(req.headers.origin, req.headers.host);
-  return fromThePage ? undefined : OUTSIDE_THE_PAGE;
+  return fromThePage ? undefined : AGENT_OUTSIDE_THE_PAGE;
 }
 
 async function answer(res: ServerResponse, run: () => unknown) {

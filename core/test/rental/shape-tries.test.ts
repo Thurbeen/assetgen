@@ -47,7 +47,7 @@ test("the try whose silhouette matches the approved views wins, and no texture r
 test("approving the winner with no pick textures the automatic winner, in exactly one job", async () => {
   const world = await shapeTriesRan();
 
-  const approval = cli(world, "winner", "approve", "scout", "r1");
+  const approval = cli(world, "winner", "approve", "scout", "r1", "--comment", "clean");
   assert.equal(approval.code, 0, approval.stderr);
   const run = cliJson<RunReport>(world, "run");
   assert.equal(run.code, 0, run.stderr + JSON.stringify(run.report));
@@ -58,10 +58,10 @@ test("approving the winner with no pick textures the automatic winner, in exactl
   assert.doesNotMatch(textureFile(world), /shape\/try-[13]\.glb=/);
 });
 
-test("the owner's pick overrides the automatic winner", async () => {
+test("a named pick overrides the automatic winner, and is never recorded as the owner's", async () => {
   const world = await shapeTriesRan();
 
-  const approval = cli(world, "winner", "approve", "scout", "r1", "--try", "3");
+  const approval = cli(world, "winner", "approve", "scout", "r1", "--try", "3", "--comment", "clean");
   assert.equal(approval.code, 0, approval.stderr);
   cliJson<RunReport>(world, "run");
 
@@ -69,16 +69,18 @@ test("the owner's pick overrides the automatic winner", async () => {
   assert.match(textureFile(world), /shape\/try-3\.glb=/);
   assert.doesNotMatch(textureFile(world), /shape\/try-[12]\.glb=/);
   const reviews = JSON.parse(readFileSync(join(world.store, "_pipeline", "reviews.json"), "utf8")) as {
-    entries: { stage: string; comment: string }[];
+    entries: { stage: string; comment: string; by: string }[];
   };
   assert.match(reviews.entries.at(-1)?.comment ?? "", /picked try 3 over the automatic try 2/);
+  assert.equal(reviews.entries.at(-1)?.by, "an agent on the command line");
+  assert.notEqual(cli(world, "winner", "approve", "scout", "r1", "--comment", "clean", "--by", "owner").code, 0);
 });
 
 test("picking again before the texture runs replaces the pick without a second texture job", async () => {
   const world = await shapeTriesRan();
-  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", "1").code, 0);
+  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", "1", "--comment", "clean").code, 0);
 
-  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", "3").code, 0);
+  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", "3", "--comment", "clean").code, 0);
   cliJson<RunReport>(world, "run");
 
   assert.equal(textureJobs(world).length, 1);
@@ -87,10 +89,10 @@ test("picking again before the texture runs replaces the pick without a second t
 
 test("once the texture ran, another pick is refused and no second texture job runs", async () => {
   const world = await shapeTriesRan();
-  assert.equal(cli(world, "winner", "approve", "scout", "r1").code, 0);
+  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--comment", "clean").code, 0);
   cliJson<RunReport>(world, "run");
 
-  const again = cli(world, "winner", "approve", "scout", "r1", "--try", "3");
+  const again = cli(world, "winner", "approve", "scout", "r1", "--try", "3", "--comment", "clean");
   cliJson<RunReport>(world, "run");
 
   assert.equal(again.code, 1);
@@ -101,7 +103,7 @@ test("once the texture ran, another pick is refused and no second texture job ru
 test("a try that does not exist is refused", async () => {
   const world = await shapeTriesRan();
 
-  const approval = cli(world, "winner", "approve", "scout", "r1", "--try", "4");
+  const approval = cli(world, "winner", "approve", "scout", "r1", "--try", "4", "--comment", "clean");
 
   assert.equal(approval.code, 1);
   assert.match(approval.stderr, /scout has no try 4/);
@@ -126,7 +128,7 @@ test("the plain stage approval is refused at the winner, because it names no try
 
 test("once the texture ran, gate 2 cannot be approved again, so the asset never needs a second texture", async () => {
   const world = await shapeTriesRan();
-  assert.equal(cli(world, "winner", "approve", "scout", "r1").code, 0);
+  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--comment", "clean").code, 0);
   cliJson<RunReport>(world, "run");
 
   assert.throws(
@@ -147,7 +149,7 @@ test("a second batch B of the asset textures nothing, since no try is pinned for
   const tries = await queueShapeTries(world);
   await queueShapeTries(world, "b-scout-again", tries);
   cliJson<RunReport>(world, "run");
-  assert.equal(cli(world, "winner", "approve", "scout", "r1").code, 0);
+  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--comment", "clean").code, 0);
 
   const run = cliJson<RunReport>(world, "run");
 
@@ -160,7 +162,7 @@ test("a second batch B of the asset textures nothing, since no try is pinned for
 
 test("a pinned try that is not one of the winner's tries holds the texture", async () => {
   const world = await shapeTriesRan();
-  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", "3").code, 0);
+  assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", "3", "--comment", "clean").code, 0);
   const entryFile = join(world.store, "_pipeline", "queue", "b-scout.json");
   const entry = JSON.parse(readFileSync(entryFile, "utf8"));
   const stranger = "cutout/r1/seed-2.cutout.png";
