@@ -141,9 +141,15 @@ function decidedTogether(found: ReviewAsks, versions: AssetVersion[], waiting: U
   };
 }
 
-function sayingWhatItSettles({ asks, asksNothing }: ReviewAsks, versions: AssetVersion[]): ReviewAsks {
+function sayingWhatItSettles(
+  { asks, asksNothing }: ReviewAsks,
+  versions: AssetVersion[],
+  waiting: Undecided[],
+): ReviewAsks {
+  const beforeTheResult = waiting.filter(({ goesOn }) => goesOn !== undefined);
   const isAskedLater = ({ by, why }: NotAsked) => why === "file missing" || why === askedAfter(by).why;
-  const isAResultToDecide = (item: NotAsked) => !isNotContinued(item) && item.why !== "file missing";
+  const isAResultToDecide = (item: ReviewItem & NotAsked) =>
+    item.why !== "file missing" && !beforeTheResult.some(isSameStep(item));
   const isWithItsModel = ({ by, why }: NotAsked) => why === decidedWith(by).why;
   const undecided = [...asks, ...asksNothing.filter(isAskedLater)];
   const undecidedForAnother = [...undecided, ...asksNothing.filter(isWithItsModel)];
@@ -177,7 +183,7 @@ export function whatReviewAsks(
   const kept = versions.find(({ number }) => number === keptNumber);
   const upToKept = versions.filter(({ number }) => kept && number <= kept.number);
   const found = kept ? keptFirst(newest, whatTheNewestAsks(asset, upToKept, undecided).asks, kept) : newest;
-  return sayingWhatItSettles(decidedTogether(found, versions, undecided.waiting), versions);
+  return sayingWhatItSettles(decidedTogether(found, versions, undecided.waiting), versions, undecided.waiting);
 }
 
 function whatTheNewestAsks(

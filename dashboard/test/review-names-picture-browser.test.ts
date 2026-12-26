@@ -48,6 +48,10 @@ describe("Review names every picture that the approval of a model decides", {
       ["bucket", [drawn("concept", ["picture.png"]), model]],
       ["stool", [drawn("concept", ["picture.png"]), model]],
       [
+        "table",
+        [drawn("concept", ["picture.png"]), stage("shape", { gate: "owner", params: { files: ["shape.glb"] } }), model],
+      ],
+      [
         "bench",
         [drawn("concept", ["picture.png"]), stage("shape", { gate: "owner", params: { files: ["shape.glb"] } }), model],
       ],
@@ -56,6 +60,7 @@ describe("Review names every picture that the approval of a model decides", {
     assert.equal(cli(world, "run").code, 0);
     const again = stage("game", { gate: "owner", params: { files: ["game-2.glb"], copies: { "still.png": png } } });
     assert.equal(addBatch(world, batch(world, "again-crate", ["crate"], [again])).code, 0);
+    assert.equal(addBatch(world, batch(world, "again-bench", ["bench"], [again])).code, 0);
     assert.equal(addBatch(world, batch(world, "owner-barrel", ["barrel"], [model])).code, 0);
     assert.equal(cli(world, "run").code, 0);
     writeFileSync(join(world.store, "bucket", "concept", "r1", "picture.png"), markedPng(32, 32));
@@ -117,10 +122,18 @@ describe("Review names every picture that the approval of a model decides", {
 
   test("a 3D step before the result settles no picture and says nothing of one", async () => {
     await browser.viewport(LAPTOP);
-    await open("bench&batch=make-bench&stage=shape");
-    assert.equal(await browser.evaluate("document.querySelector('.inbox-detail .decides-too') === null"), true);
-    await open("bench&batch=make-bench&stage=game");
+    for (const asset of ["table", "bench"]) {
+      await open(`${asset}&batch=make-${asset}&stage=shape`);
+      assert.equal(
+        await browser.evaluate("document.querySelector('.inbox-detail .decides-too') === null"),
+        true,
+        asset,
+      );
+    }
+    await open("table&batch=make-table&stage=game");
     assert.equal(await text(LINE), "This also approves the picture.");
+    await open("bench&batch=make-bench&stage=game");
+    assert.equal(await text(LINE), "This also settles concept of r1 without approving it.");
   });
 
   test("a model with a QA gate in one batch and a person's in another names the picture", async () => {
