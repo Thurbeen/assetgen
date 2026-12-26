@@ -662,6 +662,143 @@ describe("thurcast dashboard in a browser", {
     }
   });
 
+  const answersInThePage = (change: string) => `{
+    window.sent = [];
+    window.gone = new Set();
+    const ask = window.fetch;
+    window.fetch = async (url, options) => {
+      const json = (value) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
+      if (options?.method === "POST") {
+        window.sent.push(JSON.parse(options.body));
+        return json({});
+      }
+      const answer = await ask(url, options);
+      if (window.holdsSummary && String(url).endsWith("/api/summary")) {
+        await new Promise((release) => { window.releaseSummary = release; });
+        window.releaseSummary = undefined;
+      }
+      if (!String(url).endsWith("/api/review")) return answer;
+      const review = await answer.json();
+      for (const [key, list] of Object.entries(review))
+        if (Array.isArray(list)) review[key] = list.filter(({ asset }) => !window.gone.has(asset)).map(${change});
+      return json(review);
+    };
+  }`;
+  const COMMENT_BOX = "document.querySelector('#comment-text')";
+  const REVIEWED_ASSET = "document.querySelector('.review .panel h2')?.textContent";
+  const TOASTS = "[...document.querySelectorAll('.toast')].map((toast) => toast.textContent).join()";
+
+  test("a typed comment stays with its image when the review moves on by itself", async () => {
+    const written = () => browser.evaluate<string>(`${COMMENT_BOX}.value`);
+    const shown = () => browser.evaluate<string>(REVIEWED_ASSET);
+    await at(desktop, "/review?gate=images");
+    await browser.until("document.querySelector('[data-action=approve]:not(:disabled)')", "an image to approve");
+    const approved = await shown();
+    await browser.key("j");
+    const commented = await shown();
+    await browser.key("j");
+    const following = await shown();
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type("taller legs");
+    await browser.evaluate(`${COMMENT_BOX}.blur()`);
+    await browser.key("k");
+    await browser.key("k");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.key("a");
+    await browser.until(`${REVIEWED_ASSET} === ${JSON.stringify(commented)}`, "the next image");
+    await browser.evaluate(`{
+      window.gone = new Set(${JSON.stringify([approved, commented])});
+      window.holdsSummary = true;
+      ${COMMENT_BOX}.focus();
+    }`);
+    await browser.type("a wider ba");
+    await browser.until("window.releaseSummary", "the new review, not drawn yet", 15_000);
+    await browser.type("s");
+    await browser.type("e");
+    await browser.evaluate("window.holdsSummary = false; window.releaseSummary()");
+    await browser.until(`${REVIEWED_ASSET} === ${JSON.stringify(following)}`, "the image after it");
+    assert.equal(await written(), "taller legs", "its box keeps its own comment");
+    assert.match(await browser.evaluate<string>(TOASTS), new RegExp(`moved on from ${commented}.*not sent`));
+
+    await browser.type("!");
+    await browser.key("Enter", 2);
+    await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+    await sleep(300);
+    const sent = await browser.evaluate<{ asset: string; decision: string }[]>("window.sent");
+    assert.deepEqual(
+      sent.map(({ asset, decision }) => [asset, decision]),
+      [[approved, "approve"]],
+    );
+
+    await browser.evaluate(`${COMMENT_BOX}.blur(); ${COMMENT_BOX}.focus()`);
+    await browser.type(", rounder");
+    assert.match(await written(), /, rounder/, "the box takes a comment on the image it shows");
+
+    await browser.evaluate(`{
+      window.gone.delete(${JSON.stringify(commented)});
+      window.gone.add(${JSON.stringify(following)});
+      document.querySelector("[data-action=approve]").click();
+    }`);
+    await browser.until(
+      `${REVIEWED_ASSET} === ${JSON.stringify(commented)} || document.querySelector("[data-action=prev-asset]:not(:disabled)")?.click()`,
+      "the commented image again",
+      15_000,
+    );
+    assert.equal(await written(), "a wider base", "its comment comes back with it");
+  });
+
+  test("a comment typed when the last image leaves the review is said to be not sent", async () => {
+    await at(desktop, "/review?gate=images");
+    await browser.until("document.querySelector('[data-action=approve]:not(:disabled)')", "an image to approve");
+    const approved = await browser.evaluate<string>(REVIEWED_ASSET);
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.key("a");
+    await browser.until(`${REVIEWED_ASSET} !== ${JSON.stringify(approved)}`, "the next image");
+    const commented = await browser.evaluate<string>(REVIEWED_ASSET);
+    await browser.evaluate(`window.gone = { has: () => true }; ${COMMENT_BOX}.focus()`);
+    await browser.type("a wider base");
+    await browser.until(`!${COMMENT_BOX}`, "the last image to leave", 15_000);
+    assert.match(await browser.evaluate<string>(TOASTS), new RegExp(`moved on from ${commented}.*not sent`));
+  });
+
+  test("what is added to a comment after it was sent is kept", async () => {
+    await at(desktop, "/review/all?asset=rusted_gate");
+    await browser.until(COMMENT_BOX, "the comment box");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type("a wider base");
+    await browser.key("Enter", 2);
+    assert.equal(await browser.evaluate(REVIEWED_ASSET), "rusted_gate");
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type(" and a latch");
+    const written = await browser.evaluate(`${COMMENT_BOX}.value`);
+    await browser.evaluate(`${COMMENT_BOX}.blur()`);
+    await browser.until("window.sent.length", "the comment to be sent", 15_000);
+    await sleep(500);
+    assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), written);
+  });
+
+  test("a comment typed while a new version of its asset arrives is kept, and sent only after a look", async () => {
+    await at(desktop, "/review/all?asset=armchair");
+    await browser.until("document.querySelector('[data-action=approve]:not(:disabled)')", "an image to approve");
+    await browser.evaluate(
+      answersInThePage(`(item) => item.asset === "cracked_vase" ? { ...item, round: "m2" } : item`),
+    );
+    await browser.key("a");
+    await browser.until(`${REVIEWED_ASSET} !== "armchair"`, "the next asset");
+    await browser.until(
+      `${REVIEWED_ASSET} === "cracked_vase" || document.querySelector("[data-action=next-asset]:not(:disabled)")?.click()`,
+      "the vase",
+    );
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type("a thinner neck");
+    await browser.until(`${COMMENT_BOX}.dataset.belongsTo === "cracked_vase|m2"`, "the new version", 15_000);
+    assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a thinner neck");
+    assert.match(await browser.evaluate<string>(TOASTS), /cracked_vase has a new version/);
+    await browser.key("Enter", 2);
+    assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /Comment sent/);
+  });
+
   test("Review approves drawn views on its stage with a stamp, and the same undo as the image review", async () => {
     await at(desktop, "/review");
     await browser.until(

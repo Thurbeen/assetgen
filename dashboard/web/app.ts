@@ -1516,6 +1516,33 @@ function replaceKeepingUnchanged(region: HTMLElement, html: string) {
   for (const child of stale) child.remove();
 }
 
+function leaveComment(left: string, box?: HTMLTextAreaElement) {
+  if (box) {
+    box.readOnly = true;
+    box.focus({ preventScroll: true });
+  }
+  const [asset, round] = left.split("|");
+  const wasSent = state.pending?.asset === asset && state.pending.round === round;
+  if (wasSent || !reviewing()) return;
+  const shown = box?.dataset.belongsTo ?? "";
+  const written = state.drafts[left];
+  if (box && written?.text && openAsset() === asset && !state.drafts[shown]?.text) {
+    state.drafts[shown] = written;
+    delete state.drafts[left];
+    box.value = written.text;
+    toast(`${asset} has a new version. Look at it, then click your comment to send or change it.`, "error");
+    return;
+  }
+  const kept = written?.text ? " Your comment was not sent. It is kept with that image." : "";
+  const next = box ? " Click the comment box to write about the image shown now." : "";
+  if (kept || next) toast(`The page moved on from ${asset}.${kept}${next}`, "error");
+}
+
+for (const startsAgain of ["pointerdown", "focusout"])
+  document.addEventListener(startsAgain, ({ target }) => {
+    if (target instanceof HTMLTextAreaElement && target.id === "comment-text") target.readOnly = false;
+  });
+
 function patch(region: HTMLElement, html: string) {
   if (painted.get(region) === html) return;
   const active = document.activeElement;
@@ -1527,7 +1554,7 @@ function patch(region: HTMLElement, html: string) {
   const nth = focused && selector ? [...region.querySelectorAll(selector)].indexOf(focused) : -1;
   const typed =
     focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement
-      ? { value: focused.value, caret: focused.selectionStart, end: focused.selectionEnd }
+      ? { value: focused.value, caret: focused.selectionStart, end: focused.selectionEnd, readOnly: focused.readOnly }
       : undefined;
   const scrolled = [...region.querySelectorAll<HTMLElement>("[data-keep-scroll]")].map((e) => ({
     key: e.dataset.keepScroll,
@@ -1539,14 +1566,19 @@ function patch(region: HTMLElement, html: string) {
   for (const was of scrolled)
     region.querySelector<HTMLElement>(`[data-keep-scroll="${was.key}"]`)?.scrollTo(was.left, was.top);
   const again = selector ? region.querySelectorAll<HTMLElement>(selector)[nth] : undefined;
+  const commented = focused?.dataset.belongsTo;
   if (!again) {
+    if (commented) leaveComment(commented);
     const row = focused?.closest<HTMLElement>("[data-batch-row]")?.dataset.batchRow;
     const now = row === undefined ? null : region.querySelector<HTMLElement>(`[data-batch-row="${CSS.escape(row)}"]`);
     (now?.querySelector<HTMLElement>(".btn") ?? now)?.focus({ preventScroll: true });
     return;
   }
-  if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
+  if (commented && again instanceof HTMLTextAreaElement && again.dataset.belongsTo !== commented) {
+    leaveComment(commented, again);
+  } else if (typed && focused?.id && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
     again.value = typed.value;
+    again.readOnly = typed.readOnly;
     again.focus({ preventScroll: true });
     if (typed.caret !== null) again.setSelectionRange(typed.caret, typed.end);
   } else again.focus({ preventScroll: true });
@@ -2054,6 +2086,10 @@ function draft() {
   return state.drafts[key];
 }
 
+const keepComment = (box: HTMLTextAreaElement) => {
+  state.drafts[box.dataset.belongsTo ?? ""] = { text: box.value };
+};
+
 function currentItem(): ReviewItem | undefined {
   const queue = reviewQueue();
   if (!queue.length) return undefined;
@@ -2230,7 +2266,7 @@ function reviewView(): string {
       </div>
       <label class="label compose-label" for="comment-text">${icon("comment", "sm")} ${approvedViews.length ? "Comment to reopen views" : "Not ok? Comment for a redraw"} <kbd aria-hidden="true">C</kbd></label>
       ${approvedViews.length ? `<p class="meta" id="reopen-rule">Only the views you tag with @ are redrawn: the other approved views stay as they are. A comment with no tag reopens every view.</p>` : ""}
-      <textarea id="comment-text" ${approvedViews.length ? `aria-describedby="reopen-rule" ` : ""}enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">${esc(draft().text)}</textarea>
+      <textarea id="comment-text" data-belongs-to="${esc(reviewKey(item))}" ${approvedViews.length ? `aria-describedby="reopen-rule" ` : ""}enterkeyhint="enter" autocapitalize="sentences" placeholder="What should the redraw change? Name views with ${views.map((v) => `@${esc(v)}`).join(" ")}">${esc(draft().text)}</textarea>
       <div class="tag-menu" id="tag-menu" hidden></div>
       <div class="tag-help" id="tag-help"></div>
       <button class="btn reject block" data-action="comment">${icon("comment")} Send comment <kbd>Ctrl ↵</kbd></button>
@@ -2963,8 +2999,10 @@ async function commit(pending: Pending) {
   } catch {
     toast(`Not recorded: ${pending.asset} could not reach the dashboard. Try again.`, "error");
   }
-  if (recorded) delete state.drafts[`${pending.asset}|${pending.round}`];
-  else showAsset(pending.asset, pending.round);
+  const decided = `${pending.asset}|${pending.round}`;
+  const hasMore = pending.body.decision === "comment" && state.drafts[decided]?.text.trim() !== pending.body.text;
+  if (!recorded) showAsset(pending.asset, pending.round);
+  else if (!hasMore) delete state.drafts[decided];
   if (state.pending === pending) state.pending = undefined;
   try {
     state.review = await getJson<Review>("/api/review");
@@ -3941,7 +3979,7 @@ document.addEventListener("input", (event) => {
     target.closest<HTMLElement>(".compare")?.style.setProperty("--split", `${target.value}%`);
   }
   if (target.id === "comment-text") {
-    draft().text = (target as HTMLTextAreaElement).value;
+    keepComment(target as HTMLTextAreaElement);
     state.caret = (target as HTMLTextAreaElement).selectionStart;
     updateTagHints();
   }
@@ -3991,7 +4029,7 @@ document.addEventListener("keydown", (event) => {
   if (typing) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      decide("comment");
+      if (!(event.target as HTMLTextAreaElement).readOnly) decide("comment");
     } else if (event.key === "Escape") (event.target as HTMLElement).blur();
     return;
   }
@@ -4786,7 +4824,7 @@ function updateTagHints() {
         ? `${icon("comment", "sm")}<span>For ${tags.map((t) => `<b>${esc(t)}</b>`).join(", ")}${field.value.split(/(?:^|\s)@\w+/)[0].trim() ? ", and the text before the first tag for the whole asset" : ""}</span>`
         : `${icon("comment", "sm")}<span>Applies to the whole asset. Type @ to name a view, or click a thumbnail.</span>`;
   const options = typing ? views.filter((v) => v.startsWith(typing[2].toLowerCase())) : [];
-  menu.hidden = !options.length || document.activeElement !== field;
+  menu.hidden = !options.length || field.readOnly || document.activeElement !== field;
   menu.innerHTML = options
     .map(
       (v, i) =>
@@ -4808,7 +4846,7 @@ function insertTag(view: string, completing: boolean) {
   const lead = start > 0 && !/\s$/.test(text.slice(0, start)) ? " " : "";
   const tag = `${lead}@${view} `;
   field.value = text.slice(0, start) + tag + text.slice(caret);
-  draft().text = field.value;
+  keepComment(field);
   state.caret = start + tag.length;
   if (!completing) render();
   const live = document.getElementById("comment-text") as HTMLTextAreaElement;
