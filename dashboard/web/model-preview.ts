@@ -19,5 +19,5 @@ export function modelPicture(preview: ModelPreview | undefined, blank: string): 
   return `${empty}${preview?.address ? pictureAt(preview.address, preview.shows) : ""}`;
 }
 
-export const previewSays = (preview: ModelPreview | undefined): string =>
+export const previewSays = (preview: { says?: string | null } | undefined): string =>
   preview?.says ? `<span class="preview-says" title="${esc(preview.says)}">${esc(preview.says)}</span>` : "";

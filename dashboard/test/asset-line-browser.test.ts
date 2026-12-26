@@ -31,7 +31,7 @@ const STATIONS = `[...document.querySelectorAll('.step-line a[data-stage]')].map
 }))`;
 const FACTS_READY = "document.querySelector('.step-line a small')";
 const MADE = `Object.fromEntries([...document.querySelectorAll('.made-it dt')].map((dt) => [dt.textContent, dt.nextElementSibling.textContent.trim()]))`;
-const VERSIONS = "[...document.querySelectorAll('.model-versions a')]";
+const VERSIONS = "[...document.querySelectorAll('.version-entry a')]";
 const CURRENT = `${VERSIONS}.find((a) => a.getAttribute('aria-current') === 'true')?.querySelector('b').textContent`;
 const HERO = "decodeURIComponent(document.querySelector('.asset-hero img')?.src ?? '')";
 const param = (name: string) => `new URL(location).searchParams.get('${name}')`;
@@ -105,14 +105,17 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     run("added-1", "teapot", [stage("game", { origin: outside, params: { copies } })]);
 
     const model = stage("game", { origin: outside, needs: ["picture"], params: { copies: { "model.glb": glb } } });
-    run("bell-1", "bell", [stage("picture", { params: { seed: 8 } }), model]);
-    run("bell-2", "bell", [stage("picture", { params: { seed: 9 } })], { round: "r2" });
+    const drawn = (seed: number) =>
+      stage("picture", { params: { seed, copies: { "front.png": drawing(`bell-${seed}`, seed * 20) } } });
+    run("bell-1", "bell", [drawn(8), model]);
+    run("bell-2", "bell", [drawn(9)], { round: "r2" });
 
     const kettle = [stage("picture", { params: { seed: 4 } }), stage("shape", { needs: ["picture"] })];
     run("kettle-1", "kettle", kettle);
     answer(at, "batch", "rerun", "kettle", "shape", "--set", "steps=2");
     answer(at, "batch", "run");
 
+    run("jug-1", "jug", [stage("picture", { params: { seed: 1 } })]);
     run("drum-1", "drum", [stage("picture", { params: { seed: 1 } })]);
 
     run("horn-1", "horn", [stage("picture", { params: { seed: 1 } }), stage("shape", { needs: ["picture"] })]);
@@ -208,6 +211,7 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       const isFirst = `${CURRENT} === 'Version 1' && /\\/r1\\//.test(${HERO}) && ${param("version")} === '1'`;
       await browser.until(isFirst, "Version 1");
       await openDetails();
+      await browser.until(FACTS_READY, "the steps of Version 1");
       await click('.step-line [data-stage="concept"]');
       await browser.until(`${MADE}.Seed === '1'`, "the settings of Version 1");
       await browser.open(await browser.evaluate<string>("location.href"), `${FACTS_READY} && ${isFirst}`);
@@ -317,16 +321,13 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       })()`);
       assert.equal(coral.length, 1, coral.join(" | "));
       const full = await browser.evaluate<{ cut: boolean; whole: string; sideways: boolean }>(`(() => {
-        const q = ${VERSIONS}[1].querySelector('q');
-        return { cut: q.scrollWidth > q.clientWidth && q.getClientRects().length === 1, whole: q.textContent, sideways: document.documentElement.scrollWidth > innerWidth };
+        const line = [...${VERSIONS}[1].querySelectorAll('small')].at(-1);
+        return { cut: line.scrollWidth > line.clientWidth && line.getClientRects().length === 1, whole: line.textContent, sideways: document.documentElement.scrollWidth > innerWidth };
       })()`);
-      assert.deepEqual(full, { cut: true, whole: COMMENT, sideways: false });
-      await browser.evaluate(`${VERSIONS}[1].focus()`);
-      await browser.key("Tab", 8);
-      await browser.key("Tab");
+      assert.deepEqual(full, { cut: true, whole: `“${COMMENT}”`, sideways: false });
       assert.ok(
-        (await browser.evaluate<string>(`getComputedStyle(${VERSIONS}[1], '::after').content`)).includes(COMMENT),
-        "the focused version shows its whole comment",
+        (await browser.evaluate<string>("document.querySelector('.version-reading').textContent")).includes(COMMENT),
+        "the reading line holds the whole comment",
       );
     });
   }
@@ -380,15 +381,22 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     assert.equal(await browser.evaluate(`${MADE}.Seed`), "5");
   });
 
-  test("picking a step keeps the model of an older version on the page, with its version", async () => {
+  test("a version without a model shows its own picture, and picking a step keeps the model of the older one", async () => {
     const model = "document.querySelector('.asset-hero .turntable-slot')";
-    const note = "document.querySelector('.asset-hero .other-version')?.textContent";
-    await open(LAPTOP, "type=3d&asset=bell", `${FACTS_READY} && ${model} && ${CURRENT} === 'Version 2'`);
+    await open(
+      LAPTOP,
+      "type=3d&asset=bell",
+      `${FACTS_READY} && ${CURRENT} === 'Version 2' && /\\/r2\\//.test(${HERO})`,
+    );
+    assert.equal(await browser.evaluate(`Boolean(${model})`), false);
+    await browser.evaluate(`${VERSIONS}[0].click()`);
+    await browser.until(`${model} && ${CURRENT} === 'Version 1'`, "the model of Version 1");
     await openDetails();
+    await browser.until("document.querySelector('.step-line [data-stage=\"picture\"]')", "the steps of Version 1");
     await click('.step-line [data-stage="picture"]');
     await browser.until(`${param("stage")} === 'picture'`, "the picked step");
     assert.equal(await browser.evaluate(`Boolean(${model})`), true);
-    assert.match(await browser.evaluate<string>(note), /the one of Version 1/);
+    assert.equal(await browser.evaluate(CURRENT), "Version 1");
   });
 
   test("a step that did not run on the newest version offers no file of an older one", async () => {
@@ -411,6 +419,31 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     run("drum-2", "drum", [stage("picture", { params: { seed: 2 } })], { round: "r2" });
     await browser.evaluate(opened);
     await browser.until(`${VERSIONS}.length === 2`, "the new version");
+  });
+
+  test("a version made while the page starts is on the row", async () => {
+    const { identifier } = (await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const ask = window.fetch;
+        const released = new Promise((release) => { window.releaseSummary = release; });
+        window.fetch = async (url, ...rest) => {
+          if (String(url).endsWith('/api/summary')) {
+            window.summaryIsHeld = true;
+            await released;
+          }
+          return ask(url, ...rest);
+        };
+      })()`,
+    })) as { identifier: string };
+    try {
+      await open(LAPTOP, "asset=jug", `${FACTS_READY} && window.summaryIsHeld`);
+      assert.equal(await browser.evaluate(`${VERSIONS}.length`), 0);
+      run("jug-2", "jug", [stage("picture", { params: { seed: 2 } })], { round: "r2" });
+      await browser.evaluate("window.releaseSummary()");
+      await browser.until(`${VERSIONS}.length === 2`, "the version made meanwhile");
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
   });
 
   test("Escape leaves the comparison from the list that picks a version", async () => {

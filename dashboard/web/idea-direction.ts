@@ -44,6 +44,15 @@ let working = false;
 let notify: (message: string, tone?: string) => void = () => {};
 
 export const directionInForce = () => found?.in_force ?? undefined;
+const ideasLeading = ({ references }: Version) => references.map(({ id }) => ({ id, idea: ideaOf(id) }));
+
+export function leadingLine(direction: Version): string {
+  const count = ideasLeading(direction).length;
+  const who = count === 0 ? "No idea leads" : count === 1 ? "1 idea leads" : `${count} ideas lead`;
+  const changed = found?.pins_changed && !found.waiting ? " The ideas that lead changed since." : "";
+  return `${who} direction v${direction.version}.${changed}`;
+}
+
 export const directionTabMark = () =>
   found?.waiting
     ? `<span class="tab-mark is-waiting">waits for you</span>`
@@ -109,12 +118,12 @@ const personOr = (by: string | undefined) => (by === "owner" ? "you" : (by ?? "s
 const dayOf = (at: string | undefined) =>
   at ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 
-function leads(references: Version["references"], page: string): string {
-  if (!references.length)
-    return `<p class="muted">None. Open a ready picture on the board and choose Lead the direction.</p>`;
-  return `<ul class="direction-leads">${references
-    .map(({ id }) => {
-      const idea = ideaOf(id);
+function leads(direction: Version, page: string): string {
+  const leading = ideasLeading(direction);
+  if (!leading.length)
+    return `<p class="muted">None. Open a ready picture on the board, press More and choose Lead the direction.</p>`;
+  return `<ul class="direction-leads">${leading
+    .map(({ id, idea }) => {
       if (!idea) return `<li class="muted">Removed from the board</li>`;
       const { title, url = "", still_urls: [still = url] = [] }: Idea = idea;
       return `<li><a data-nav href="${page}?idea=${encodeURIComponent(id)}"><img loading="lazy" decoding="async" src="${esc(still)}" alt=""><span>${esc(title)}</span></a></li>`;
@@ -154,7 +163,7 @@ const howToChange = () =>
   `<p class="direction-how">To change the direction, tell your agent, for example: <q>${esc(directionChangeExample())}</q></p>`;
 
 function card(shown: Version, page: string): string {
-  const { version, rules, references } = shown;
+  const { version, rules } = shown;
   const waits = shown === found?.waiting;
   const before = waits ? found?.in_force : null;
   const part = (name: Part, label: string, content: string) =>
@@ -167,7 +176,7 @@ function card(shown: Version, page: string): string {
     ${leadsChanged ? `<p class="direction-notice" role="status">${LEADS_CHANGED[waits ? "proposed" : "confirmed"]}</p>` : ""}${waits ? decisions(shown) : ""}
     ${part("style", "Style", `<p>${esc(rules.style)}</p>`)}${part("palette", "Palette", swatches(rules.palette))}
     <div class="direction-two">${part("do", "Do", list(rules.do))}${part("dont", "Do not", list(rules.dont))}</div>
-    ${part("references", "Leading ideas", leads(references, page))}
+    ${part("references", "Leading ideas", leads(shown, page))}
     ${waits ? copyForTheChat("direction-copy", version) : `${howToChange()}${copyForTheChat("direction-ask")}`}</section>`;
 }
 

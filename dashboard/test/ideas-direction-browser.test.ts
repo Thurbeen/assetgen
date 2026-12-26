@@ -101,6 +101,62 @@ describe("the Direction tab", {
   const cardText = (version: number) =>
     browser.evaluate<string>(`document.querySelector('.direction-card[data-version="${version}"]').textContent`);
 
+  test("with no leading idea the tab names the steps as the panel of an idea has them", async () => {
+    const { id } = await addReference(store, {
+      bytes: await flatPng("#803020"),
+      title: "Oil lamp",
+      state: "ready",
+      by,
+    });
+    await confirm(RULES);
+    await openTab("document.querySelector('.direction-card')");
+    const said = await browser.evaluate<string>(
+      "document.querySelector('[data-part=\"references\"] .muted').textContent",
+    );
+    assert.equal(said, "None. Open a ready picture on the board, press More and choose Lead the direction.");
+    await browser.open(`${base}/p/orchard/ideas?idea=${id}`, "document.querySelector('.idea-more')");
+    assert.equal(await browser.evaluate("document.querySelector('.idea-more').textContent"), "More");
+    await browser.evaluate("document.querySelector('.idea-more').click()");
+    await browser.until(
+      `/Lead the direction/.test(document.querySelector('[data-action="idea-lead"]')?.textContent)`,
+      "the control behind More",
+    );
+  });
+
+  test("the top line of the board and the Direction tab count the same leading ideas", async () => {
+    const topLine = "document.querySelector('main .place-lead:not(.idea-waiting)')?.textContent ?? ''";
+    const leads = "[...document.querySelectorAll('.direction-leads li')].map((idea) => idea.textContent)";
+    const both = async (version: number) => {
+      await browser.open(`${base}/p/orchard/ideas`, `/direction v${version}/.test(${topLine})`);
+      const said = await browser.evaluate<string>(topLine);
+      await openTab(`document.querySelector('.direction-card[data-version="${version}"]')`);
+      return { said, leads: await browser.evaluate<string[]>(leads) };
+    };
+    await addReference(store, { bytes: await flatPng("#803020"), title: "Oil lamp", state: "ready", by });
+    await confirm(RULES);
+    const without = await both(1);
+    assert.deepEqual(without.leads, []);
+    assert.match(without.said, /^1 ready idea\. No idea leads direction v1\./);
+    await lead("Anvil", "#204060");
+    await confirm(RULES);
+    const withOne = await both(2);
+    assert.deepEqual(withOne.leads, ["Anvil"]);
+    assert.match(withOne.said, /^2 ready ideas\. 1 idea leads direction v2\./);
+    assert.doesNotMatch(withOne.said, /changed since/);
+    await lead("Horn", "#305030");
+    const changed = await both(2);
+    assert.deepEqual(changed.leads, ["Anvil"]);
+    assert.match(changed.said, /^3 ready ideas\. 1 idea leads direction v2\. The ideas that lead changed since\./);
+    await confirm(RULES);
+    const withTwo = await both(3);
+    assert.deepEqual(withTwo.leads, ["Anvil", "Horn"]);
+    assert.match(withTwo.said, /^3 ready ideas\. 2 ideas lead direction v3\. 0 drafts/);
+    await proposeDirection(store, RULES, by);
+    await lead("Kettle", "#705030");
+    await openTab(`document.querySelector('.direction-card[data-version="4"]')`);
+    assert.doesNotMatch(await browser.evaluate<string>(topLine), /changed since/);
+  });
+
   test("with no direction the tab says so and gives the commands, with a copy for the chat", async () => {
     await openTab("document.querySelector('.empty-state')");
     const shown = await browser.evaluate<string>("document.querySelector('.empty-state').textContent");
@@ -229,7 +285,7 @@ describe("the Direction tab", {
     await eventually(() => confirmed()?.version === 1, "the confirmed version");
     await browser.until(`/v1/.test(${TAB}) && !${DOT}`, "the version on the tab and no mark left", 15_000);
     await browser.clickAt('.idea-tabs a[href$="/ideas"]');
-    await browser.until(`/feeds? direction v1/.test(${MAIN})`, "the direction named on the board");
+    await browser.until(`/leads? direction v1/.test(${MAIN})`, "the direction named on the board");
   });
 
   test("a dismissed direction stays in the history, and the one in force stays", async () => {

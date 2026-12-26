@@ -76,39 +76,30 @@ test("what made it holds the machine, the memory used and what the cost counts",
   assert.match(made, /by agent props session · Props/);
 });
 
-test("the address opens the version it names, else the newest that holds its model or its step, else the newest", () => {
-  const later = shape({ step: "picture", round: "r2", files: [] });
-  const found: AssetVersions = {
-    asset: "lantern",
-    versions: [heading(1), heading(2, 1)],
-    steps: new Map([
-      [1, [shape()]],
-      [2, [later]],
-    ]),
-  };
+const heldStep = (version: number, step = "shape", round = "r1") => ({
+  version,
+  step,
+  round,
+  kept: false,
+  batch: null,
+});
+
+test("the address opens the version it names, else the newest that holds its model or its step, else the current one", () => {
+  const found = { versions: [1, 2, 3], current: 2, held: [heldStep(1), heldStep(2, "picture", "r2")] };
   const opened = (asked: { version?: string; model?: string; stage?: string }) =>
-    chosenVersion(found, { version: null, model: null, stage: null, ...asked })?.version;
+    chosenVersion(found, { version: null, model: null, stage: null, ...asked });
   assert.equal(opened({}), 2);
   assert.equal(opened({ version: "1" }), 1);
   assert.equal(opened({ version: "7" }), 2);
   assert.equal(opened({ model: "lantern/shape/r1/model.glb" }), 1);
   assert.equal(opened({ stage: "shape" }), 1);
   assert.equal(opened({ stage: "unknown" }), 2);
-  const kept = { ...found, current: 1 };
-  const nothingAsked = { version: null, model: null, stage: null };
-  assert.equal(chosenVersion(kept, nothingAsked)?.version, 1);
-  assert.equal(chosenVersion(kept, { ...nothingAsked, version: "2" })?.version, 2);
+  const without = { ...found, current: null };
+  assert.equal(chosenVersion(without, { version: null, model: null, stage: null }), 3);
 });
 
 test("steps that wait to run follow the recorded ones on the newest version only", () => {
-  const found: AssetVersions = {
-    asset: "lantern",
-    versions: [heading(1), heading(2, 1)],
-    steps: new Map([
-      [1, [shape()]],
-      [2, [shape({ round: "r2" })]],
-    ]),
-  };
+  const found = twoVersions([shape()], [shape({ round: "r2" })]);
   const strip = [
     { step: "shape", state: "running" as const },
     { step: "bake", state: "queued" as const },
@@ -132,6 +123,9 @@ test("a version is compared with the one it started from, and the first with the
 const twoVersions = (first: StepFacts[], second: StepFacts[]): AssetVersions => ({
   asset: "lantern",
   versions: [heading(1), heading(2, 1)],
+  held: [first, second].flatMap((steps, index) =>
+    steps.map(({ step, round, kept }) => ({ ...heldStep(index + 1, step, round), kept: Boolean(kept) })),
+  ),
   steps: new Map([
     [1, first],
     [2, second],
@@ -189,6 +183,7 @@ test("a step of a kept version that waits is shown on the versions that hold it,
       [2, [shape({ kept: { version: 1, round: shape().round } })]],
       [3, [shape({ round: "r3" })]],
     ]),
+    held: [heldStep(1), { ...heldStep(2), kept: true }, heldStep(3, "shape", "r3")],
   };
   const strip = [{ step: "shape", state: "waiting-for-you" as const, round: shape().round }];
   assert.deepEqual(chips(found, 1, strip, undefined), [["shape", "waiting-for-you"]]);
@@ -207,9 +202,9 @@ test("a failed step that is queued or runs again says so, and else stays failed"
   assert.equal(now("failed")?.reason, "out of memory");
 });
 
-type Read = Parameters<typeof loadVersions>[2];
+type Read = Parameters<typeof loadVersions>[3];
 const answers = (answer: (path: string) => unknown) => (async (path: string) => answer(path)) as Read;
-const reportOf = (asset: string) => ({ asset, version: 1, versions: [heading(1)], steps: [shape()] });
+const reportOf = (asset: string) => ({ asset, version: 1, versions: [heading(1)], held: [], steps: [shape()] });
 
 function heldBack() {
   const waiting = new Map<string, (answer: unknown) => void>();
@@ -222,12 +217,14 @@ test("a late answer for another asset does not replace the versions of the opene
   const slow = heldBack();
   await loadVersions(
     "anvil",
+    undefined,
     false,
     answers(() => reportOf("anvil")),
   );
-  const teapot = loadVersions("teapot", false, slow.read);
+  const teapot = loadVersions("teapot", undefined, false, slow.read);
   await loadVersions(
     "anvil",
+    undefined,
     false,
     answers(() => reportOf("anvil")),
   );
@@ -240,18 +237,67 @@ test("a late answer for another asset does not replace the versions of the opene
 test("a refresh that fails keeps the versions that were read, and names the problem until one succeeds", async () => {
   await loadVersions(
     "lantern",
+    undefined,
     false,
     answers(() => reportOf("lantern")),
   );
-  await loadVersions("lantern", true, () => Promise.reject(new Error("the store is away")));
+  await loadVersions("lantern", undefined, true, () => Promise.reject(new Error("the store is away")));
   assert.equal(versionsOfAsset("lantern")?.versions.length, 1);
   assert.equal(versionsOfAsset("lantern")?.problem, "the store is away");
   await loadVersions(
     "lantern",
+    undefined,
     false,
     answers(() => reportOf("lantern")),
   );
   assert.equal(versionsOfAsset("lantern")?.problem, undefined);
+});
+
+test("a version the steps do not hold is read as the asset itself, with no problem in between", async () => {
+  const asked: string[] = [];
+  const read = <T>(url: string) => {
+    asked.push(url);
+    if (url.includes("version=")) return Promise.reject(new Error("fresh-pot has no Version 2"));
+    return Promise.resolve({ versions: [], held: [], steps: [] } as T);
+  };
+  await loadVersions("fresh-pot", 2, false, read);
+  assert.equal(asked.length, 2);
+  assert.equal(versionsOfAsset("fresh-pot")?.problem, undefined);
+  await loadVersions("fresh-pot", 2, true, () => Promise.reject(new Error("the store is away")));
+  assert.equal(versionsOfAsset("fresh-pot")?.problem, "the store is away");
+  forgetVersions();
+});
+
+test("only the version on show is asked, and one that was read is not asked again", async () => {
+  const paths: string[] = [];
+  const read = answers((path) => {
+    paths.push(path);
+    return { ...reportOf("jug"), version: Number(path.at(-1)), versions: [heading(1), heading(2, 1)] };
+  });
+  for (const version of [2, 1, 2]) await loadVersions("jug", version, false, read);
+  assert.deepEqual(paths, ["/api/asset-steps?asset=jug&version=2", "/api/asset-steps?asset=jug&version=1"]);
+  assert.deepEqual([...(versionsOfAsset("jug")?.steps.keys() ?? [])], [2, 1]);
+});
+
+test("a refresh that another version replaces leaves no outdated steps behind", async () => {
+  const report = (version: number) => ({ ...reportOf("mug"), version, versions: [heading(1), heading(2, 1)] });
+  await loadVersions(
+    "mug",
+    2,
+    false,
+    answers(() => report(2)),
+  );
+  const slow = heldBack();
+  const refresh = loadVersions("mug", 2, true, slow.read);
+  await loadVersions(
+    "mug",
+    1,
+    false,
+    answers(() => report(1)),
+  );
+  slow.answer("/api/asset-steps?asset=mug&version=2", report(2));
+  await refresh;
+  assert.deepEqual([...(versionsOfAsset("mug")?.steps.keys() ?? [])], [1]);
 });
 
 const DRAWING = { thumb: String, picture: String, blank: "L" };
@@ -291,12 +337,14 @@ test("an asset and a comparison that are opened again are read again", async () 
   const later = { ...reportOf("bell"), version: 2, versions: [heading(1), heading(2, 1)] };
   await loadVersions(
     "bell",
+    undefined,
     false,
     answers(() => reportOf("bell")),
   );
   forgetVersions();
   await loadVersions(
     "bell",
+    undefined,
     false,
     answers(() => later),
   );

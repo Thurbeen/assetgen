@@ -38,7 +38,7 @@ const PLANNED = `${SHEET}?.querySelector('.regenerate-plan:not([aria-busy="true"
 const STEPS = `Object.fromEntries([...${SHEET}.querySelectorAll('.regenerate-plan [data-does]')].map((e) => [e.dataset.step, e.dataset.does]))`;
 const TEXT = (selector: string) => `(document.querySelector(${JSON.stringify(selector)})?.innerText ?? '')`;
 const TOASTS = TEXT("#toasts");
-const VERSIONS = "[...document.querySelectorAll('.model-versions a b')].map((e) => e.textContent)";
+const VERSIONS = "[...document.querySelectorAll('.version-entry b')].map((e) => e.textContent)";
 const SIDEWAYS =
   "document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('dialog[open], .asset-bar')].some((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > innerWidth)";
 const CORAL = `(() => {
@@ -302,9 +302,9 @@ describe("Regenerate, on the asset page and on the list", {
       await click(page, `.asset-tile[data-asset="${asset}"]`);
       await browser.until(`${VERSIONS}.includes('Version 2')`, `the new version of ${asset}`, RUN_ENDS_MS);
       const comments = await browser.evaluate(
-        `[...document.querySelectorAll('.model-versions q')].map((e) => e.textContent)`,
+        `[...document.querySelectorAll('.version-entry:last-child a > small:last-of-type')].map((e) => e.textContent)`,
       );
-      assert.deepEqual(comments, ["too dull"]);
+      assert.deepEqual(comments, ["“too dull”"]);
       await click(page, '.asset-bar [aria-label="Close"]');
       await browser.until(`!document.querySelector('.asset-view')`, "the list");
     }

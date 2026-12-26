@@ -69,9 +69,12 @@ export type StepFacts = {
   error: string | null;
 };
 
+export type HeldStep = { version: number; step: string; round: string; kept: boolean; batch: string | null };
+
 export type AssetStepsReport = {
   asset: string;
   versions: VersionHeading[];
+  held: HeldStep[];
   version: number | null;
   steps: StepFacts[];
 };
@@ -220,6 +223,17 @@ export function versionNumber(value: unknown): number | undefined {
   return number;
 }
 
+const heldBy =
+  ({ titles }: Reading) =>
+  ({ number, steps }: AssetVersion): HeldStep[] =>
+    steps.map(({ stage, round, kept, record: { run } }) => ({
+      version: number,
+      step: stage,
+      round,
+      kept,
+      batch: run?.batch === undefined ? null : (titles.get(run.batch) ?? null),
+    }));
+
 export function assetSteps(scope: Scope, asset: string, number: number | undefined): AssetStepsReport {
   const { reading, versions } = readVersions(scope, asset);
   const chosen =
@@ -227,6 +241,7 @@ export function assetSteps(scope: Scope, asset: string, number: number | undefin
   return {
     asset,
     versions: versions.map(headingOf),
+    held: versions.flatMap(heldBy(reading)),
     version: chosen?.number ?? null,
     steps: (chosen?.steps ?? []).map((step) => factsOf(reading, step)),
   };
