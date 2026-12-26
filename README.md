@@ -10,6 +10,8 @@ Thurcast is a workshop for game assets that runs on your computer. Your agent do
 
 **[Watch the demo video](https://github.com/Thurbeen/thurcast/releases/tag/media-demo-1)**
 
+The bloodhound's picture and detailed shape were made on rented GPUs, the game model and its movements by a coding agent outside Thurcast, then added to the project. Models made on your own card are simpler.
+
 ## What it does for you
 
 ### Start with a sentence
@@ -26,13 +28,13 @@ You confirm the direction, approve the pictures and approve the models, in the c
 
 ### Look at it from every side
 
-Turn the model, see its mesh and its texture, and play its movements in the browser. The result is a `.glb` file, which game engines and Blender open.
+Turn the model, see its mesh and its texture, and play its movements in the browser, if it has any. The result is a `.glb` file, which game engines and Blender open.
 
 <img src="https://github.com/Thurbeen/thurcast/releases/download/media-demo-1/model.jpg" width="640" alt="The 3D model of the constable with its triangle lines">
 
 ### Rent a big GPU, with a limit
 
-Small models are made on your own graphics card. For detailed ones, Thurcast can rent a GPU and delete the machine when the work is done. You set the most it may spend.
+Simple models are made on your own graphics card. For detailed ones, Thurcast can rent a GPU and delete the machine when the work is done. You set the most it may spend.
 
 ## Try it
 
@@ -48,12 +50,19 @@ node dashboard/src/server.ts --config ~/tabletop/_pipeline/dashboard.json
 
 Open <http://127.0.0.1:8780>.
 
-To make real models, [set up your graphics card](docs/local-pipeline.md#install): Linux and an NVIDIA card with 8 GB or more. Then give your coding agent the command and the skill:
+To make real models, [set up your graphics card](docs/local-pipeline.md#install): Linux and an NVIDIA card with 8 GB or more. Then install the command, in the `thurcast` folder:
 
 ```sh
 uv tool install --editable .
+```
+
+And teach your coding agent, such as Claude Code or Codex, to use it. Run this in the folder of your game:
+
+```sh
 npx skills add Thurbeen/thurcast
 ```
+
+To see your own project instead of the example, start [the page](docs/dashboard.md) without `--config`.
 
 ## What it costs
 
@@ -61,7 +70,7 @@ npx skills add Thurbeen/thurcast
 | --- | --- |
 | Thurcast | Nothing. No account. |
 | Models on your own graphics card | Nothing. They are open-weight models. |
-| A rented GPU | What the provider bills. One [measured run](docs/dense-shapes.md#time-and-cost) made 12 detailed shapes for $0.73, on a GPU at $0.59 an hour. |
+| A rented GPU | What the provider bills. One [measured run](docs/dense-shapes.md#time-and-cost) made 6 detailed shapes, each in two versions, for $0.73, on a GPU at $0.59 an hour. You need an account with the provider. |
 
 Renting is off until you turn it on and set a limit for all rentals together. Before Thurcast asks for a machine, it checks the expected cost, and it does not rent when that would pass your limit. A machine also has a longest running time. Your agent starts no rental until you allow it an amount, and the commands that change your limits are for a person only. [How the limits work](docs/rental.md)
 
@@ -70,5 +79,5 @@ Renting is off until you turn it on and set a limit for all rentals together. Be
 - [All docs](docs/README.md)
 - [How a model is made](docs/local-pipeline.md), step by step
 - [The page in your browser](docs/dashboard.md)
-- [Models and their licences](docs/local-pipeline.md#models-and-licences)
+- Licences of the AI models: [on your card](docs/local-pipeline.md#models-and-licences), [rented, for pictures](docs/final-images.md#the-model-and-its-licence), [rented, for shapes](docs/dense-shapes.md#models-and-licences)
 - [Work on Thurcast itself](docs/ci.md)
