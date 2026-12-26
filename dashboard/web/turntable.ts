@@ -1,7 +1,7 @@
 import type * as Three from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { type ClipPlayer, clipPlayer } from "./clip-player.ts";
+import { type ClipPlayer, clipPlayer, type HeldClip, indexOfClip, nameOfClip } from "./clip-player.ts";
 import { clipTools } from "./clip-tools.ts";
 import { dressModel, type Look, readModel } from "./model-look.ts";
 import { lookOfKey, MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
@@ -16,11 +16,16 @@ type Viewer = {
   root: HTMLElement;
   window: HTMLDialogElement;
   isLoaded(): boolean;
-  rename(says: string): void;
+  rename(says: string, version: string | undefined): void;
   pose(): Pose | undefined;
   take(pose: Pose): void;
   pace(): void;
   refresh(): void;
+  clip(): HeldClip | undefined;
+  lengthOf(clip: HeldClip): number | undefined;
+  playWith(act: (player: ClipPlayer) => void): void;
+  follow(clip: HeldClip): void;
+  showMoment(): void;
   close(): void;
 };
 
@@ -65,7 +70,7 @@ function keepLook() {
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let docked: Viewer[] = [];
-let lastSeen: { label: string; pose: Pose | undefined } | undefined;
+let lastSeen: { label: string; pose: Pose | undefined; clip: HeldClip | undefined } | undefined;
 
 const SLOT = "[data-turntable][data-model]";
 export const turntableSlotOnPage = () => document.querySelector<HTMLElement>(SLOT);
@@ -73,6 +78,16 @@ const slotsOnPage = () => [...document.querySelectorAll<HTMLElement>(SLOT)];
 
 const isLead = (viewer: Viewer) => docked.find((each) => each.isLoaded()) === viewer;
 const othersBeside = (viewer: Viewer) => (docked.includes(viewer) ? docked.filter((each) => each !== viewer) : []);
+
+function clockOf(viewer: Viewer): Viewer | undefined {
+  const clip = viewer.clip();
+  if (!clip) return undefined;
+  const lengthIn = (each: Viewer) => each.lengthOf(clip) ?? -1;
+  const holders = [viewer, ...othersBeside(viewer)].filter((each) => lengthIn(each) >= 0);
+  return docked
+    .concat(viewer)
+    .find((each) => holders.includes(each) && holders.every((other) => lengthIn(other) <= lengthIn(each)));
+}
 
 type Held = { focused: HTMLElement | undefined; scrolled: Map<Element, number> };
 
@@ -91,7 +106,7 @@ const saysOf = (slot: HTMLElement) => slot.dataset.says ?? labelOf(slot);
 export function dockTurntables({ focused, scrolled }: Held) {
   const slots = slotsOnPage();
   const [first] = docked;
-  const seen = first ? { label: first.label, pose: first.pose() } : lastSeen;
+  const seen = first ? { label: first.label, pose: first.pose(), clip: (clockOf(first) ?? first).clip() } : lastSeen;
   lastSeen = slots.length || document.querySelector(".version-row, .asset-compare") ? seen : undefined;
   const spare = [...docked];
   const kept = slots.map(({ dataset }) => {
@@ -101,12 +116,12 @@ export function dockTurntables({ focused, scrolled }: Held) {
   for (const viewer of spare) viewer.close();
   docked = slots.map((slot, index) => {
     const label = labelOf(slot);
-    const pose = seen?.label === label ? seen.pose : undefined;
-    return kept[index] ?? openViewer(slot.dataset.model ?? "", label, pose);
+    const held = seen?.label === label ? seen : undefined;
+    return kept[index] ?? openViewer(slot.dataset.model ?? "", label, held?.pose, held?.clip);
   });
   for (const [index, slot] of slots.entries()) {
     const viewer = docked[index] as Viewer;
-    viewer.rename(saysOf(slot));
+    viewer.rename(saysOf(slot), slot.dataset.version);
     if (!viewer.window.open && viewer.root.parentElement !== slot) slot.replaceChildren(viewer.root);
   }
   for (const viewer of docked) viewer.pace();
@@ -123,7 +138,7 @@ function loadThree(): Promise<Modules> {
   ]) as Promise<Modules>;
 }
 
-function openViewer(url: string, label: string, pose?: Pose): Viewer {
+function openViewer(url: string, label: string, pose?: Pose, clip?: HeldClip): Viewer {
   const root = document.createElement("div");
   root.className = "model-viewer";
   const stage = document.createElement("div");
@@ -155,7 +170,8 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
     url,
     label,
     isLoaded: () => el.dataset.loaded === "true",
-    rename(says) {
+    rename(says, version) {
+      root.dataset.version = version ?? "";
       if (!el.hasAttribute("role")) return;
       el.setAttribute(
         "aria-label",
@@ -168,6 +184,13 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
     },
     pace() {},
     refresh() {},
+    clip: () => clip,
+    lengthOf: () => undefined,
+    playWith() {},
+    follow(next) {
+      clip = next;
+    },
+    showMoment() {},
     root,
     window: fullWindow,
     close() {
@@ -222,7 +245,10 @@ async function show(
   let distance = 1;
   let radius = 1;
   let player: ClipPlayer | undefined;
-  let showMoment = () => {};
+  const shareClip = () => {
+    const clip = viewer.clip();
+    if (clip) for (const other of othersBeside(viewer)) other.follow(clip);
+  };
 
   const draw = () => renderer.render(scene, camera);
   let isFollowing = false;
@@ -263,9 +289,10 @@ async function show(
   let frame = 0;
   let before = 0;
   const tick = (now: number) => {
-    if (player?.moment().isPlaying) {
+    if (player?.moment().isPlaying && clockOf(viewer) === viewer) {
       player.advance((now - before) / 1000);
-      showMoment();
+      viewer.showMoment();
+      shareClip();
     }
     before = now;
     controls.update();
@@ -445,30 +472,73 @@ async function show(
     tools.show({ look, facts, parts: dress.parts(hidden), isMoving, isFull: fullWindow.open });
     draw();
   };
+  const missingClip = document.createElement("p");
+  missingClip.className = "mv-no-clip";
+  missingClip.setAttribute("role", "status");
+  stage.append(missingClip);
+  let wanted = viewer.clip();
+  const tellMissing = () => {
+    const { version } = root.dataset;
+    const isNamedAlike = wanted && facts.clips.includes(wanted.name);
+    const isMissing = wanted && indexOfClip(facts.clips, wanted) < 0;
+    const says = isMissing
+      ? `${version ? `Version ${version}` : "This model"} has no ${isNamedAlike ? "other " : ""}clip ${wanted?.name}`
+      : "";
+    if (missingClip.textContent !== says) missingClip.textContent = says;
+  };
+  const { rename } = viewer;
+  viewer.rename = (says, version) => {
+    rename(says, version);
+    tellMissing();
+  };
+  viewer.clip = () => {
+    const moment = player?.moment();
+    const named = nameOfClip(facts.clips, moment?.chosen ?? -1);
+    if (!moment || !named) return wanted;
+    return { ...named, seconds: moment.seconds, isPlaying: moment.isPlaying, loops: moment.loops };
+  };
+  viewer.follow = (clip) => {
+    wanted = clip;
+    const index = indexOfClip(facts.clips, clip);
+    if (index < 0) player?.rest();
+    else player?.follow(index, clip);
+    tellMissing();
+    viewer.showMoment();
+    draw();
+    pace();
+  };
   const offerClips = () => {
     const clips = clipPlayer(three, model, loaded.animations);
     player = clips;
-    const then = (act: () => void) => {
-      act();
+    viewer.lengthOf = (clip) => loaded.animations[indexOfClip(facts.clips, clip)]?.duration;
+    viewer.playWith = (act) => {
+      act(clips);
+      wanted = viewer.clip();
+      tellMissing();
       hold();
-      showMoment();
+      viewer.showMoment();
       draw();
+      shareClip();
     };
+    const onTheClock = (act: (player: ClipPlayer) => void) => (clockOf(viewer) ?? viewer).playWith(act);
     const bar = clipTools(facts.clips, {
-      play: (clip) => then(() => clips.play(clip)),
-      toggle: () => then(clips.toggle),
-      seek: (seconds) => then(() => clips.seek(seconds)),
-      step: (frames) => then(() => clips.step(frames)),
-      toggleLoop: () => then(clips.toggleLoop),
-      setSpeed: (speed) => then(() => clips.setSpeed(speed)),
+      play: (clip) => viewer.playWith((each) => each.play(clip)),
+      toggle: () => onTheClock((each) => each.toggle()),
+      seek: (seconds) => onTheClock((each) => each.seek(seconds)),
+      step: (frames) => onTheClock((each) => each.step(frames)),
+      toggleLoop: () => onTheClock((each) => each.toggleLoop()),
+      setSpeed(speed) {
+        onTheClock((each) => each.setSpeed(speed));
+        for (const each of [viewer, ...othersBeside(viewer)]) each.showMoment();
+      },
     });
-    showMoment = () => bar.show(clips.moment());
-    showMoment();
+    viewer.showMoment = () => bar.show(clips.moment());
+    viewer.showMoment();
     tools.below.prepend(bar.element);
     const keys: Record<string, () => void> = {
-      " ": () => then(clips.toggle),
-      ",": () => then(() => clips.step(-1)),
-      ".": () => then(() => clips.step(1)),
+      " ": () => onTheClock((each) => each.toggle()),
+      ",": () => onTheClock((each) => each.step(-1)),
+      ".": () => onTheClock((each) => each.step(1)),
     };
     const onClipKey = (event: KeyboardEvent) => {
       const run = keys[event.key];
@@ -492,6 +562,7 @@ async function show(
   document.addEventListener("keydown", onLookKey);
   closers.push(() => document.removeEventListener("keydown", onLookKey));
   if (loaded.animations.length) closers.push(offerClips());
+  if (wanted) viewer.follow(wanted);
   const settleIn = () => {
     steer();
     refresh();

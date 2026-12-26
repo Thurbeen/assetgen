@@ -2,7 +2,9 @@ import { keptBy } from "../../core/src/current-version.ts";
 import type { Change, Changes, Program, RecordedPlace, ReleasedModel } from "../../core/src/version-changes.ts";
 import type { Fault, MadeWith, Why } from "../../core/src/version-line.ts";
 import { dayOf } from "../../core/src/runner/titles.ts";
+import type { Clip } from "../../core/src/model-clips.ts";
 import type { AssetLine, PlacedEntry, PlacedTry } from "./asset-line.ts";
+import type { MovedSince } from "./line-clips.ts";
 import { PRODUCT } from "./step-facts.ts";
 import { arrow, costText, gpuText, joined, NOT_RECORDED, orMissing, secondsText } from "./version-lines.ts";
 
@@ -83,9 +85,27 @@ function madeWithText(made: MadeWith): string {
   );
 }
 
-function tryText(kind: string, { name, path, place, preview }: PlacedTry): string {
+const clipLength = (seconds: number) =>
+  `${seconds.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2, useGrouping: false })} s`;
+const clipText = ({ name, seconds }: Clip) => `${name} ${clipLength(seconds)}`;
+
+function movedText({ since, not_read, added, replaced, same, removed }: MovedSince): string {
+  const [unread] = not_read;
+  if (unread)
+    return `clips${unread.version === since ? ` of Version ${since}` : ""} not read${unread.missing ? ": file not on this computer" : ""}`;
+  const parts = [
+    ["added", added.map(clipText)],
+    ["replaced", replaced.map((clip) => `${clip.name} ${arrow(clipLength(clip.old), clipLength(clip.new))}`)],
+    ["same", same.map(clipText)],
+    ["removed", removed.map(clipText)],
+  ] as const;
+  const told = parts.filter(([, clips]) => clips.length).map(([what, clips]) => `${what}: ${clips.join(", ")}`);
+  return told.join("; ") || "no clips";
+}
+
+function tryText(kind: string, { name, path, place, preview, clips }: PlacedTry): string {
   const still = preview !== null && preview !== path ? `  preview ${preview}` : "";
-  return `${kind.padEnd(7)}  ${name ? `${name}: ` : ""}${path}${still}${place === "missing" ? "  file not on this computer" : ""}`;
+  return `${kind.padEnd(7)}  ${name ? `${name}: ` : ""}${path}${still}${place === "missing" ? "  file not on this computer" : ""}${clips?.length ? `  clips: ${clips.map(clipText).join(", ")}` : ""}`;
 }
 
 function entryLines(entry: PlacedEntry): string[] {
@@ -95,6 +115,7 @@ function entryLines(entry: PlacedEntry): string[] {
     `  ${String(entry.version).padEnd(3)}${dayOf(entry.at).padEnd(6)}  ${entry.state}  ${why}`,
     ...[
       ...(entry.changed ? [`changed: ${joined(changedText(entry.changed), ...kept)}`] : []),
+      ...entry.moved.map((moved) => `moved: ${moved.tried ? `${moved.tried}: ` : ""}${movedText(moved)}`),
       ...(entry.fault ? [`fault: ${faultText(entry.fault)}${entry.results.length ? "" : " · no result"}`] : []),
       ...entry.results.flatMap(({ kind, tries, try_count }) => [
         ...tries.map((each) => tryText(kind, each)),

@@ -383,7 +383,7 @@ export const CAPABILITIES: Capability[] = [
     commands: ["asset versions ASSET"],
     routes: ["GET /api/asset-versions?asset=ASSET"],
     limit:
-      "it reads that asset's manifest, the queue and the reviews, and hashes no file: store verify checks the files",
+      "it reads that asset's manifest, the queue, the reviews and the clips of its models, and hashes no file: store verify checks the files",
   }),
   entry(
     "assets.current",

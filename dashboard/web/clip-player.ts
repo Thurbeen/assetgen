@@ -14,6 +14,17 @@ export type Moment = {
   speed: number;
 };
 
+export type HeldClip = Pick<Moment, "seconds" | "isPlaying" | "loops"> & { name: string; nth: number };
+
+const alikeBefore = (names: string[], index: number) =>
+  names.slice(0, index).filter((name) => name === names[index]).length;
+export const nameOfClip = (names: string[], index: number): Pick<HeldClip, "name" | "nth"> | undefined => {
+  const name = names[index];
+  return name === undefined ? undefined : { name, nth: alikeBefore(names, index) };
+};
+export const indexOfClip = (names: string[], { name, nth }: Pick<HeldClip, "name" | "nth">): number =>
+  names.findIndex((each, index) => each === name && alikeBefore(names, index) === nth);
+
 let speed: number = SPEEDS[0];
 
 const isWhole = (frames: number) => Math.abs(frames - Math.round(frames)) < WHOLE_FRAME_TOLERANCE;
@@ -79,6 +90,18 @@ export function clipPlayer(three: typeof Three, model: Three.Object3D, clips: Th
     },
     setSpeed(chosenSpeed: number) {
       speed = chosenSpeed;
+    },
+    rest() {
+      mixer.stopAllAction();
+      chosen = undefined;
+      isPlaying = false;
+      seconds = 0;
+    },
+    follow(index: number, held: HeldClip) {
+      if (index !== chosen) choose(index);
+      goTo(held.seconds);
+      loops = held.loops;
+      isPlaying = held.isPlaying;
     },
     advance(elapsed: number) {
       const duration = durationOf();
