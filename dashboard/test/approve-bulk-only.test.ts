@@ -61,7 +61,7 @@ test("a result whose files are only in the machine's bulk folder asks, is shown 
   assert.doesNotMatch(gateOf("anvil"), /void/);
 });
 
-test("the list says how many pictures an approval copies into the project folder, and undo leaves the copies", () => {
+test("the list says how many pictures an approval copies into the project folder, and undo removes the copies", () => {
   const world = makeWorld();
   const bulk = join(tempDir("bulk-copies"), "demo");
   const env = { ...world.env, XDG_CACHE_HOME: tempDir("bulk-copies-cache") };
@@ -92,8 +92,15 @@ test("the list says how many pictures an approval copies into the project folder
     ["kettle", undefined],
     ["lantern", ["lantern/concept/r1/picture.png"]],
   ]);
-  answer(at, "approve", "undo", call, "--session", "props");
-  assert.ok(existsSync(picture(world.store, "anvil")));
+  assert.match(
+    lines(at, "approve", "undo", call, "--session", "props"),
+    /2 copied pictures removed from the project folder; the bulk folder keeps them/,
+  );
+  for (const asset of ["anvil", "lantern"])
+    assert.deepEqual(
+      [world.store, bulk].map((root) => existsSync(picture(root, asset))),
+      [false, true],
+    );
 });
 
 test("a picture that cannot be copied is named, and the approval of every result is answered with its call", () => {

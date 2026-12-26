@@ -291,13 +291,23 @@ const isNewest = (reviews: NotedReview[]) => (entry: NotedReview) =>
 const namesOf = (entries: { asset: string }[]) => entries.map(({ asset }) => ({ asset }));
 
 export function undoApprovals(store: string, call: string, by: string): Undone {
-  const notes = readNotes(store).filter((note) => note.call === call);
-  const { withdrawn, ...undone } = withdrawApprovals(store, call, by, notes);
-  const withItsCopies = withdrawn.map((entry) => ({
-    ...entry,
-    copied: notes.find(isTheSameEntry(entry))?.copied ?? [],
-  }));
-  return { withdrawn: namesOf(withdrawn), ...undone, ...takeBackCopies(store, withItsCopies) };
+  const notesOfTheCall = () => readNotes(store).filter((note) => note.call === call);
+  const takeBack = () =>
+    takeBackCopies(
+      store,
+      notesOfTheCall().flatMap(({ copied, withdrawn }) =>
+        copied && withdrawn ? [{ ...withdrawn.review, copied }] : [],
+      ),
+    );
+  try {
+    const { withdrawn, ...undone } = withdrawApprovals(store, call, by, notesOfTheCall());
+    return { withdrawn: namesOf(withdrawn), ...undone, ...takeBack() };
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    const copies = takeBack();
+    if (copies.copies_removed.length === 0) throw error;
+    return { withdrawn: [], kept: [], not_recorded: [], ...copies };
+  }
 }
 
 function withdrawApprovals(store: string, call: string, by: string, notes: ReviewNote[]): Withdrawn {

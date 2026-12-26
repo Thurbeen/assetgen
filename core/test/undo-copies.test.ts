@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -61,8 +61,12 @@ test("a picture that was in the project folder before the approval stays", () =>
 test("a copy stays, with the reason, when it is not the same file as the one in the bulk folder", () => {
   const changes: [string, (at: { store: string; bulk: string }, path: string) => void, RegExp][] = [
     ["lantern", ({ store }, path) => writeFileSync(join(store, path), "edited by hand"), /it was changed/],
-    ["anvil", ({ bulk }, path) => rmSync(join(bulk, path)), /the bulk folder no longer has it/],
-    ["kettle", ({ bulk }, path) => writeFileSync(join(bulk, path), "drawn over"), /the bulk folder no longer has it/],
+    ["anvil", ({ bulk }, path) => rmSync(join(bulk, path)), /the bulk folder does not have the same file now/],
+    [
+      "kettle",
+      ({ bulk }, path) => writeFileSync(join(bulk, path), "drawn over"),
+      /the bulk folder does not have the same file now/,
+    ],
   ];
   for (const [asset, change, why] of changes) {
     const at = storeWithABulkFolder([asset]);
@@ -94,10 +98,56 @@ test("a picture approved again before its copy is removed keeps the copy", () =>
     comment: "",
     by: "owner",
   } as const;
-  const { copies_removed } = justBeforeLock(
+  const { copies_removed, copies_left } = justBeforeLock(
     3,
     () => recordReview(store, again),
     () => undo(store, call),
   );
   assert.deepEqual([copies_removed, isCopied("lantern")], [[], true]);
+  assert.match(copies_left[0]?.reason ?? "", /it is approved again/);
+});
+
+test("the only file is never removed when both folders lead to it", () => {
+  type At = { store: string; bulk: string };
+  const [folder, picture] = ["lantern", pictureOf("lantern")];
+  const sameFile: Record<string, (at: At) => void> = {
+    "the bulk folder is the store": ({ store }) => useBulkRoot(store, store),
+    "the bulk folder is a link to the store": ({ store, bulk }) => {
+      rmSync(bulk, { recursive: true });
+      symlinkSync(store, bulk);
+    },
+    "the asset's bulk folder is a link to the store": ({ store, bulk }) => {
+      rmSync(join(bulk, folder), { recursive: true });
+      symlinkSync(join(store, folder), join(bulk, folder));
+    },
+    "the bulk file is a link to the copy": ({ store, bulk }) => {
+      rmSync(join(bulk, picture));
+      symlinkSync(join(store, picture), join(bulk, picture));
+    },
+    "the asset's store folder is a link to the bulk folder": ({ store, bulk }) => {
+      cpSync(join(store, folder, "manifest.json"), join(bulk, folder, "manifest.json"));
+      rmSync(join(store, folder), { recursive: true });
+      symlinkSync(join(bulk, folder), join(store, folder));
+    },
+  };
+  for (const [how, link] of Object.entries(sameFile)) {
+    const { store, bulk } = storeWithABulkFolder(["lantern"]);
+    const { call } = approve(store, "lantern");
+    link({ store, bulk });
+    const { copies_removed, copies_left } = undo(store, call);
+    assert.deepEqual([copies_removed, existsSync(join(store, picture))], [[], true], how);
+    assert.match(copies_left[0]?.reason ?? "", /both folders lead to this one file/, how);
+  }
+});
+
+test("the same undo again removes the copies that the first one had to leave", () => {
+  const { store, bulk, isCopied } = storeWithABulkFolder(["lantern"]);
+  const { call } = approve(store, "lantern");
+  renameSync(bulk, `${bulk}-away`);
+  assert.deepEqual([undo(store, call).copies_removed, isCopied("lantern")], [[], true]);
+  assert.throws(() => undo(store, call), /was withdrawn already; nothing changed/);
+  renameSync(`${bulk}-away`, bulk);
+  const { withdrawn, copies_removed } = undo(store, call);
+  assert.deepEqual([withdrawn, copies_removed, isCopied("lantern")], [[], [pictureOf("lantern")], false]);
+  assert.throws(() => undo(store, call), /was withdrawn already; nothing changed/);
 });
