@@ -1,8 +1,14 @@
-import type { BatchPath, PathBatch, PathStep } from "../../core/src/paths.ts";
+import type { BatchPath, PathBatch, PathFailure, PathStep } from "../../core/src/paths.ts";
 import { assetsAtSteps, countAtSteps } from "../../core/src/paths.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
+import { ContractError } from "../../core/src/contract.ts";
+import { keepingHashesOfUnchangedFiles } from "../../core/src/runner/file-hash.ts";
+import { Refusal } from "../../core/src/runner/queue.ts";
+import { rentedStepsLeft } from "../../core/src/standing.ts";
+import type { Scope } from "./api.ts";
 import type { Config } from "./config.ts";
 import { picturesIn } from "./drawn-from.ts";
+import { dryRunOf } from "./dry-run.ts";
 import { IMAGE_REVIEW, type inbox, type InboxItem } from "./inbox.ts";
 import { newestPicture, Refused, type reviewState } from "./review.ts";
 import { batchPaths, firstLine } from "./status.ts";
@@ -22,7 +28,11 @@ export type Track = {
   problemBatches: number;
   firstProblems: Problem[];
 };
-type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure">;
+type Rents = { cost: number | null; steps: string[] };
+type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure" | "replaced_by" | "redone_by"> & {
+  rents?: Rents;
+};
+export type ProblemText = { reason?: string; error?: string };
 
 const PROBLEMS_SHOWN = 3;
 
@@ -33,17 +43,72 @@ export const countRefused = (batches: Pick<PathBatch, "standing">[]) =>
 
 const isProblem = ({ failure, standing }: PathBatch) => failure !== undefined || standing === "refused";
 
-export const problemOf = ({ name, title, standing, reason, failure }: Problem): Problem => ({
+export const problemOf = ({
+  name,
+  title,
+  standing,
+  reason,
+  failure,
+  replaced_by,
+  redone_by,
+  rents,
+}: Problem): Problem => ({
   name,
   title,
   standing,
   ...(reason === undefined ? {} : { reason: firstLine(reason) }),
   ...(failure ? { failure: { ...failure, error: firstLine(failure.error) } } : {}),
+  ...(replaced_by === undefined ? {} : { replaced_by }),
+  ...(redone_by === undefined ? {} : { redone_by }),
+  ...(rents ? { rents } : {}),
 });
 
-export function trackOf(config: Config): Track {
+function rentsOfTheNextRun(scope: Scope, batch: string): Rents | undefined {
+  const steps = rentedStepsLeft(reportOf(scope.config), batch);
+  const unpricedRun = steps.length ? { cost: null, steps } : undefined;
+  try {
+    const { rentals, unpriced, projected_cost: cost } = keepingHashesOfUnchangedFiles(() => dryRunOf(scope, batch));
+    if (unpriced.length) return unpricedRun;
+    return rentals.length ? { cost, steps: rentals.flatMap(({ stages }) => stages) } : undefined;
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) return unpricedRun;
+    throw error;
+  }
+}
+
+function rentsOfARerun({ config }: Scope, batch: string, { asset, step }: PathFailure): Rents | undefined {
+  const isRented = reportOf(config)
+    .assets.filter(({ id }) => id === asset)
+    .flatMap(({ runs }) => runs.filter((run) => run.batch === batch).flatMap(({ steps }) => steps))
+    .some(({ kind, stage, placement }) => kind === "stage" && stage === step && placement === "rented");
+  return isRented ? { cost: null, steps: [step] } : undefined;
+}
+
+function rentsNow(scope: Scope, { name, failure, replaced_by }: PathBatch): { rents?: Rents } {
+  if (!failure || replaced_by !== undefined) return {};
+  const rents = failure.kind === "gate" ? rentsOfARerun(scope, name, failure) : rentsOfTheNextRun(scope, name);
+  return rents ? { rents } : {};
+}
+
+const isReplaced = ({ replaced_by }: PathBatch) => Number(replaced_by !== undefined);
+
+const problemsIn = (paths: BatchPath[]) =>
+  paths
+    .flatMap(({ batches }) => batches)
+    .filter(isProblem)
+    .toSorted((one, other) => isReplaced(one) - isReplaced(other));
+
+export const textsOfProblems = (paths: BatchPath[]): Record<string, ProblemText> =>
+  Object.fromEntries(
+    problemsIn(paths)
+      .slice(0, PROBLEMS_SHOWN)
+      .map(({ name, reason, failure }) => [name, { reason, error: failure?.error }]),
+  );
+
+export function trackOf(scope: Scope): Track {
+  const { config } = scope;
   const { paths, answers } = batchPaths(config);
-  const problems = paths.flatMap(({ batches }) => batches).filter(isProblem);
+  const problems = problemsIn(paths);
   const { version, pipeline } = pipelineOf(config.store, config.project);
   const report = reportOf(config);
   return {
@@ -61,7 +126,9 @@ export function trackOf(config: Config): Track {
     failed: answers.failed,
     refused: countRefused(problems),
     problemBatches: problems.length,
-    firstProblems: problems.slice(0, PROBLEMS_SHOWN).map(problemOf),
+    firstProblems: problems
+      .slice(0, PROBLEMS_SHOWN)
+      .map((problem) => problemOf({ ...problem, ...rentsNow(scope, problem) })),
   };
 }
 
@@ -85,9 +152,10 @@ export function nextDecisionOf(config: Config, { groups }: ReturnType<typeof inb
   const group = groups.find(({ items }) => items.length);
   const item = group?.items[0];
   if (!group || !item) return null;
+  const { asset, round, model } = item;
   const drawn = picturesToDecide(config, item, review);
-  const newest = drawn.length ? undefined : newestPicture(config, item.asset);
-  return { asset: item.asset, round: item.round, label: group.label, pictures: newest ? [newest] : drawn };
+  const newest = drawn.length || model ? undefined : newestPicture(config, asset);
+  return { asset, round, label: group.label, ...(model ? { model } : {}), pictures: newest ? [newest] : drawn };
 }
 
 function assetsAtStage(config: Config, id: string) {

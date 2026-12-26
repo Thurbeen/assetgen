@@ -98,12 +98,12 @@ describe("batches of steps the pipeline does not name", () => {
 
   test("board show prints a block per path with its steps, counts and batches", () => {
     const shown = lines(at, "board", "show");
-    assert.match(shown, /^knit, knot\n {2}no approval asked\n/m);
+    assert.match(shown, /^knit to knot \(2 steps\)\n {2}no approval asked\n/m);
     assert.match(shown, /^ {4}knit {2}1 queued, local$/m);
     assert.match(shown, /^ {4}knot {2}1 blocked, local$/m);
     assert.match(shown, /^ {4}Knit, Knot for scarf {2}ready to start, 0 of 2 jobs done$/m);
     assert.match(shown, /^ {4}weave {2}1 waiting for you, local$/m);
-    assert.match(shown, /^Batch A: concept and views$/m);
+    assert.match(shown, /^concept$/m);
     assert.match(shown, /^ {2}next in the pipeline: views$/m);
   });
 

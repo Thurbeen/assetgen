@@ -7,7 +7,7 @@ import { monitor } from "./monitor.ts";
 import { forgetPictureSizes } from "./picture-size.ts";
 import { graphAsked } from "./pipeline-track.ts";
 import { forgetNewestPictures, reviewState } from "./review.ts";
-import { pathPictures } from "./status.ts";
+import { pathPictures } from "./path-pictures.ts";
 import {
   changesWithTheClock,
   gzippedSteps,
@@ -93,7 +93,7 @@ function keptAnswer({ answers }: Kept, name: string, make: () => Answer["body"],
   return answer;
 }
 
-const SHOWS_MODELS = new Set<FromTheStore>(["board", "inbox"]);
+const SHOWS_MODELS = new Set<FromTheStore>(["board", "inbox", "paths"]);
 
 const isFromTheStore = (name: ReportName): name is FromTheStore => Object.hasOwn(FROM_THE_STORE, name);
 

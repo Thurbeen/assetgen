@@ -5423,6 +5423,19 @@ body:has(.rv-bar) .toasts {
   align-items: start;
   margin-top: 12px;
 }
+.pipeline-lower:has(> .pipeline-side) {
+  align-items: stretch;
+}
+.pipeline-lower > .pipeline-side {
+  display: contents;
+}
+.pipeline-side > .panel:nth-child(2):last-child {
+  grid-column: 1 / -1;
+}
+.pipeline-body .pic > .pic-blank:has(+ img),
+.pipeline-body .pic > .pic-blank + img {
+  grid-area: 1 / 1;
+}
 .next-decision {
   display: grid;
   grid-template-columns: minmax(140px, 36%) minmax(0, 1fr);
@@ -5478,11 +5491,6 @@ body:has(.rv-bar) .toasts {
 .next-body .btn.approve {
   align-self: flex-start;
   margin-top: auto;
-}
-.pipeline-side {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
 }
 .pipeline-side .panel {
   padding: 20px;
@@ -8141,6 +8149,44 @@ a.line-step:hover b {
 .problem {
   margin: 0;
   color: var(--state-failed-line);
+}
+.cut > summary {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  cursor: pointer;
+  list-style: none;
+}
+.cut > summary::-webkit-details-marker {
+  display: none;
+}
+.cut-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cut-more,
+.cut-less {
+  flex: none;
+  color: var(--muted);
+}
+.cut[open] :is(.cut-line, .cut-more),
+.cut:not([open]) .cut-less {
+  display: none;
+}
+@media (max-width: 760px) {
+  .cut > summary {
+    min-height: 44px;
+    align-items: center;
+  }
+}
+.cut-whole {
+  white-space: pre-line;
+}
+[data-problem] + [data-problem] {
+  margin-top: 8px;
 }
 .pipeline-side .panel > * {
   max-width: 100%;

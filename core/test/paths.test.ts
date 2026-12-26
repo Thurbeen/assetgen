@@ -149,7 +149,7 @@ describe("the assets of a step and those that finished their path", () => {
     const { failure } = path?.batches.find(({ failed }) => failed > 0) ?? {};
     assert.deepEqual(
       { ...failure, error: failure?.error.split("\n")[0] },
-      { asset: "fir", step: "fold", kind: "stage", error: "a hole", others: 0 },
+      { asset: "fir", step: "fold", kind: "stage", ran: "local", error: "a hole", others: 0 },
     );
     assert.ok(path?.batches.every(({ failed, failure }) => failed > 0 || failure === undefined));
   });
@@ -211,6 +211,132 @@ describe("a gate that nobody is asked about, because a newer version replaced it
     const [glaze] = paths[0]?.steps ?? [];
     assert.deepEqual([glaze?.counts.done, glaze?.counts.blocked, glaze?.blocked], [1, 0, []]);
     assert.deepEqual([answers.blocked, answers.waitingForYou], [0, 0]);
+  });
+});
+
+describe("a batch that a newer one redid or replaced", () => {
+  const PICTURE = { files: ["a.png"] };
+  const MODEL = { files: ["a.glb"] };
+  const FAILS = { fail: "out of ink" };
+  const lineIn = (world: World, name: string) =>
+    pathsOf(stepsReport(world.store))
+      .paths.flatMap(({ batches }) => batches)
+      .find((line) => line.name === name);
+  const redoneIn = (world: World, name: string) => lineIn(world, name)?.redone_by;
+  const replacementIn = (world: World, name: string) => lineIn(world, name)?.replaced_by;
+  const asset = (id: string, params: Record<string, Record<string, unknown>>) => ({ id, kind: "prop", params });
+  const queue = (world: World, name: string, assets: Parameters<typeof batch>[2], stages: string[]) => {
+    const chain = stages.map((each, at) => stage(each, { needs: stages.slice(Math.max(0, at - 1), at) }));
+    assert.equal(addBatch(world, batch(world, name, assets, chain, { round: name })).code, 0);
+  };
+  const run = (world: World, name: string) => cli(world, "run", "--batch", name);
+
+  test("is redone when its failed jobs all have a later result of the same kind", () => {
+    const world = makeWorld();
+    const drawn = asset("fan", { sketch: PICTURE });
+    queue(world, "old", [asset("mug", { sketch: FAILS }), asset("jug", { sketch: FAILS }), drawn], ["sketch"]);
+    run(world, "old");
+    queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
+    run(world, "newer");
+    assert.equal(redoneIn(world, "old"), undefined, "jug has no later result");
+    queue(world, "newest", [asset("jug", { paint: PICTURE })], ["paint"]);
+    assert.equal(redoneIn(world, "old"), undefined, "a queued job replaces nothing yet");
+    run(world, "newest");
+    assert.match(redoneIn(world, "old") ?? "", /^newe(r|st)$/);
+    assert.equal(redoneIn(world, "newer"), undefined);
+    assert.equal(replacementIn(world, "old"), undefined, "nobody said that it was replaced");
+  });
+
+  test("is not redone when it is one whose step never showed what it makes", () => {
+    const world = makeWorld();
+    queue(world, "sculpts", [asset("mug", { sculpt: FAILS })], ["sculpt"]);
+    run(world, "sculpts");
+    queue(world, "sketches", [asset("mug", { sketch: PICTURE })], ["sketch"]);
+    run(world, "sketches");
+    assert.equal(redoneIn(world, "sculpts"), undefined);
+  });
+
+  test("is not redone when it is one that failed after the other batch made its result", () => {
+    const world = makeWorld();
+    queue(world, "old", [asset("mug", { sketch: FAILS }), asset("fan", { sketch: PICTURE })], ["sketch"]);
+    queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
+    run(world, "newer");
+    run(world, "old");
+    assert.equal(redoneIn(world, "old"), undefined);
+  });
+
+  test("is not redone when it is one with a step left that nothing has made since", () => {
+    const world = makeWorld();
+    const whole = asset("fan", { sketch: PICTURE, sculpt: MODEL });
+    queue(world, "old", [asset("mug", { sketch: FAILS, sculpt: MODEL }), whole], ["sketch", "sculpt"]);
+    run(world, "old");
+    queue(world, "icons", [asset("mug", { icon: PICTURE })], ["icon"]);
+    run(world, "icons");
+    assert.equal(redoneIn(world, "old"), undefined, "its model was never made");
+    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
+    run(world, "meshes");
+    assert.equal(redoneIn(world, "old"), "icons", "both of its results were made since");
+  });
+
+  test("is not redone when it is one with more steps missing than results made since", () => {
+    const world = makeWorld();
+    const whole = asset("fan", { sculpt: MODEL, rig: MODEL });
+    queue(world, "old", [asset("mug", { sculpt: { fail: "no clay" } }), whole], ["sculpt", "rig"]);
+    run(world, "old");
+    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
+    run(world, "meshes");
+    assert.equal(redoneIn(world, "old"), undefined, "one model does not stand for two steps");
+  });
+
+  test("is not redone when it is one whose check failed before a step that nothing has made since", () => {
+    const world = makeWorld();
+    const whole = { sculpt: MODEL, rig: MODEL };
+    queue(world, "old", [asset("mug", whole), asset("fan", whole)], ["sculpt", "rig"]);
+    run(world, "old");
+    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
+    run(world, "meshes");
+    const report = stepsReport(world.store);
+    const old = report.assets.find(({ id }) => id === "mug")?.runs.find(({ batch }) => batch === "old");
+    const [sculpt, rig] = (old?.steps ?? []).filter(({ kind }) => kind === "stage");
+    assert.ok(old && sculpt && rig);
+    rig.state = "queued";
+    old.steps.push({ ...sculpt, id: "check", kind: "gate", gate: "checks", state: "failed", outputs: [] });
+    const line = pathsOf(report)
+      .paths.flatMap(({ batches }) => batches)
+      .find(({ name }) => name === "old");
+    assert.equal(line?.failed, 1);
+    assert.equal(line?.redone_by, undefined, "one mesh does not stand for the model and its rig");
+  });
+
+  test("is not redone when it is one with a job of another asset still to run", () => {
+    const world = makeWorld();
+    const fan = asset("fan", { sketch: PICTURE });
+    queue(world, "old", [asset("mug", { sketch: FAILS }), asset("jug", { sketch: PICTURE }), fan], ["sketch"]);
+    run(world, "old");
+    queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
+    run(world, "newer");
+    const report = stepsReport(world.store);
+    const steps = report.assets
+      .filter(({ id }) => id === "jug")
+      .flatMap(({ runs }) => runs.flatMap((each) => each.steps));
+    for (const step of steps) step.state = "queued";
+    const old = pathsOf(report)
+      .paths.flatMap(({ batches }) => batches)
+      .find(({ name }) => name === "old");
+    assert.equal(old?.redone_by, undefined);
+  });
+
+  test("is replaced when a person stopped it for a batch that exists", () => {
+    const world = makeWorld();
+    for (const name of ["first", "second", "third"]) queue(world, name, [asset(name, { sketch: FAILS })], ["sketch"]);
+    cli(world, "run");
+    const stop = (name: string, reason: string) => cli(world, "stop", "--batch", name, "--reason", reason);
+    stop("first", "Replaced by second: only the cups go now");
+    stop("second", "replaced by nobody-knows");
+    assert.equal(replacementIn(world, "first"), "second");
+    assert.equal(replacementIn(world, "second"), undefined);
+    stop("third", "replaced by third");
+    assert.equal(replacementIn(world, "third"), undefined, "a batch does not replace itself");
   });
 });
 
@@ -289,17 +415,28 @@ describe("the steps of a path follow their needs", () => {
     assert.equal(paths[0]?.batches[0]?.failed, 2);
   });
 
-  test("the recipe that covers a step gives the label and the step that comes next", () => {
+  test("the recipe that covers a step names the step that comes next, not the line", () => {
     const only = makeWorld();
     add(only, "pictures", ["kettle"], [stage("draw")]);
     const [path] = pathsOf(stepsReport(only.store), RECIPE).paths;
-    assert.equal(path?.label, "Draw the pictures");
+    assert.equal(path?.label, "draw");
     assert.deepEqual(path?.next, { step: "cut", label: "Draw the pictures" });
     add(only, "cutouts", ["crate"], [stage("draw"), stage("cut", { needs: ["draw"] })]);
     assert.deepEqual(pathsOf(stepsReport(only.store), RECIPE).paths[0]?.next, {
       step: "mesh",
       label: "Make the model",
     });
+  });
+
+  test("a line of several steps is named by its first and its last", () => {
+    const only = makeWorld();
+    add(
+      only,
+      "boxes",
+      ["crate"],
+      [stage("fold"), stage("glue", { needs: ["fold"] }), stage("wax", { needs: ["glue"] })],
+    );
+    assert.equal(pathsOf(stepsReport(only.store), RECIPE).paths[0]?.label, "fold to wax (3 steps)");
   });
 
   test("nothing comes next after the last step of the recipe", () => {

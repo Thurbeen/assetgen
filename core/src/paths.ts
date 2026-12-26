@@ -1,5 +1,6 @@
 import type { Pipeline } from "./pipeline.ts";
 import type { Starter } from "./rental/allowance.ts";
+import { type Successor, successorsOf } from "./replaced-batches.ts";
 import type { Gate } from "./runner/schema.ts";
 import {
   decisionsInEveryRun,
@@ -41,7 +42,14 @@ export type PathStep = {
   silent_since?: string;
 };
 
-export type PathFailure = { asset: string; step: string; kind: Step["kind"]; error: string; others: number };
+export type PathFailure = {
+  asset: string;
+  step: string;
+  kind: Step["kind"];
+  ran?: Place;
+  error: string;
+  others: number;
+};
 
 export type PathBatch = {
   name: string;
@@ -56,6 +64,8 @@ export type PathBatch = {
   cost: number;
   started_by?: Starter;
   redone?: number;
+  replaced_by?: string;
+  redone_by?: string;
   failure?: PathFailure;
 };
 
@@ -222,17 +232,26 @@ function failureOf(failed: Row[]): { failure?: PathFailure } {
   if (!first) return {};
   const { asset, step } = first;
   const error = step.error ?? step.detail;
-  return { failure: { asset, step: step.stage, kind: step.kind, error, others: failed.length - 1 } };
+  const ran = placeItRan(step);
+  const about = { asset, step: step.stage, kind: step.kind, ...(ran ? { ran } : {}) };
+  return { failure: { ...about, error, others: failed.length - 1 } };
 }
 
 function lineOf(
-  { name, runs, jobs }: Batch,
-  { report, failed, now }: { report: StandingReport; failed: Row[]; now: RunnerNow },
+  batch: Batch,
+  {
+    report,
+    failed,
+    now,
+    successors,
+  }: { report: StandingReport; failed: Row[]; now: RunnerNow; successors: Map<string, Successor> },
 ): PathBatch[] {
+  const { name, runs, jobs } = batch;
   const alone = { ...report, assets: jobs.map(({ asset, run }) => ({ id: asset, runs: [run] })) };
   const [row] = everyBatch(alone, now.runnerWorks, now.held);
   if (!row) return [];
   const redone = redoneJobs(jobs);
+  const failedHere = failed.filter(({ run }) => run.batch === name);
   const { standing, reason, stages, title } = row;
   const machines = report.rentals.instances;
   const startedBy = machines.findLast((machine) => machine.batch === name && machine.started_by)?.started_by;
@@ -249,9 +268,15 @@ function lineOf(
       cost: runs[0]?.batch_cost ?? 0,
       ...(startedBy ? { started_by: startedBy } : {}),
       ...(redone > 0 ? { redone } : {}),
-      ...failureOf(failed.filter(({ run }) => run.batch === name)),
+      ...successors.get(name),
+      ...failureOf(failedHere),
     },
   ];
+}
+
+function labelOf(names: string[], batchNames: string): string {
+  const [first = batchNames] = names;
+  return names.length > 1 ? `${first} to ${names.at(-1)} (${names.length} steps)` : first;
 }
 
 function pathOf(group: Batch[], { rowsAtStep, lines, recipe }: Seen): BatchPath {
@@ -267,7 +292,7 @@ function pathOf(group: Batch[], { rowsAtStep, lines, recipe }: Seen): BatchPath 
   const batchNames = group.map(({ name }) => name).join(", ");
   return {
     id: first?.name ?? `batch/${batchNames}`,
-    label: recipe.find(({ step }) => step === first?.name)?.label ?? (names.join(", ") || batchNames),
+    label: labelOf(names, batchNames),
     steps,
     batches,
     cost: sum(batches.map(({ cost }) => cost)),
@@ -297,7 +322,8 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   const stageRows = rows.filter(({ step }) => isStage(step));
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);
   const failed = rows.filter((row) => isFailed(rows, row));
-  const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now }));
+  const successors = successorsOf(shown);
+  const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now, successors }));
   const seen: Seen = {
     lines: new Map(lines.map((line) => [line.name, line])),
     rowsAtStep: Map.groupBy(stageRows, ({ step }) => step.stage),

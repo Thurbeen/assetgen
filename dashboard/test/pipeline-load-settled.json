@@ -18,11 +18,11 @@
       },
       {
         "id": "cutout",
-        "look": "stage-row station is-gate",
+        "look": "stage-row station",
         "step": "cutout",
         "jobs": 260,
-        "label": "Cutout",
-        "meta": "cutout · this machine",
+        "label": "cutout",
+        "meta": "this machine",
         "counts": ["done: 260 done"],
         "reason": "",
         "pictures": [
@@ -65,8 +65,8 @@
         "look": "stage-row station",
         "step": "game",
         "jobs": 260,
-        "label": "Finish: retopology, bake, rig",
-        "meta": "game · this machine",
+        "label": "game",
+        "meta": "this machine",
         "counts": ["blocked: 104 blocked", "done: 156 done"],
         "reason": "Blocked: shape is not produced yet",
         "pictures": [
@@ -93,8 +93,8 @@
         "look": "stage-row station is-gate",
         "step": "preview",
         "jobs": 78,
-        "label": "Previews",
-        "meta": "preview · this machine",
+        "label": "preview",
+        "meta": "this machine",
         "counts": ["waiting-for-you: 78 waiting for you"],
         "reason": "",
         "pictures": ["amber-drum-264 no picture", "amber-easel-275 no picture", "amber-flask-286 no picture"],
@@ -146,7 +146,7 @@
       "amber-candle-011 /p/demo/thumb/amber-candle-011/concept/r1/concept.png?w=160"
     ],
     "failed": "Failed 6hazel-flask-414 shapethe mesh has a holeThe next run of cracked-1 tries it again. In the chat: thurcast batch run cracked-12 other failures in this batch.knotty-hammer-439 shapethe mesh has a holeThe next run of cracked-2 tries it again. In the chat: thurcast batch run cracked-22 other failures in this batch.",
-    "blocked": "Blocked 172They wait for a rerun or a fix before they move on.views: concept is not produced yetshape: cutout is checked, its gate needs approvedshape: the glaze is wrongand 2 moreSee them in Assets"
+    "blocked": "Blocked 172 assetsThey wait for a rerun or a fix before they move on.views: concept is not produced yetshape: cutout is checked, its gate needs approvedshape: the glaze is wrongand 2 moreSee them in Assets"
   },
   "stagePanel": {
     "words": "Stage 6 of 7Batch B: shape and texture Close What it doesNot setImage3DTextureCutoutRetopologyBakeRigRuns the steps shape, winner, texture. Takes in approved views. Hands on textured mesh. Where it runsDefaultLocal GPURented GPULocal CPUAnyA rented GPU, started for the batch and deleted after. Nothing is rented while rentals are off. Who decidesNobody stops itAssets flow on by themselves. No gate follows this stage. Where it landsDefaultStoreBulkNo storage is set, so the runner's default holds the files. ABH335 here nowSee all Limits and routingtries defaultkeeps defaultat once defaulttimeout defaultcost cap noneon pass nexton fail runner defaultChange in Settings: Step kinds · Compute · Gates · Storage · Limits and routing For agents: file, command, routeFileCLIAPI Copythurcast board show --project 'demo' # see the paths the batches make: each step with its counts, and each batch with where it stands Nothing to save yet",

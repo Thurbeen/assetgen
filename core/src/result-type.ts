@@ -11,10 +11,16 @@ type Made = Pick<StepFile, "media">;
 
 const isModel = ({ media }: Made) => media === "model";
 const isImage = ({ media }: StepFile) => media === "image";
-const stagesOf = (asset: AssetSteps) => asset.runs.flatMap((run) => run.steps).filter(({ kind }) => kind === "stage");
+const stagesOf = (asset: Pick<AssetSteps, "runs">) =>
+  asset.runs.flatMap((run) => run.steps).filter(({ kind }) => kind === "stage");
 
 export const makesOrJudgesAModel = ({ inputs, outputs }: { inputs: Made[]; outputs: Made[] }): boolean =>
   outputs.some(isModel) || inputs.some(isModel);
+
+export const modelSteps = (assets: Pick<AssetSteps, "runs">[]): Set<string> =>
+  new Set(
+    assets.flatMap((asset) => stagesOf(asset).flatMap((step) => (step.outputs.some(isModel) ? [step.stage] : []))),
+  );
 
 export const typeOfStage = (steps: Step[], stage: string): ResultType =>
   steps.some((step) => step.kind === "stage" && step.stage === stage && makesOrJudgesAModel(step)) ? "3d" : "2d";

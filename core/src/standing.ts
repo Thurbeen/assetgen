@@ -22,6 +22,16 @@ export type Standing =
 
 export type StageCounts = { done: number; failed: number; total: number };
 
+export function rentedStepsLeft(report: { assets: { runs: Run[] }[] }, batch: string): string[] {
+  const steps = report.assets.flatMap(({ runs }) =>
+    runs.filter((run) => run.batch === batch).flatMap((run) => run.steps),
+  );
+  const left = steps.filter(
+    ({ kind, state, placement }) => kind === "stage" && state !== "done" && placement === "rented",
+  );
+  return [...new Set(left.map(({ stage }) => stage))];
+}
+
 export type BatchStanding = {
   name: string;
   title?: string;

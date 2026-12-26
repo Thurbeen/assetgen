@@ -327,7 +327,7 @@ export function statusLines(found: Status, now = new Date(), titleOf: TitleOf = 
   return lines;
 }
 
-function withPicture(config: Config, asset: PathAsset): PathAsset {
+export function withPicture(config: Config, asset: PathAsset): PathAsset {
   const picture = newestPicture(config, asset.asset);
   return picture ? { ...asset, picture } : asset;
 }
@@ -339,15 +339,6 @@ export function batchPaths(config: Config): PathsReport {
     runnerWorks: isHeld(runnerLockName(config.store)),
     held: heldIn(report, config.store),
   });
-}
-
-export function pathPictures(config: Config) {
-  const { paths, answers } = batchPaths(config);
-  const pictured = (assets: PathAsset[]) => assets.map((asset) => withPicture(config, asset));
-  return {
-    paths: paths.map(({ steps }) => ({ steps: steps.map(({ name, shown }) => ({ name, shown: pictured(shown) })) })),
-    answers: { finished: { shown: pictured(answers.finished.shown) } },
-  };
 }
 
 export function paths(config: Config): PathsReport {
