@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import {
@@ -16,6 +16,7 @@ import type { Reference } from "../../core/src/schema/references.ts";
 import { flatPng } from "../../core/test/references/pictures.ts";
 import { makeWorld, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
+import { answer, fileOf, type Side } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const chromium = findChromium();
@@ -30,7 +31,17 @@ const RULES = {
 const MAIN = "document.querySelector('main').textContent";
 const TAB = `document.querySelector('.idea-tabs a[aria-current="page"]')?.textContent`;
 const DOT = `document.querySelector('.side-nav a[data-entry="Ideas"] .waits-dot')`;
+const VERSIONS = `[...document.querySelectorAll(".direction-card h2")].map((h) => h.textContent)`;
 const CORAL = `[...document.querySelectorAll("main .btn.approve")].map((b) => b.textContent.trim())`;
+const WEARS_CORAL = `(() => {
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.style.color = "var(--coral)";
+  const coral = getComputedStyle(probe).color;
+  probe.remove();
+  return getComputedStyle(document.querySelector("main .btn.approve")).backgroundColor === coral;
+})()`;
+const CHANGE = "Change the direction of project Orchard: warmer palette, no outlines";
+const HOW_TO_CHANGE = `document.querySelector(".direction-how")?.textContent === ${JSON.stringify(`To change the direction, tell your agent, for example: ${CHANGE}`)}`;
 const button = (action: string) => `main [data-action="direction-${action}"]`;
 
 describe("the Direction tab", {
@@ -39,7 +50,9 @@ describe("the Direction tab", {
   let browser: Browser;
   let server: ChildProcess;
   let base: string;
-  const store = makeWorld().store;
+  let at: Side;
+  const world = makeWorld();
+  const { store } = world;
   const by = "owner";
   const confirmed = () => inForce(readDirections(store));
   const eventually = async (condition: () => boolean, what: string) => {
@@ -55,11 +68,6 @@ describe("the Direction tab", {
     const { version } = await proposeDirection(store, rules, by);
     await decideDirection(store, version, "confirmed", by);
   };
-  const retype = async (field: string, text: string) => {
-    await browser.clickAt(field);
-    await browser.evaluate(`document.querySelector(${JSON.stringify(field)}).select()`);
-    await browser.type(text);
-  };
 
   before(async () => {
     const root = tempDir("ideas-direction");
@@ -72,6 +80,7 @@ describe("the Direction tab", {
         fleet: { access: { secret_file: join(root, "secret") } },
       }),
     );
+    at = { world, config };
     ({ server, base } = await startDashboard(["--config", config]));
     browser = await Browser.launch(chromium as string);
     await browser.open(`${base}/p/orchard/ideas`, "document.querySelector('main h1')");
@@ -89,30 +98,130 @@ describe("the Direction tab", {
     await browser.viewport(sized("desktop"));
   });
 
-  test("with nothing ready a direction cannot be drafted, and the page says why", async () => {
-    await addReference(store, { title: "Boats", note: "Small boats", by });
-    await openTab(`document.querySelector('${button("draft")}')`);
-    assert.equal(await browser.evaluate(`document.querySelector('${button("draft")}').disabled`), true);
-    assert.match(await browser.evaluate<string>(MAIN), /Mark at least one idea ready/);
-    const gap = await browser.evaluate<number>(
-      `document.querySelector(".empty-state a").getBoundingClientRect().top - document.querySelector(".action-reason").getBoundingClientRect().top`,
-    );
-    assert.ok(gap > 0 && gap < 90, `the way to the board is right under the reason, not ${gap} px below`);
-    assert.deepEqual(await browser.evaluate(CORAL), ["Draft a direction"]);
+  const cardText = (version: number) =>
+    browser.evaluate<string>(`document.querySelector('.direction-card[data-version="${version}"]').textContent`);
+
+  test("with no direction the tab says so and gives the commands, with a copy for the chat", async () => {
+    await openTab("document.querySelector('.empty-state')");
+    const shown = await browser.evaluate<string>("document.querySelector('.empty-state').textContent");
+    assert.match(shown, /No direction yet/);
+    assert.match(shown, /thurcast direction draft\s+thurcast direction propose FILE/);
     assert.match(await browser.evaluate<string>(TAB), /none/);
+    assert.deepEqual(await browser.evaluate(CORAL), ["Copy for the chat"]);
+    await browser.evaluate("navigator.clipboard.writeText = async (text) => { window.copied = text; }");
+    await browser.until(HOW_TO_CHANGE, "how to change it, with the project's name");
+    await browser.clickAt(button("ask"));
+    await browser.until("window.copied", "the copy");
+    assert.equal(await browser.evaluate("window.copied"), CHANGE);
   });
 
-  test("a direction is drafted from the ideas that lead, waits for a person, and is confirmed after a dialog", async () => {
+  test("a proposal is text to read, first, with the direction in force after it and what differs marked", async () => {
     await lead("Lagoon", "#19827d");
-    await openTab(`document.querySelector('${button("draft")}')`);
-    await browser.clickAt(button("draft"));
-    await eventually(() => waiting(readDirections(store)) !== undefined, "the proposal");
-    const proposed = waiting(readDirections(store));
-    assert.equal(proposed?.rules.palette.length, 1);
-    assert.equal(proposed?.references.length, 1);
-    await browser.until(`/waits for you/.test(${TAB}) && ${DOT}`, "the marks on the tab and the menu", 15_000);
-    assert.equal((await browser.evaluate<string[]>(CORAL)).length, 1);
+    await confirm(RULES);
+    const palette = [
+      { name: "teal", hex: "#19827d" },
+      { name: "ember", hex: "#c82828" },
+    ];
+    await proposeDirection(store, { ...RULES, style: "Carved stone at dawn.", palette }, "agent painter");
+    await openTab(`document.querySelector('${button("confirm")}')`);
+    assert.deepEqual(await browser.evaluate(VERSIONS), ["Direction v2", "Direction v1"]);
+    const proposed = await cardText(2);
+    for (const words of [/proposed by agent painter/, /Carved stone at dawn/, /ember/, /#c82828/, /Round every corner/])
+      assert.match(proposed, words);
+    for (const words of [/In force/, /confirmed by you/, /Painted wood under a low sun/, /#19827d/, /Chrome/])
+      assert.match(await cardText(1), words);
+    assert.deepEqual(
+      await browser.evaluate(
+        `[...document.querySelectorAll(".direction-card:has(.is-changed)")].map((card) => [card.dataset.version, ...[...card.querySelectorAll(".direction-part:has(.is-changed)")].map((part) => part.dataset.part)])`,
+      ),
+      [["2", "style", "palette"]],
+    );
+    assert.equal(
+      await browser.evaluate(`getComputedStyle(document.querySelector(".direction-palette code")).userSelect`),
+      "all",
+    );
+  });
 
+  test("nothing on the tab can be typed in, and only the person's decisions and the copies are buttons", async () => {
+    await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    await proposeDirection(store, RULES, "agent painter");
+    await openTab(`document.querySelector('${button("confirm")}')`);
+    assert.equal(await browser.evaluate("document.querySelectorAll('main :is(input, textarea, select)').length"), 0);
+    assert.deepEqual(
+      await browser.evaluate(
+        `[...document.querySelectorAll("main .direction button")].map((b) => b.textContent.trim())`,
+      ),
+      ["Confirm direction v2", "Dismiss", "Copy for the chat", "Copy for the chat"],
+    );
+    assert.deepEqual(await browser.evaluate(CORAL), ["Confirm direction v2"]);
+    await browser.evaluate("navigator.clipboard.writeText = async (text) => { window.copied = text; }");
+    await browser.clickAt(`.direction-card[data-version="2"] [data-action="direction-copy"]`);
+    await browser.until("window.copied", "the copy");
+    assert.equal(await browser.evaluate("window.copied"), "Direction 2 in project Orchard: ");
+  });
+
+  test("the direction in force says how to change it, with a sentence to copy", async () => {
+    await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    await openTab(HOW_TO_CHANGE);
+    await browser.evaluate("navigator.clipboard.writeText = async (text) => { window.copied = text; }");
+    await browser.clickAt(`.direction-card[data-version="1"] ${button("ask").replace("main ", "")}`);
+    await browser.until("window.copied", "the copy");
+    assert.equal(await browser.evaluate("window.copied"), CHANGE);
+    await browser.until("/put your own change in place of the example/.test(document.body.textContent)", "the hint");
+  });
+
+  test("a project name that is read late replaces the project's id in the sentence", async () => {
+    await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        window.EventSource = class extends EventTarget { close() {} };
+        const ask = window.fetch;
+        window.fetch = (...asked) =>
+          String(asked[0]).endsWith("/api/projects") && !window.namesAnswer
+            ? Promise.resolve(Response.json({ error: "busy" }, { status: 503 }))
+            : ask(...asked);
+      })()`,
+    });
+    try {
+      const says = (name: string) =>
+        `document.querySelector(".direction-how")?.textContent.includes("of project ${name}:")`;
+      await openTab(says("orchard"));
+      await new Promise((settled) => setTimeout(settled, 1000));
+      assert.equal(await browser.evaluate(says("orchard")), true);
+      await browser.evaluate("window.namesAnswer = true");
+      await browser.until(says("Orchard"), "the name", 15_000);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
+
+  test("direction propose sets every part, and the page shows it within the refresh", async () => {
+    await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    await openTab(`document.querySelector('.direction-card[data-version="1"]')`);
+    const rules = {
+      style: "Carved stone at dawn.",
+      palette: [{ name: "slate", hex: "#405060" }],
+      do: ["Chip every edge", "Keep it heavy"],
+      dont: ["Neon"],
+    };
+    answer(at, "direction", "propose", fileOf("rules.json", rules));
+    await browser.until(`document.querySelector('.direction-card[data-version="2"]')`, "the proposal", 15_000);
+    const shown = await cardText(2);
+    for (const words of [rules.style, "slate", "#405060", ...rules.do, ...rules.dont, "Lagoon"])
+      assert.ok(shown.includes(words), words);
+    assert.deepEqual(waiting(readDirections(store))?.rules, rules);
+  });
+
+  test("a waiting direction is marked in the menu and is confirmed only after a dialog", async () => {
+    await lead("Lagoon", "#19827d");
+    await proposeDirection(store, RULES, "agent painter");
+    await openTab(`document.querySelector('${button("confirm")}')`);
+    await browser.until(`/waits for you/.test(${TAB}) && ${DOT}`, "the marks on the tab and the menu", 15_000);
+    assert.match(await browser.evaluate<string>(MAIN), /project's own style text/);
     await browser.clickAt(button("confirm"));
     await browser.until("document.querySelector('dialog[open]')", "the dialog");
     assert.equal(confirmed(), undefined, "nothing is confirmed before the dialog is answered");
@@ -123,145 +232,112 @@ describe("the Direction tab", {
     await browser.until(`/feeds? direction v1/.test(${MAIN})`, "the direction named on the board");
   });
 
-  test("a proposal is edited, then confirmed as edited; a text too long keeps what was typed", async () => {
-    await lead("Lagoon", "#19827d");
-    await proposeDirection(store, RULES, "agent painter");
-    await openTab(`document.querySelector('${button("edit")}')`);
-    await browser.clickAt(button("edit"));
-    await retype("#direction-style", "word ".repeat(118).trim());
-    await retype("#direction-do", `${"Keep it very round and soft ".repeat(6).trim()}\n`.repeat(3).trim());
-    await browser.clickAt(button("confirm"));
-    await browser.confirm("the long direction");
-    await browser.until(`/too long/.test(document.querySelector('main [role="alert"]')?.textContent)`, "the reason");
-    assert.match(await browser.evaluate<string>("document.querySelector('#direction-style').value"), /^word word/);
-    assert.equal(confirmed(), undefined);
-
-    await retype("#direction-style", "Carved stone at dawn.");
-    await retype("#direction-do", "Chip every edge\n\nKeep it heavy");
-    await browser.clickAt(button("confirm"));
-    await browser.confirm("the edited direction");
-    await eventually(() => confirmed() !== undefined, "the confirmed version");
-    assert.deepEqual(confirmed()?.rules, {
-      ...RULES,
-      style: "Carved stone at dawn.",
-      do: ["Chip every edge", "Keep it heavy"],
-    });
-  });
-
-  test("only the parts that differ from the direction in force are marked", async () => {
+  test("a dismissed direction stays in the history, and the one in force stays", async () => {
     await lead("Lagoon", "#19827d");
     await confirm(RULES);
-    await proposeDirection(store, { ...RULES, style: "Carved stone at dawn." }, "agent painter");
-    await openTab(`document.querySelector('${button("confirm")}')`);
-    assert.deepEqual(
-      await browser.evaluate(
-        `[...document.querySelectorAll(".direction-part:has(.is-changed)")].map((p) => p.dataset.part)`,
-      ),
-      ["style"],
-    );
-    assert.match(await browser.evaluate<string>("document.querySelector('.is-changed').textContent"), /v1/);
-  });
-
-  test("a dismissed direction stays in the history and can be proposed again", async () => {
-    await lead("Lagoon", "#19827d");
-    await confirm(RULES);
-    await confirm({ ...RULES, style: "Carved stone at dawn." });
     await proposeDirection(store, { ...RULES, style: "Neon." }, "agent painter");
     await openTab(`document.querySelector('${button("dismiss")}')`);
     await browser.clickAt(button("dismiss"));
     await eventually(() => readDirections(store).at(-1)?.state === "dismissed", "the dismissal");
     await browser.until(`!document.querySelector('${button("dismiss")}')`, "the proposal to go");
-    assert.equal(await browser.evaluate("document.querySelectorAll('.direction-history li').length"), 3);
-    assert.equal(confirmed()?.version, 2);
-
-    await browser.clickAt(`${button("again")}[data-value="1"]`);
-    await eventually(() => waiting(readDirections(store))?.version === 4, "the new proposal");
-    assert.deepEqual(waiting(readDirections(store))?.rules, RULES);
-    assert.equal(confirmed()?.version, 2, "proposing again puts nothing in force");
+    assert.deepEqual(await browser.evaluate(VERSIONS), ["Direction v1"]);
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('.direction-history').textContent"),
+      /v2dismissed.*v1in force/,
+    );
+    assert.equal(confirmed()?.version, 1);
   });
 
-  test("a proposal whose leading ideas changed cannot be confirmed, only drafted again", async () => {
+  test("a proposal whose leading ideas changed can only be dismissed, and the page says why", async () => {
     const { id } = await lead("Lagoon", "#19827d");
-    await lead("Ember", "#c82828");
     await proposeDirection(store, RULES, "agent painter");
     await editReference(store, id, { pinned: false });
     await openTab(`/ideas that lead changed/.test(${MAIN})`);
-    assert.equal(await browser.evaluate(`document.querySelector('${button("confirm")}')`), null);
-    assert.equal(await browser.evaluate(`document.querySelector('${button("edit")}')`), null);
-    assert.deepEqual(await browser.evaluate(CORAL), ["Draft a new direction"]);
-    await browser.clickAt(button("draft"));
-    await eventually(() => waiting(readDirections(store))?.version === 2, "the new draft");
-    await browser.until(`document.querySelector('${button("confirm")}')`, "a draft that can be confirmed");
+    assert.equal(await browser.evaluate(`document.querySelector('${button("confirm")}').disabled`), true);
+    assert.equal(await browser.evaluate(`document.querySelector('${button("dismiss")}').disabled`), false);
+    assert.equal(await browser.evaluate(WEARS_CORAL), true, "an action that cannot run stays coral");
   });
 
-  test("changing a direction starts from the one in force, with its colours and rules", async () => {
-    await lead("Ember", "#c82828");
-    await confirm(RULES);
-    await openTab(`document.querySelector('${button("change")}')`);
-    await browser.clickAt(button("change"));
-    await eventually(() => waiting(readDirections(store)) !== undefined, "the proposal");
-    assert.deepEqual(waiting(readDirections(store))?.rules, RULES);
-    await browser.until("document.querySelector('#direction-style')", "the fields to edit it");
-  });
-
-  const asksBeforeLeaving = () =>
-    browser.evaluate<boolean>(`!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`);
-
-  test("leaving a direction being changed asks only once something is typed", async () => {
-    await lead("Ember", "#c82828");
-    await confirm(RULES);
-    await openTab(`document.querySelector('${button("change")}')`);
-    await browser.evaluate(`(() => {
-      const send = window.fetch;
-      const held = new Promise((done) => { window.answer = done; });
-      let isProposed = false;
-      window.fetch = async (...asked) => {
-        const path = String(asked[0]);
-        if (path.endsWith("/api/direction")) {
-          window.readsAgain = isProposed;
-          await held;
-        }
-        const answer = await send(...asked);
-        if (path.endsWith("/api/direction/propose")) isProposed = true;
-        return answer;
-      };
-    })()`);
-    await browser.clickAt(button("change"));
-    await browser.until("window.readsAgain", "the versions to be read again");
-    assert.equal(await asksBeforeLeaving(), false, "nothing is typed");
-    await browser.evaluate("window.answer()");
-    await browser.until("document.querySelector('#direction-style')", "the fields");
-    assert.equal(await asksBeforeLeaving(), false, "still nothing is typed");
-    await retype("#direction-style", "My own words.");
-    assert.equal(await asksBeforeLeaving(), true, "something is typed");
-    await browser.clickAt(button("edit-stop"));
-    await browser.confirm("dropping them");
-    await browser.until("!document.querySelector('#direction-style')", "the fields to go");
-    assert.equal(await asksBeforeLeaving(), false, "the text is dropped");
-  });
-
-  test("a proposal with loose spaces and lines is not taken for typed text", async () => {
+  test("a direction in force whose leading ideas changed says so, and a proposal marks its new ones", async () => {
     await lead("Lagoon", "#19827d");
-    const { style, ...others } = RULES;
-    await proposeDirection(store, { ...others, style: `${style}\n` }, "agent painter");
-    await openTab(`document.querySelector('${button("edit")}')`);
-    await browser.clickAt(button("edit"));
-    await browser.until("document.querySelector('#direction-style')", "the fields");
-    assert.equal(await asksBeforeLeaving(), false);
+    await confirm(RULES);
+    await lead("Ember", "#c82828");
+    await openTab(`/changed since this was confirmed/.test(${MAIN})`);
+    const { palette, ...others } = RULES;
+    const colours = palette.map(({ name, hex }) => ({ hex, name }));
+    await proposeDirection(store, { ...others, palette: colours }, "agent painter");
+    await openTab(`document.querySelector('${button("confirm")}')`);
+    assert.doesNotMatch(await browser.evaluate<string>(MAIN), /changed since/);
+    assert.deepEqual(
+      await browser.evaluate(
+        `[...document.querySelectorAll(".direction-part:has(.is-changed)")].map((part) => part.dataset.part)`,
+      ),
+      ["references"],
+    );
   });
 
-  test("a proposal that arrives while one is edited never takes the typed text", async () => {
+  test("with only dismissed versions the tab says there is none, and keeps them in the history", async () => {
+    await lead("Lagoon", "#19827d");
+    const { version } = await proposeDirection(store, RULES, "agent painter");
+    await decideDirection(store, version, "dismissed", by);
+    await openTab("document.querySelector('.empty-state')");
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('.direction-history').textContent"),
+      /v1dismissed/,
+    );
+  });
+
+  test("a dashboard that takes no changes shows the proposal, with both decisions off and the reason", async () => {
     await lead("Lagoon", "#19827d");
     await proposeDirection(store, RULES, "agent painter");
-    await openTab(`document.querySelector('${button("edit")}')`);
-    await browser.clickAt(button("edit"));
-    await retype("#direction-style", "My own words.");
-    await proposeDirection(store, { ...RULES, style: "Neon." }, "agent painter");
-    await browser.until(`/v2 was proposed/.test(${MAIN})`, "the notice", 15_000);
-    assert.equal(await browser.evaluate("document.querySelector('#direction-style').value"), "My own words.");
+    const config = fileOf("dashboard.json", { projects: [{ id: "orchard", name: "Orchard", store }] });
+    const closed = await startDashboard(["--config", config]);
+    try {
+      await browser.open(
+        `${closed.base}/p/orchard/ideas?tab=direction`,
+        `document.querySelector('${button("confirm")}')`,
+      );
+      assert.deepEqual(
+        await browser.evaluate(`[...document.querySelectorAll(".direction-acts button")].map((b) => b.disabled)`),
+        [true, true],
+      );
+      assert.equal(await browser.evaluate(WEARS_CORAL), true);
+      assert.match(
+        await browser.evaluate<string>("document.querySelector('.action-reason').textContent"),
+        /fleet\.access/,
+      );
+    } finally {
+      closed.server.kill();
+    }
+  });
+
+  test("leading ideas that change while the dialog is open refuse the confirmation, with the reason", async () => {
+    const { id } = await lead("Lagoon", "#19827d");
+    await proposeDirection(store, RULES, "agent painter");
+    await openTab(`document.querySelector('${button("confirm")}')`);
     await browser.clickAt(button("confirm"));
-    await browser.confirm("my words");
-    await eventually(() => confirmed()?.rules.style === "My own words.", "my words in force");
+    await browser.until("document.querySelector('dialog[open]')", "the dialog");
+    await editReference(store, id, { pinned: false });
+    await browser.confirm("the direction");
+    await browser.until(
+      `/propose it again/.test(document.querySelector('main [role="alert"]')?.textContent)`,
+      "the reason",
+    );
+    assert.equal(confirmed(), undefined);
+    assert.notEqual(await browser.evaluate("document.activeElement.tagName"), "BODY");
+    const kept = readFileSync(join(store, DIRECTION_FILE));
+    writeFileSync(join(store, DIRECTION_FILE), "{");
+    await browser.until(`/could not be read/.test(${MAIN})`, "the unreadable file", 15_000);
+    writeFileSync(join(store, DIRECTION_FILE), kept);
+    await browser.until("document.querySelector('.direction-card')", "the same direction", 15_000);
+    assert.match(
+      await browser.evaluate<string>(`document.querySelector('main [role="alert"]')?.textContent ?? ""`),
+      /propose it again/,
+      "the reason stays while the direction is the same",
+    );
+    await proposeDirection(store, RULES, "agent painter");
+    await browser.until(`document.querySelector('.direction-card[data-version="2"]')`, "the new proposal", 15_000);
+    assert.equal(await browser.evaluate(`document.querySelector('main [role="alert"]')`), null, "the reason is gone");
   });
 
   test("Settings shows the direction in force and links to it", async () => {
@@ -272,15 +348,6 @@ describe("the Direction tab", {
     await browser.until(`/v1/.test(${TAB})`, "the Direction tab");
   });
 
-  test("a new draft over a direction in force marks what it changes before it is edited", async () => {
-    await confirm(RULES);
-    await lead("Ember", "#c82828");
-    await openTab(`document.querySelector('${button("draft")}')`);
-    await browser.clickAt(button("draft"));
-    await browser.until("document.querySelector('[data-part=palette] .is-changed')", "the mark on the palette");
-    assert.equal(await browser.evaluate("document.querySelector('#direction-style')"), null);
-  });
-
   test("Dismiss decides the version on the page, never one that came since", async () => {
     await lead("Lagoon", "#19827d");
     await proposeDirection(store, RULES, "agent painter");
@@ -288,63 +355,11 @@ describe("the Direction tab", {
     assert.equal(await browser.evaluate(`document.querySelector('${button("dismiss")}').dataset.value`), "1");
     await proposeDirection(store, { ...RULES, style: "Neon." }, "agent painter");
     await browser.clickAt(button("dismiss"));
-    await browser.until(`document.querySelector('main [role="alert"]') || /Direction v2/.test(${MAIN})`, "the answer");
-    assert.equal(waiting(readDirections(store))?.version, 2);
-  });
-
-  test("my changes are not put in force with other leading ideas than the ones shown", async () => {
-    await lead("Lagoon", "#19827d");
-    const { id } = await lead("Ember", "#c82828");
-    await proposeDirection(store, RULES, "agent painter");
-    await openTab(`document.querySelector('${button("edit")}')`);
-    await browser.clickAt(button("edit"));
-    await retype("#direction-style", "My own words.");
-    await browser.clickAt(button("confirm"));
-    await browser.until("document.querySelector('dialog[open]')", "the dialog");
-    await editReference(store, id, { pinned: false });
-    await browser.confirm("my words");
     await browser.until(
-      `/lead changed/.test(document.querySelector('main [role="alert"]')?.textContent)`,
-      "the reason",
+      `document.querySelector('main [role="alert"]') || document.querySelector('.direction-card[data-version="2"]')`,
+      "the answer",
     );
-    assert.equal(confirmed(), undefined);
-    assert.equal(waiting(readDirections(store))?.rules.style, "My own words.", "the text is kept as a proposal");
-    assert.notEqual(await browser.evaluate("document.activeElement.tagName"), "BODY");
-  });
-
-  test("typed changes are dropped only after a question", async () => {
-    await lead("Lagoon", "#19827d");
-    await proposeDirection(store, RULES, "agent painter");
-    await openTab(`document.querySelector('${button("edit")}')`);
-    await browser.clickAt(button("edit"));
-    await retype("#direction-style", "My own words.");
-    await browser.clickAt(button("edit-stop"));
-    await browser.until("document.querySelector('dialog[open]')", "the question");
-    await browser.key("Escape");
-    await browser.until("!document.querySelector('dialog[open]')", "the dialog to close");
-    assert.equal(await browser.evaluate("document.querySelector('#direction-style').value"), "My own words.");
-    await browser.clickAt(button("edit-stop"));
-    await browser.confirm("dropping them");
-    await browser.until("!document.querySelector('#direction-style')", "the fields to go");
-  });
-
-  test("fields nobody typed in close without a question, even after a newer proposal", async () => {
-    await lead("Lagoon", "#19827d");
-    await proposeDirection(store, RULES, "agent painter");
-    await openTab(`document.querySelector('${button("edit")}')`);
-    await browser.clickAt(button("edit"));
-    await proposeDirection(store, { ...RULES, style: "Neon." }, "agent painter");
-    await browser.until(`/v2 was proposed/.test(${MAIN})`, "the notice", 15_000);
-    await browser.clickAt(button("edit-stop"));
-    await browser.until(`!document.querySelector('#direction-style') && /Neon/.test(${MAIN})`, "the newer proposal");
-  });
-
-  test("a direction in force can still be changed when no idea is ready any more", async () => {
-    const { id } = await lead("Lagoon", "#19827d");
-    await confirm(RULES);
-    await removeReference(store, id);
-    await openTab(`document.querySelector('${button("change")}')`);
-    assert.equal(await browser.evaluate(`document.querySelector('${button("change")}').disabled`), false);
+    assert.equal(waiting(readDirections(store))?.version, 2);
   });
 
   test("Settings says when the direction cannot be read", async () => {

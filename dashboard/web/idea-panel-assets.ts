@@ -28,18 +28,26 @@ export async function loadProjectName(): Promise<boolean> {
   if (!res.ok) return false;
   const { projects } = (await res.json()) as { projects: { id: string; name: string }[] };
   projectName = projects.find(({ id }) => id === projectId())?.name;
-  return false;
+  return projectName !== undefined;
 }
 
 const sentenceOf = ({ short, title }: Idea) => `Idea ${short} "${title}" in project ${projectName ?? projectId()}: `;
 const sentenceOfAsset = (asset: string, { short }: Idea) => `Asset ${asset} (from idea ${short}): `;
 
-async function copy(sentence: string) {
-  if (await copyText(sentence)) notify("Copied: paste it in the chat and finish the sentence");
+async function copy(sentence: string, next = "finish the sentence") {
+  if (await copyText(sentence)) notify(`Copied: paste it in the chat and ${next}`);
   else notify("The browser refused the copy", "error");
 }
 
 export const copyToAddIdeas = () => void copy(`Add ideas to project ${projectName ?? projectId()}: `);
+
+export const directionChangeExample = () =>
+  `Change the direction of project ${projectName ?? projectId()}: warmer palette, no outlines`;
+export const copyDirectionChange = () =>
+  void copy(directionChangeExample(), "put your own change in place of the example");
+
+export const copyAboutDirection = (version: number) =>
+  void copy(`Direction ${version} in project ${projectName ?? projectId()}: `);
 
 const linksTo = (asset: string) =>
   ideas()
@@ -104,8 +112,8 @@ export function handlePanelAssetsAction(action: string | undefined, idea: Idea, 
 
 const icon = (key: "copy") => `<svg class="ic sm" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
 
-export const copyForTheChat = () =>
-  `<button type="button" class="btn idea-chat" data-action="idea-copy">${icon("copy")} Copy for the chat</button>`;
+export const copyForTheChat = (action = "idea-copy", value: string | number = "") =>
+  `<button type="button" class="btn idea-chat" data-action="${action}"${value === "" ? "" : ` data-value="${value}"`}>${icon("copy")} Copy for the chat</button>`;
 
 function assetRow(tile: Tile, linked: boolean): string {
   const { name, href, picture, says, state, type, by } = tile;
