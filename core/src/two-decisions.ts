@@ -21,7 +21,7 @@ const isIn3d = (record: StageRecord) => makesAModel(record) || names(record.inpu
 const isOwnStep = ({ params }: StageRecord) => Array.isArray(params.command);
 const hasResult = ({ record }: VersionStep) => Object.keys(record.outputs).length > 0;
 
-export const followsThePicture = (stage: string) => VIEW_STAGES.has(stage) || CHOICES.has(stage) || MASK.test(stage);
+const followsThePicture = (stage: string) => VIEW_STAGES.has(stage) || CHOICES.has(stage) || MASK.test(stage);
 
 const isAPicture = (stage: string, record: StageRecord) => !followsThePicture(stage) && !isIn3d(record);
 

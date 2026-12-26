@@ -71,10 +71,10 @@ describe("what the Pipeline page says is true of the store", {
   before(async () => {
     blender = standInBlender();
     at = await storeOfModels(blender);
-    const plate = { id: "plate", kind: "prop", params: { throw: { files: ["a.png"] } } };
+    const plate = { id: "plate", kind: "prop", params: { throw: { files: ["a.glb"] } } };
     const bowl = { id: "bowl", kind: "prop", params: { throw: { fail: "the wheel stopped" } } };
     add(at, "bowls-1", [bowl, plate], [stage("throw")]);
-    add(at, "bowls-2", ["bowl"], [stage("cast", { params: { files: ["a.png"] } })], "r2");
+    add(at, "bowls-2", ["bowl"], [stage("cast", { params: { files: ["a.glb"] } })], "r2");
     add(at, "pots-1", ["pot"], [stage("turn", { params: { fail: "the clay was dry" } })]);
     for (const name of ["bowls-1", "bowls-2", "pots-1"]) thurcast(at, "batch", "run", name);
     answer(at, "batch", "stop", "pots-1", "--reason", "replaced by bowls-2");

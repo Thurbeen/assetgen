@@ -247,7 +247,14 @@ function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
 }
 
 function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context: Context): Step {
-  const base = { id: plan.stage, stage: plan.stage, kind: "stage" as const, label: plan.stage, worker };
+  const base = {
+    id: plan.stage,
+    stage: plan.stage,
+    kind: "stage" as const,
+    label: plan.stage,
+    worker,
+    ...(plan.kind === "runnable" && plan.redo ? { asks_redo: true as const } : {}),
+  };
   const empty = { inputs: inputsOf(plan, plans), outputs: [], checks: [], findings: [], decisions: [] };
   if (plan.kind === "waiting") return { ...base, ...empty, state: "queued", detail: plan.reason };
   if (plan.kind === "failed") return { ...base, ...empty, state: "failed", detail: "failed", error: plan.error };
@@ -275,7 +282,6 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
   const log = jobKey ? readLogTail(context.store, jobKey) : undefined;
   const known = {
     round: plan.round,
-    ...(plan.redo ? { asks_redo: true as const } : {}),
     ...(jobKey ? { job_key: jobKey } : {}),
     ...timesOf(context.events, jobKey),
     ...(previous ? runOf(previous) : {}),
@@ -303,7 +309,6 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     round: plan.round,
     state: "queued",
     ...(ahead === undefined ? {} : { ahead }),
-    ...(plan.redo ? { asks_redo: true as const } : {}),
     detail: plan.redo ? `redo of ${plan.redo.of}: ${plan.redo.comment}` : "ready to run",
   };
 }
