@@ -97,7 +97,22 @@ export type AssetLine = {
   current: number | null;
   kept_version?: { version: number; kept_at: string; kept_by: string; session?: string };
   versions: LineEntry[];
+  attached: AttachedEntry[];
+  shown_on: { asset: string; version: number }[];
 };
+export type AttachedEntry = {
+  from: string;
+  version: number;
+  reason: string;
+  attached_at: string;
+  attached_by: string;
+  after: number | null;
+  made: MadeEntry | null;
+  not_read?: string;
+};
+type MadeEntry = Omit<LineEntry, "moved">;
+
+export const keyOf = ({ from, version }: Pick<AttachedEntry, "from" | "version">) => `${from}@${version}`;
 
 const openedLine = latestAnswer<{ line?: AssetLine; problem?: string }>();
 export const forgetLine = openedLine.forget;
@@ -118,8 +133,12 @@ const isBeingDrawn = ({ small }: Try) =>
   (small?.shows === "picture" && new URL(small.address, location.href).searchParams.has("from"));
 
 const drawnStills = new Map<string, ModelPreview>();
-const triesOfLine = ({ versions }: AssetLine) =>
-  versions.flatMap(({ results }) => results.flatMap(({ tries }) => tries));
+const entriesOfLine = ({ versions, attached }: AssetLine): MadeEntry[] => [
+  ...versions,
+  ...attached.flatMap(({ made }) => made ?? []),
+];
+const triesOfLine = (line: AssetLine) =>
+  entriesOfLine(line).flatMap(({ results }) => results.flatMap(({ tries }) => tries));
 
 function show(each: Try, { address, tag, shows, says }: ModelPreview) {
   each.small = address === null ? null : { address, tag, shows };
@@ -141,14 +160,20 @@ export function showStillInLine(model: string, preview: ModelPreview) {
   for (const each of line ? triesOfLine(line) : []) if (each.path === model) show(each, preview);
 }
 
-export const awaitsStill = (asset: string) =>
-  lineOf(asset)?.versions.some(({ results }) => results.some(({ tries }) => tries.some(isBeingDrawn))) ?? false;
+export function awaitsStill(asset: string): boolean {
+  const line = lineOf(asset);
+  return line !== undefined && triesOfLine(line).some(isBeingDrawn);
+}
 
 const isHere = ({ place }: Try) => place !== "missing";
-const triesOf = ({ results }: LineEntry, kind: Result["kind"]) =>
+const triesOf = ({ results }: MadeEntry, kind: Result["kind"]) =>
   results.find((result) => result.kind === kind)?.tries.filter(isHere) ?? [];
 
-export function modelIn({ versions }: AssetLine, entry: LineEntry, wanted: (string | null | undefined)[]) {
+export function modelIn(
+  { versions }: { versions: MadeEntry[] },
+  entry: MadeEntry,
+  wanted: (string | null | undefined)[],
+) {
   const keptFrom = entry.kept.toReversed().flatMap(({ step, version }) => {
     const maker = versions.find((each) => each.version === version);
     return maker?.results.some((result) => result.kind === "model" && result.step === step) ? [maker] : [];
@@ -159,7 +184,7 @@ export function modelIn({ versions }: AssetLine, entry: LineEntry, wanted: (stri
   return named[0] ?? tries.find(({ preview }) => preview !== null && preview === owner?.preview) ?? tries[0];
 }
 
-export function pictureIn(entry: LineEntry, wanted: string | null): string | undefined {
+export function pictureIn(entry: MadeEntry, wanted: string | null): string | undefined {
   const tries = triesOf(entry, "picture");
   return (tries.find(({ path }) => path === wanted) ?? tries[0])?.path;
 }
@@ -168,7 +193,7 @@ const STEP_ENDED = { failed: "failed", stopped: "was stopped", "check not passed
 
 const startsLow = (label: string) => `${label.charAt(0).toLowerCase()}${label.slice(1)}`;
 
-export function noResultText({ version, state, fault, results }: LineEntry): string {
+export function noResultText({ version, state, fault, results }: MadeEntry): string {
   if (results.length) return `The files of Version ${version} are not on this computer.`;
   if (state === "queued") return `Version ${version} has no result yet. It waits in the queue.`;
   if (state === "running") return `Version ${version} has no result yet. It is running.`;
@@ -192,7 +217,7 @@ const plainChip = (state: string) =>
 const monthText = new Intl.DateTimeFormat("en-GB", { month: "short" });
 const wholeDay = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const listText = new Intl.ListFormat("en-GB");
-const dayOf = ({ at }: LineEntry) => dayFormat.format(new Date(at));
+const dayOf = ({ at }: MadeEntry) => dayFormat.format(new Date(at));
 const monthOf = ({ at }: LineEntry) => monthText.format(new Date(at));
 
 const quoted = (text: string) => `“${text}”`;
@@ -370,7 +395,7 @@ function placeOf({ place, cpu, gpu, gpu_count, gpu_memory_mib }: MadeWith): stri
 const partly = (what: string, without: number, steps: number) =>
   without ? `, ${missing(what)} for ${without} of ${steps} steps` : "";
 
-function madeWithRow(made: MadeWith): string {
+export function madeWithRow(made: MadeWith): string {
   const { program, model, revision, outside, steps, seconds, cost } = made;
   const maker =
     model || revision
@@ -396,6 +421,7 @@ function faultRow({ fault, made_with }: LineEntry): string {
 type Links = {
   version: (version: number) => string | undefined;
   made: (version: number, kind: Result["kind"], path: string) => string;
+  attached: (origin: string) => string | undefined;
 };
 export type RowView = {
   line: AssetLine;
@@ -404,11 +430,14 @@ export type RowView = {
   waitsForYou: boolean;
   compareWithCurrent: string | undefined;
   links: Links;
-  beside?: { version: number; pick: (version: number) => string | undefined };
+  attached?: { origin: string; reading: string } | undefined;
+  beside?: { key: string; pick: (key: string) => string | undefined };
 };
 
-const furthest = ({ results }: LineEntry): Result | undefined => results.at(-1);
-const tryCount = (entry: LineEntry) => furthest(entry)?.try_count ?? 0;
+const shownKey = ({ shown, attached }: RowView) => attached?.origin ?? String(shown);
+
+const furthest = ({ results }: MadeEntry): Result | undefined => results.at(-1);
+const tryCount = (entry: MadeEntry) => furthest(entry)?.try_count ?? 0;
 
 function triesText(entry: LineEntry, { shownFile, links }: RowView): string {
   const result = furthest(entry);
@@ -467,10 +496,10 @@ function readingLine(entry: LineEntry, view: RowView): string {
   return `<dl class="version-reading">${drawn.join("")}</dl>${makeCurrent}${compare}`;
 }
 
-type Filter = { id: string; label: string; has: (entry: LineEntry) => boolean };
-const clipCounts = (entry: LineEntry) => triesOf(entry, "model").flatMap(({ clips }) => clips?.length ?? []);
+type Filter = { id: string; label: string; has: (entry: MadeEntry) => boolean };
+const clipCounts = (entry: MadeEntry) => triesOf(entry, "model").flatMap(({ clips }) => clips?.length ?? []);
 
-function clipCountText(entry: LineEntry): string {
+function clipCountText(entry: MadeEntry): string {
   const counts = clipCounts(entry);
   const [least, most] = [Math.min(...counts), Math.max(0, ...counts)];
   if (!most) return "";
@@ -508,7 +537,7 @@ function filterButtons({ asset, versions }: AssetLine): string {
 const COUNTED: KnownState[] = ["approved", "failed", "stopped"];
 
 function rowHead(line: AssetLine, showing: number): string {
-  const { versions } = line;
+  const { versions, attached } = line;
   const [first, last] = [versions[0], versions.at(-1)] as [LineEntry, LineEntry];
   const days = dayOf(first) === dayOf(last) ? dayOf(first) : `${dayOf(first)} to ${dayOf(last)}`;
   const counts = COUNTED.map((state) => [versions.filter((entry) => entry.state === state).length, state] as const)
@@ -522,10 +551,10 @@ function rowHead(line: AssetLine, showing: number): string {
     ...(line.current === null ? [] : [jump("current", "current")]),
     jump("End", "newest ›"),
   ];
-  return `<div class="version-head"><b>${versions.length} versions</b><span><span class="is-wide-only">${days}${counts ? " · " : ""}</span>${counts}</span>${showing < versions.length ? `<span role="status">showing ${showing} of ${versions.length}</span>` : ""}${filterButtons(line)}<span class="version-keys is-wide-only"><kbd>P</kbd> older · <kbd>N</kbd> newer · <kbd>Home</kbd> oldest · <kbd>End</kbd> newest · <kbd>C</kbd> compare</span><span class="version-jumps is-wide-only">${jumps.join(" · ")}</span></div>`;
+  return `<div class="version-head"><b>${versions.length} ${versions.length === 1 ? "version" : "versions"}${attached.length ? ` · ${attached.length} attached` : ""}</b><span><span class="is-wide-only">${days}${counts ? " · " : ""}</span>${counts}</span>${showing < versions.length ? `<span role="status">showing ${showing} of ${versions.length}</span>` : ""}${filterButtons(line)}<span class="version-keys is-wide-only"><kbd>P</kbd> older · <kbd>N</kbd> newer · <kbd>Home</kbd> oldest · <kbd>End</kbd> newest · <kbd>C</kbd> compare</span><span class="version-jumps is-wide-only">${jumps.join(" · ")}</span></div>`;
 }
 
-function tryToPreview(entry: LineEntry): Try | undefined {
+function tryToPreview(entry: MadeEntry): Try | undefined {
   const tries = furthest(entry)?.tries ?? [];
   return (
     tries.find(({ preview }) => preview !== null && preview === entry.preview) ??
@@ -534,7 +563,7 @@ function tryToPreview(entry: LineEntry): Try | undefined {
   );
 }
 
-function previewOf(entry: LineEntry): string {
+function previewOf(entry: MadeEntry): string {
   const tries = entry.results.flatMap((result) => result.tries);
   const small = tryToPreview(entry)?.small;
   if (small)
@@ -544,11 +573,10 @@ function previewOf(entry: LineEntry): string {
   return `<span class="version-preview"><i>${says}</i></span>`;
 }
 
-function entryLink(entry: LineEntry, { shown, beside, links }: RowView): string {
-  const { version } = entry;
-  const href = links.version(version);
-  const other = beside?.pick(version);
-  const isPicked = version === shown || version === beside?.version;
+function entryLink(key: string, href: string | undefined, view: RowView): string {
+  const { beside } = view;
+  const other = beside?.pick(key);
+  const isPicked = key === shownKey(view) || key === beside?.key;
   return [
     href === undefined ? ` aria-disabled="true"` : ` data-nav href="${esc(href)}"`,
     other === undefined ? "" : ` data-shift-href="${esc(other)}"`,
@@ -556,16 +584,28 @@ function entryLink(entry: LineEntry, { shown, beside, links }: RowView): string 
   ].join("");
 }
 
-function sideOf({ version }: LineEntry, { shown, beside }: RowView): string {
-  if (!beside || (version !== shown && version !== beside.version)) return "";
-  return `<em>${version === shown ? "left" : "right"}</em>`;
+function sideOf(key: string, view: RowView): string {
+  const { beside } = view;
+  if (!beside || (key !== shownKey(view) && key !== beside.key)) return "";
+  return `<em>${key === beside.key ? "right" : "left"}</em>`;
+}
+
+const isBeside = (key: string, { beside }: RowView) => (key === beside?.key ? " data-beside" : "");
+
+function attachedMarkup(entry: AttachedEntry, view: RowView, isVisible: boolean): string {
+  const { from, made } = entry;
+  const key = keyOf(entry);
+  const preview = made ? previewOf(made) : `<span class="version-preview"><i>not read</i></span>`;
+  const day = dayFormat.format(new Date(made?.at ?? entry.attached_at));
+  return `<li class="version-entry is-attached" data-key="${esc(key)}" data-origin="${esc(key)}"${isBeside(key, view)}${isVisible ? "" : " hidden"}><a id="attached-${esc(key)}"${entryLink(key, view.links.attached(key), view)} title="${esc(from)}">${preview}<span class="version-node"></span><b>Attached</b><small>${day}${made ? clipCountText(made) : ""}</small>${made ? plainChip(made.state) : ""}<small>${esc(from)}</small>${made ? previewSays(tryToPreview(made)) : ""}${sideOf(key, view)}</a></li>`;
 }
 
 function entryMarkup(entry: LineEntry, view: RowView, { month, isVisible }: { month: string; isVisible: boolean }) {
   const { version, state, current } = entry;
   const words = esc(lineWords(entry, entry === view.line.versions[0]));
   const tries = tryCount(entry) > 1 ? ` · ${tryCount(entry)} tries` : "";
-  return `<li class="version-entry${current ? " is-current" : ""}" data-version="${version}"${version === view.beside?.version ? " data-beside" : ""}${isVisible ? "" : " hidden"}><a id="version-${version}"${entryLink(entry, view)} title="${words}">${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}${clipCountText(entry)}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}${sideOf(entry, view)}</a></li>`;
+  const key = String(version);
+  return `<li class="version-entry${current ? " is-current" : ""}" data-key="${key}" data-version="${version}"${isBeside(key, view)}${isVisible ? "" : " hidden"}><a id="version-${version}"${entryLink(key, view.links.version(version), view)} title="${words}">${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}${clipCountText(entry)}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}${sideOf(key, view)}</a></li>`;
 }
 
 function monthMarks(entries: LineEntry[]): Map<LineEntry, string> {
@@ -581,20 +621,31 @@ const PICKS_A_PAIR = `<div class="version-head"><span>Pick the left with a click
 export function versionRow(view: RowView): string {
   const { line, shown } = view;
   const entry = line.versions.find(({ version }) => version === shown);
-  if (line.versions.length < 2 || !entry) return "";
+  if (line.versions.length + line.attached.length < 2 || !entry) return "";
   const isOffered = (!view.beside && filterOn(line.asset)?.has) || (() => true);
+  const attachedAfter = (version: number | null) =>
+    line.attached
+      .filter(({ after }) => after === version)
+      .map((each) => attachedMarkup(each, view, each.made === null || isOffered(each.made)));
   const visible = line.versions.filter(isOffered);
   const months = monthMarks(visible);
-  const entries = line.versions.map((each) =>
+  const entries = line.versions.flatMap((each) => [
     entryMarkup(each, view, { month: months.get(each) ?? "", isVisible: visible.includes(each) }),
-  );
-  return `<section class="version-row" aria-label="Versions of the asset" data-asset="${esc(line.asset)}" data-shown="${shown}" data-current="${line.current ?? ""}">${view.beside ? PICKS_A_PAIR : rowHead(line, visible.length)}<ol class="version-list" data-keep-scroll="versions:${esc(line.asset)}"><li class="version-older" hidden><button type="button" class="version-link" data-versions="older"></button></li>${entries.join("")}</ol>${view.beside ? "" : `${currentWords(line, entry, view.waitsForYou)}${readingLine(entry, view)}`}</section>`;
+    ...attachedAfter(each.version),
+  ]);
+  const under = view.attached?.reading ?? `${currentWords(line, entry, view.waitsForYou)}${readingLine(entry, view)}`;
+  return `<section class="version-row" aria-label="Versions of the asset" data-asset="${esc(line.asset)}" data-shown="${esc(shownKey(view))}" data-current="${line.current ?? ""}">${view.beside ? PICKS_A_PAIR : rowHead(line, visible.length)}<ol class="version-list" data-keep-scroll="versions:${esc(line.asset)}"><li class="version-older" hidden><button type="button" class="version-link" data-versions="older"></button></li>${attachedAfter(null).join("")}${entries.join("")}</ol>${view.beside ? "" : under}</section>`;
 }
 
 export function versionSays({ versions, current }: AssetLine, version: number): string {
   const entry = versions.find((each) => each.version === version);
   return entry ? ` · ${plainChip(entry.state)}${version === current ? " · current" : ""}` : "";
 }
+
+export const attachedSays = ({ made }: AttachedEntry) => (made ? ` · ${plainChip(made.state)}` : "");
+
+export const attachedNow = ({ current }: AssetLine) =>
+  `attached result · ${current === null ? "no version has a result" : `Version ${current} is current`}`;
 
 export function versionNow(line: AssetLine, shown: number): string {
   const { versions, current } = line;
@@ -608,19 +659,16 @@ const listIn = (row: HTMLElement) => row.querySelector<HTMLElement>(".version-li
 const visibleIn = (row: HTMLElement) => [
   ...row.querySelectorAll<HTMLElement>(".version-entry:not([hidden], [data-beside]):has(a[href])"),
 ];
-const versionIn = (entry: HTMLElement) => Number(entry.dataset.version);
 const open = (entry: HTMLElement | null | undefined) => entry?.querySelector("a")?.click();
 
 function step(way: 1 | -1) {
   const row = rowOnPage();
   if (!row) return;
-  const shown = Number(row.dataset.shown);
-  const entries = visibleIn(row);
-  open(
-    way === 1
-      ? entries.find((entry) => versionIn(entry) > shown)
-      : entries.findLast((entry) => versionIn(entry) < shown),
-  );
+  const every = [...row.querySelectorAll<HTMLElement>(".version-entry")];
+  const shownAt = every.findIndex(({ dataset }) => dataset.key === row.dataset.shown);
+  const isBefore = (entry: HTMLElement) => every.indexOf(entry) < shownAt;
+  const isAfter = (entry: HTMLElement) => every.indexOf(entry) > shownAt;
+  open(way === 1 ? visibleIn(row).find(isAfter) : visibleIn(row).findLast(isBefore));
 }
 
 function jump(where: string) {
@@ -673,7 +721,7 @@ let placedAt: { asset: string | undefined; shown: string | undefined } | undefin
 
 function bringIntoView(row: HTMLElement, list: HTMLElement) {
   const { asset, shown } = row.dataset;
-  const entry = list.querySelector<HTMLElement>(`.version-entry[data-version="${shown}"]`);
+  const entry = [...list.querySelectorAll<HTMLElement>(".version-entry")].find(({ dataset }) => dataset.key === shown);
   if (!entry || (placedAt?.asset === asset && placedAt?.shown === shown)) return;
   const [left, right] = [entry.offsetLeft, entry.offsetLeft + entry.offsetWidth];
   const isInView = left >= list.scrollLeft + OLDER_WIDTH && right <= list.scrollLeft + list.clientWidth;

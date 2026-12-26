@@ -30,6 +30,7 @@ import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { removedNoun } from "../../core/src/removed-commands.ts";
 import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
+import { ATTACH_COMMANDS } from "./asset-attach.ts";
 import { CURRENT_COMMAND } from "./asset-current.ts";
 import { ASSET_COMMANDS } from "./asset-commands.ts";
 import { assetLine } from "./asset-line.ts";
@@ -173,6 +174,8 @@ const TAKEN_BY: Record<string, string[]> = {
     "gate repick",
     "gate restore",
     "asset current",
+    "asset attach",
+    "asset detach",
   ],
   listed: ["approve"],
   seen: ["review approve", "review redo", "gate pick", "gate repick", "gate restore"],
@@ -941,6 +944,7 @@ Object.assign(
   CORE_COMMANDS,
   ASSET_COMMANDS,
   CURRENT_COMMAND,
+  ATTACH_COMMANDS,
   STEP_COMMANDS,
   REGENERATE_COMMANDS,
   PERSON_COMMANDS,

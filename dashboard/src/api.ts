@@ -1,3 +1,4 @@
+import { attachedResults } from "../../core/src/attached.ts";
 import { readDirections, waiting } from "../../core/src/references/direction.ts";
 import { createHash } from "node:crypto";
 import { NAME } from "../../core/src/compat.ts";
@@ -12,7 +13,7 @@ import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
 import { currentBeside } from "./asset-current.ts";
 import { assetLine } from "./asset-line.ts";
-import { assetSteps, compareVersions, versionNumber } from "./asset-versions.ts";
+import { assetSteps, compareVersions, versionNumber, versionOrOrigin } from "./asset-versions.ts";
 import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
 import {
   addEntry,
@@ -127,6 +128,12 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     keptAt: Object.fromEntries(
       Object.entries(keptVersions(config.store)).map(([asset, { kept_at }]) => [asset, kept_at]),
     ),
+    attachedAt: Object.fromEntries(
+      Object.entries(attachedResults(config.store)).map(([asset, results]) => [
+        asset,
+        results.map(({ attached_at }) => attached_at),
+      ]),
+    ),
   };
 }
 
@@ -239,7 +246,7 @@ export const ROUTES = {
     assetSteps(scope, String(asset ?? ""), versionNumber(version)),
   "GET /api/asset-versions": (scope: Scope, { asset }: Input) => assetLine(scope, String(asset ?? "")),
   "GET /api/asset-compare": (scope: Scope, { asset, a, b }: Input) =>
-    compareVersions(scope, String(asset ?? ""), { a: versionNumber(a), b: versionNumber(b) }),
+    compareVersions(scope, String(asset ?? ""), { a: versionNumber(a), b: versionOrOrigin(b) }),
   "GET /api/regenerate/plan": regeneratePlan,
   "GET /api/regenerate/requests": regenerateRequests,
   "GET /api/proposals": (scope: Scope) => proposals(scope),

@@ -250,17 +250,17 @@ export function versionSheet(config: Config, id: string, pairs: PicturePair[]): 
 export function lineSheet(
   config: Config,
   asset: string,
-  versions: Pick<LineEntry, "version" | "state" | "preview" | "results">[],
+  versions: (Pick<LineEntry, "version" | "state" | "preview" | "results"> & { from?: string | undefined })[],
 ): Promise<Sheet> {
   if (!versions.some(({ preview }) => preview !== null)) throw new Refusal(`no version of ${asset} has a preview yet`);
-  const cells = versions.map(({ version, state, preview, results }) => ({
-    asset,
+  const cells = versions.map(({ version, state, preview, results, from }) => ({
+    asset: from ?? asset,
     version,
     state,
     ...(preview === null
       ? { instead: results.length ? "no preview" : "no result" }
       : { file: absolute(config, preview) }),
-    label: `Version ${version}  ${state}`,
+    label: `${from === undefined ? "" : `${from}  `}Version ${version}  ${state}`,
   }));
   return made(
     [],

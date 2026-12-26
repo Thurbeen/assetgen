@@ -122,9 +122,13 @@ function pairLines({ a, b, same_record, same_settings, changed }: StepPair, vers
 
 export type ComparisonWithSheet = Comparison & { sheet: Sheet | null; no_sheet?: string };
 
-export const comparisonLines = ({ asset, a, b, steps, sheet, no_sheet }: ComparisonWithSheet): string =>
+const comparedTitle = ({ from, title, preview }: Comparison["a"]) =>
+  `  ${from === undefined ? "" : `${from} · `}${title}${preview ? `  preview ${preview}` : ""}`;
+
+export const comparisonLines = ({ asset, a, b, steps, not_compared, sheet, no_sheet }: ComparisonWithSheet): string =>
   [
-    [asset, ...[a, b].map(({ title, preview }) => `  ${title}${preview ? `  preview ${preview}` : ""}`)].join("\n"),
-    ...steps.map((pair) => [pair.label, ...pairLines(pair, [a.version, b.version])].join("\n  ")),
+    [asset, ...[a, b].map(comparedTitle)].join("\n"),
+    ...(not_compared ? [`not compared: ${not_compared}`] : []),
+    ...(not_compared ? [] : steps).map((pair) => [pair.label, ...pairLines(pair, [a.version, b.version])].join("\n  ")),
     [totalsLine(a), totalsLine(b), sheet ? `sheet  ${sheet.sheet}` : `no sheet: ${no_sheet}`].join("\n"),
   ].join("\n\n");

@@ -398,10 +398,23 @@ export const CAPABILITIES: Capability[] = [
         "it is the person's decision, recorded by the command once the person said so in a chat; the route is for a person; it approves, deletes and runs nothing",
     },
   ),
+  entry(
+    "assets.attach",
+    "assets",
+    "Show a result that was made under another asset name on the line of versions of an asset, or take it off",
+    {
+      pages: ["/assets"],
+      file: "_pipeline/attached.json",
+      commands: ['asset attach ASSET FROM-ASSET [VERSION] --reason "TEXT"', "asset detach ASSET FROM-ASSET [VERSION]"],
+      routes: ["POST /api/asset-detach"],
+      limit:
+        "it is a link and the person's decision, recorded by the command once the person said so in a chat; the page only detaches; it copies, moves and approves nothing, and an attached result is never current",
+    },
+  ),
   entry("assets.compare", "assets", "Compare two versions of an asset step by step, with one sheet of their pictures", {
     pages: ["/assets"],
     file: "ASSET/manifest.json",
-    commands: ["asset compare ASSET [N] [M] [--sheet]"],
+    commands: ["asset compare ASSET [N] [M] [--sheet]", "asset compare ASSET N FROM-ASSET@VERSION"],
     routes: ["GET /api/asset-compare?asset=ASSET&a=N&b=M"],
     limit: "the route gives the comparison without the sheet, which only the command draws",
   }),
@@ -621,6 +634,7 @@ export const PAGE_PLUMBING: Plumbing[] = [
 ];
 
 export const POST_BODIES: Record<string, string> = {
+  "POST /api/asset-detach": '{"asset":"ASSET","from":"FROM-ASSET","version":1}',
   "POST /api/asset-current": '{"asset":"ASSET","version?":1,"newest?":true}',
   "POST /api/regenerate":
     '{"mode":"agent|new-seed|settings","assets":["ASSET"],"comment":"TEXT","from?":"STEP","version?":1,"settings?":{"STEP":{"KEY":"VALUE"}}}',

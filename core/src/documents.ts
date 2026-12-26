@@ -8,6 +8,7 @@ import * as StoreV2 from "./schema/store-v2.ts";
 import { ProjectConfig } from "./project/schema.ts";
 import { Directions, Proposals, References } from "./schema/references.ts";
 import { PipelineCarriedOver, PipelineVersions } from "./schema/pipeline.ts";
+import { AttachedResults } from "./schema/attached.ts";
 import { CurrentVersions } from "./schema/current.ts";
 import { GoOns } from "./schema/go-on.ts";
 import { ReviewNotes } from "./schema/review-notes.ts";
@@ -63,6 +64,7 @@ export const SCHEMAS = {
   proposals: Proposals,
   "regenerate-requests": RegenerateRequests,
   current: CurrentVersions,
+  attached: AttachedResults,
   "go-on": GoOns,
   "review-notes": ReviewNotes,
 } satisfies Record<string, TSchema>;
