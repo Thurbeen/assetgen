@@ -278,7 +278,8 @@ function madeFrom(store: string, { asset, round, stage, outputs, at }: NotedRevi
 }
 
 type Withdrawn = { withdrawn: Review[]; kept: LeftOut[]; not_recorded: LeftOut[] };
-export type Undone = Omit<Withdrawn, "withdrawn"> & { withdrawn: { asset: string }[] } & CopiesTakenBack;
+export type Undone = Omit<Withdrawn, "withdrawn"> &
+  CopiesTakenBack & { withdrawn: { asset: string }[]; refused?: string };
 
 const overwritten = (lost: { asset: string }[]): LeftOut[] =>
   lost.map(({ asset }) => ({ asset, reason: overwrittenIn("the reviews") }));
@@ -305,8 +306,10 @@ export function undoApprovals(store: string, call: string, by: string): Undone {
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
     const copies = takeBack();
-    if (copies.copies_removed.length === 0) throw error;
-    return { withdrawn: [], kept: [], not_recorded: [], ...copies };
+    if (copies.copies_removed.length + copies.copies_left.length === 0) throw error;
+    const someStand = readReviews(store).some((entry) => entry.call === call);
+    const refused = someStand ? { refused: error.message.replace(/; nothing changed$/, "") } : {};
+    return { withdrawn: [], kept: [], not_recorded: [], ...refused, ...copies };
   }
 }
 

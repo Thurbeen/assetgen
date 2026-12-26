@@ -1,5 +1,16 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -124,6 +135,10 @@ test("the only file is never removed when both folders lead to it", () => {
       rmSync(join(bulk, picture));
       symlinkSync(join(store, picture), join(bulk, picture));
     },
+    "both names are one file": ({ store, bulk }) => {
+      rmSync(join(bulk, picture));
+      linkSync(join(store, picture), join(bulk, picture));
+    },
     "the asset's store folder is a link to the bulk folder": ({ store, bulk }) => {
       cpSync(join(store, folder, "manifest.json"), join(bulk, folder, "manifest.json"));
       rmSync(join(store, folder), { recursive: true });
@@ -136,7 +151,7 @@ test("the only file is never removed when both folders lead to it", () => {
     link({ store, bulk });
     const { copies_removed, copies_left } = undo(store, call);
     assert.deepEqual([copies_removed, existsSync(join(store, picture))], [[], true], how);
-    assert.match(copies_left[0]?.reason ?? "", /both folders lead to this one file/, how);
+    assert.match(copies_left[0]?.reason ?? "", /it may be the same file as the one in the bulk folder/, how);
   }
 });
 
@@ -145,9 +160,44 @@ test("the same undo again removes the copies that the first one had to leave", (
   const { call } = approve(store, "lantern");
   renameSync(bulk, `${bulk}-away`);
   assert.deepEqual([undo(store, call).copies_removed, isCopied("lantern")], [[], true]);
-  assert.throws(() => undo(store, call), /was withdrawn already; nothing changed/);
+  const { refused, copies_left } = undo(store, call);
+  assert.deepEqual([refused, copies_left.length], [undefined, 1]);
+  assert.match(copies_left[0]?.reason ?? "", /the bulk folder does not have the same file now/);
   renameSync(`${bulk}-away`, bulk);
   const { withdrawn, copies_removed } = undo(store, call);
   assert.deepEqual([withdrawn, copies_removed, isCopied("lantern")], [[], [pictureOf("lantern")], false]);
   assert.throws(() => undo(store, call), /was withdrawn already; nothing changed/);
+});
+
+test("an undo that removes a copy still says why it cannot withdraw what stands", () => {
+  const { store, bulk, isCopied } = storeWithABulkFolder(["lantern", "anvil"]);
+  const { call } = approve(store, "lantern", "anvil");
+  const notes = join(store, "_pipeline", "review-notes.json");
+  const reviews = join(store, "_pipeline", "reviews.json");
+  const { entries } = JSON.parse(readFileSync(reviews, "utf8"));
+  const kept = JSON.parse(readFileSync(notes, "utf8"));
+  const [gone] = entries.filter(({ asset }: { asset: string }) => asset === "anvil");
+  const at = new Date().toISOString();
+  writeFileSync(
+    notes,
+    JSON.stringify({
+      ...kept,
+      notes: kept.notes.map((note: { asset: string }) =>
+        note.asset === "anvil" ? { ...note, withdrawn: { at, by: BY, review: gone } } : note,
+      ),
+    }),
+  );
+  writeFileSync(reviews, JSON.stringify({ version: 2, entries: entries.filter((entry: object) => entry !== gone) }));
+  recordReview(store, {
+    asset: "lantern",
+    round: "r1",
+    stage: "concept",
+    decision: "redo",
+    comment: "taller",
+    by: "owner",
+  });
+  const { refused, copies_removed } = undo(store, call);
+  assert.match(refused ?? "", /lantern has a later decision/);
+  assert.deepEqual([copies_removed, isCopied("anvil"), isCopied("lantern")], [[pictureOf("anvil")], false, true]);
+  assert.ok(existsSync(join(bulk, pictureOf("anvil"))));
 });

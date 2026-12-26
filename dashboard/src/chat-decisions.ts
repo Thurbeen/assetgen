@@ -165,6 +165,7 @@ export const CHAT_DECISIONS: Record<string, Command> = {
     line: ({
       withdrawn,
       kept,
+      refused,
       not_recorded,
       copies_removed,
       copies_left,
@@ -173,6 +174,7 @@ export const CHAT_DECISIONS: Record<string, Command> = {
       [
         ...withdrawn.map(({ asset }) => `${asset}  approval withdrawn`),
         ...kept.map(({ asset, reason }) => `${asset}  still approved: ${reason}`),
+        ...(refused ? [`nothing withdrawn: ${refused}`] : []),
         ...notRecordedLines(not_recorded),
         ...(copies_removed.length
           ? [
@@ -183,8 +185,8 @@ export const CHAT_DECISIONS: Record<string, Command> = {
         ...wordsLost(left),
         waitNow(left),
       ].join("\n"),
-    failed: ({ withdrawn, not_recorded, copies_removed }: Undone) =>
-      (withdrawn.length === 0 && copies_removed.length === 0) || not_recorded.length > 0,
+    failed: ({ withdrawn, refused, not_recorded, copies_removed }: Undone) =>
+      refused !== undefined || (withdrawn.length === 0 && copies_removed.length === 0) || not_recorded.length > 0,
   },
   "asset go-on": {
     usage: "asset go-on [ASSET...]",

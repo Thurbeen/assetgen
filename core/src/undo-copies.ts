@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { bulkRootOf } from "./bulk.ts";
 import { sha256OfFileSync } from "./runner/file-hash.ts";
@@ -9,6 +9,8 @@ type Copied = Pick<NotedReview, "asset" | "outputs" | "copied">;
 export type CopiesTakenBack = { copies_removed: string[]; copies_left: { asset: string; reason: string }[] };
 
 const isTheFile = (path: string, sha256: string | undefined) => existsSync(path) && sha256OfFileSync(path) === sha256;
+
+const writtenAt = (path: string) => statSync(path, { bigint: true }).mtimeNs;
 
 const isApprovedAgain = (store: string, path: string) =>
   readReviews(store).some(
@@ -22,7 +24,7 @@ function whyItStays(store: string, path: string, sha256: string | undefined): st
   if (isApprovedAgain(store, path)) return "it is approved again";
   if (bulk === undefined) return "no bulk folder is given, so this may be the only one";
   if (!isTheFile(join(bulk, path), sha256)) return "the bulk folder does not have the same file now";
-  if (realpathSync(join(bulk, path)) === realpathSync(copy)) return "both folders lead to this one file";
+  if (writtenAt(join(bulk, path)) === writtenAt(copy)) return "it may be the same file as the one in the bulk folder";
   return isTheFile(copy, sha256) ? undefined : "it was changed since it was copied";
 }
 
