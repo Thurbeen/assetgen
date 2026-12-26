@@ -671,7 +671,7 @@ describe("thurcast dashboard in a browser", {
     window.fetch = async (url, options) => {
       const json = (value) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
       if (options?.method === "POST") {
-        window.sent.push(JSON.parse(options.body));
+        window.sent.push({ ...JSON.parse(options.body), click: options.headers["Decision-Id"] });
         return window.holdsDecisions ? new Promise(() => {}) : json({});
       }
       const answer = await ask(url, options);
@@ -875,6 +875,43 @@ describe("thurcast dashboard in a browser", {
       assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "");
       assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /has a new version/);
     });
+  });
+
+  test("a decision that is still unanswered is not sent again, and takes no second one", async () => {
+    const approve = "document.querySelector('[data-action=approve]').click()";
+    const flush = "window.dispatchEvent(new Event('pagehide'))";
+    const decided = async () =>
+      (await browser.evaluate<{ asset: string; decision: string }[]>("window.sent")).map((one) => [
+        one.asset,
+        one.decision,
+      ]);
+    await at(desktop, "/review/all?asset=rusted_gate");
+    await browser.until(COMMENT_BOX, "the comment box");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate(`window.holdsDecisions = true; ${COMMENT_BOX}.focus()`);
+    await browser.type("a wider base");
+    await browser.key("Enter", 2);
+    await browser.evaluate(flush);
+    assert.deepEqual(await decided(), [["rusted_gate", "comment"]]);
+    await browser.evaluate(flush);
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type(" and a latch");
+    await browser.key("Enter", 2);
+    await browser.evaluate(flush);
+    assert.deepEqual(await decided(), [["rusted_gate", "comment"]]);
+    assert.match(await browser.evaluate<string>(TOASTS), /rusted_gate is still being recorded/);
+
+    await browser.evaluate(`${COMMENT_BOX}.blur()`);
+    await browser.key("k");
+    const other = await browser.evaluate<string>(REVIEWED_ASSET);
+    await browser.evaluate(approve);
+    await browser.evaluate(flush);
+    assert.deepEqual(await decided(), [
+      ["rusted_gate", "comment"],
+      [other, "approve"],
+    ]);
+    const clicks = await browser.evaluate<string[]>("window.sent.map(({ click }) => click)");
+    assert.equal(new Set(clicks.filter(Boolean)).size, 2, "each decision has an id of its own");
   });
 
   for (const when of ["before", "after"])

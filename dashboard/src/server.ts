@@ -27,6 +27,7 @@ import { audit, caller, headerOf } from "./access.ts";
 import { MAX_REFERENCE_BYTES, tooLarge } from "../../core/src/references/images.ts";
 import { referenceFile } from "../../core/src/references/library.ts";
 import { detect, saveProgress } from "./onboarding.ts";
+import { decideOnce } from "./decision-once.ts";
 import { watchDevice } from "./device.ts";
 import { paletteState, recordProposal } from "./palette.ts";
 import { defaultPipelineState } from "./pipeline.ts";
@@ -349,6 +350,13 @@ const postJson = (req: IncomingMessage, res: ServerResponse, record: (body: unkn
     return record(JSON.parse(await readBody(req)));
   });
 
+const postDecision = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  { store }: Config,
+  record: (body: unknown) => Promise<unknown>,
+) => postJson(req, res, (body) => decideOnce(store, req.headers["decision-id"], () => record(body)));
+
 const MOST_BYTES_DISCARDED = 10 * MAX_REFERENCE_BYTES;
 
 async function discarded(req: IncomingMessage) {
@@ -631,15 +639,17 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       const route = `${req.method} ${path}`;
       if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);
       if (req.method === "POST" && path === "/api/decisions")
-        return await postJson(req, res, (body) => recordDecision(config, body));
+        return await postDecision(req, res, config, async (body) => recordDecision(config, body));
       if (req.method === "POST" && path === "/api/stage-reviews")
-        return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
+        return await postDecision(req, res, config, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
       if (req.method === "POST" && path === "/api/stage-reviews/bulk")
-        return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews/bulk"](scope, body));
+        return await postDecision(req, res, config, async (body) =>
+          ROUTES["POST /api/stage-reviews/bulk"](scope, body),
+        );
       if (req.method === "POST" && path === "/api/stage-reviews/bulk/estimate")
         return await postJson(req, res, async (body) => ROUTES["POST /api/stage-reviews/bulk/estimate"](scope, body));
       if (req.method === "POST" && path === "/api/designs/pick")
-        return await postJson(req, res, async (body) => ROUTES["POST /api/designs/pick"](scope, body));
+        return await postDecision(req, res, config, async (body) => ROUTES["POST /api/designs/pick"](scope, body));
       if (req.method === "POST" && path === "/api/stages/rerun")
         return await postJson(req, res, async (body) => ROUTES["POST /api/stages/rerun"](scope, body));
       if (req.method === "POST" && path === "/api/stages/only")
