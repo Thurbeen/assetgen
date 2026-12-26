@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { useBulkRoot } from "../../core/src/bulk.ts";
 import { type ProjectAsset, readProject, viewsOf } from "../../core/src/project/index.ts";
 import type { GpuProbe } from "../../core/src/runner/gpu.ts";
 import { addToQueue, initStore } from "../../core/src/runner/queue.ts";
@@ -105,6 +106,7 @@ function writeDashboardFiles() {
 }
 
 mkdirSync(store, { recursive: true });
+useBulkRoot(store, undefined);
 initStore(store);
 const worker = startStandInWorker();
 try {
