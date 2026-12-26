@@ -144,25 +144,6 @@ describe("the project switcher, and each project's state kept apart", {
     );
   });
 
-  test("a view chosen in one project does not follow you to another", async () => {
-    const toggle = "document.querySelector('#workflow-toggle')";
-    await browser.open(`${dashboard.base}/p/harbor/pipeline`, toggle);
-    await browser.evaluate(`localStorage.clear(); localStorage.setItem("workflow-view", "steps")`);
-    await browser.open(`${dashboard.base}/p/meadow/pipeline`, "document.querySelector('.graph-node')");
-    assert.equal(await browser.evaluate<string | null>(`localStorage.getItem("workflow-view")`), null);
-    await browser.evaluate(`document.querySelector('[data-action="workflow-simple"]').click()`);
-    await browser.open(`${dashboard.base}/p/meadow/pipeline`, toggle);
-    await browser.evaluate(`document.querySelector('[data-action="workflow-steps"]').click()`);
-    await browser.until("document.querySelector('.graph-node')", "Meadow shows its steps");
-    await browser.open(`${dashboard.base}/p/harbor/pipeline`, toggle);
-    assert.equal(
-      await browser.evaluate<string>(`${toggle}.dataset.action`),
-      "workflow-steps",
-      "Harbor opens on stages",
-    );
-    await browser.open(`${dashboard.base}/p/meadow/pipeline`, "document.querySelector('.graph-node')");
-  });
-
   test("Settings says which sections are this project's and which every project shares", async () => {
     await browser.open(`${dashboard.base}/p/meadow/settings#compute`, "document.querySelector('.settings-nav')");
     await browser.until(

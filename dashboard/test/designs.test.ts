@@ -7,7 +7,7 @@ import { readQueue, writeEntry } from "../../core/src/runner/queue.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
-import { Browser, cornersShown, findChromium, markedPng, openGraph, VIEWPORTS } from "./browser.ts";
+import { Browser, cornersShown, findChromium, markedPng, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const BATCH_A = {
@@ -612,21 +612,11 @@ describe("an estimate before every run, and the agent cap", () => {
     assert.equal(redo.stages[0]?.history, 3);
   });
 
-  test("a pick asks first with its estimate, and the graph shows one on each stage that would run", {
+  test("a pick asks first with its estimate, and nothing is queued before the confirm", {
     skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
   }, async () => {
     const browser = await Browser.launch(findChromium() as string);
     try {
-      await openGraph(browser, `${base}/p/demo/workflow`);
-      const estimates = await browser.evaluate<string[]>(
-        `[...document.querySelectorAll('[data-node] [data-estimate]')].map((e) => e.textContent.trim())`,
-      );
-      assert.ok(estimates.length > 0, "a stage that would run shows an estimate");
-      assert.ok(estimates.every((text) => /GPU/.test(text)));
-      assert.ok(
-        estimates.some((text) => /rented GPU · no history yet/.test(text)),
-        estimates.join(" | "),
-      );
       await browser.open(`${base}/p/demo/review?asset=stool`, "document.querySelector('.inbox-detail')");
       const pick = `.inbox-detail [data-asset="stool"] [data-action="step-pick"][data-design="2"]`;
       await browser.until(`document.querySelector('${pick}')`, "stool's pick buttons");

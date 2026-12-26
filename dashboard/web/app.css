@@ -2231,16 +2231,6 @@ details.rules ul {
     border-radius: 0;
   }
 }
-
-.graph-edge.hot {
-  stroke-dasharray: 8 6;
-  animation: flow 0.9s linear infinite;
-}
-.stage-row .state-chip.s-running {
-  background-image: repeating-linear-gradient(90deg, rgba(143, 184, 255, 0.28) 0 10px, transparent 10px 20px);
-  background-size: 20px 100%;
-  animation: flow-stripes 1s linear infinite;
-}
 .stage-row.is-gate .state-chip.s-waiting-for-you,
 .side-nav .count.s-waiting-for-you {
   animation: breathe 2.2s ease-in-out infinite;
@@ -2253,16 +2243,6 @@ details.rules ul {
 }
 .btn.stamped {
   animation: stamp 0.65s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
-}
-@keyframes flow {
-  to {
-    stroke-dashoffset: -14;
-  }
-}
-@keyframes flow-stripes {
-  to {
-    background-position: 20px 0;
-  }
 }
 @keyframes breathe {
   0%,
@@ -2771,71 +2751,9 @@ section[id] {
 .stage-card {
   margin-bottom: 0;
 }
-.lane-assets,
-.lane-pods,
-.blocked-reasons {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.lane-asset {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 44px;
-  color: inherit;
-  text-decoration: none;
-}
 .ceiling-warning {
   color: var(--ember-2);
   margin: 8px 0 0;
-}
-.lane-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 10px;
-  margin-bottom: 6px;
-}
-.lane-head h2 {
-  margin: 0;
-  font-size: 18px;
-}
-.lane-asset .badge {
-  margin-left: auto;
-  flex: none;
-}
-.lane-pods li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 10px;
-  padding: 6px 0;
-  border-top: 1px solid var(--line);
-}
-.blocked-reasons li {
-  display: flex;
-  gap: 6px;
-  color: #ffc58a;
-  overflow-wrap: anywhere;
-}
-.workflow-graph {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap);
-  align-items: start;
-}
-.workflow-graph.with-panel {
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
-}
-.graph-panel {
-  min-width: 0;
-  margin: 0;
-}
-.graph-links {
-  margin-top: 10px;
-  flex-wrap: wrap;
 }
 .workflow-tools {
   display: flex;
@@ -2843,176 +2761,8 @@ section[id] {
   justify-content: flex-end;
   gap: 6px;
 }
-.graph-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.graph-canvas {
-  height: min(64vh, 620px);
-  min-height: 300px;
-  overflow: auto;
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  background: var(--bg-2);
-  touch-action: none;
-  cursor: grab;
-  user-select: none;
-}
-.graph-canvas:active {
-  cursor: grabbing;
-}
-.graph-canvas:focus-visible {
-  outline: 2px solid var(--ember-2);
-  outline-offset: 2px;
-}
-.graph-canvas svg {
-  display: block;
-  font: 12px var(--sans);
-}
-.graph-edge {
-  fill: none;
-  stroke: var(--field-line);
-  stroke-width: 2;
-}
-.graph-edge.hot {
-  stroke: var(--ember-2);
-  stroke-width: 3;
-}
-.graph-arrow {
-  fill: var(--field-line);
-}
-.graph-node {
-  cursor: pointer;
-  outline: none;
-}
-.node-box {
-  fill: var(--surface);
-  stroke: var(--line-2);
-  stroke-width: 2;
-}
-.graph-node.planned .node-box {
-  stroke-dasharray: 7 5;
-}
-.graph-node.w-rental .node-box {
-  stroke: var(--arcane);
-}
-.graph-node.selected .node-box {
-  fill: var(--surface-2);
-  stroke: var(--ember-2);
-  stroke-width: 3;
-}
-.graph-node:hover .node-box {
-  stroke: var(--text);
-}
-.graph-node:focus-visible .node-box {
-  stroke: var(--ember-2);
-  stroke-width: 4;
-}
-.node-label {
-  fill: var(--text);
-  font-size: 14px;
-  font-weight: 700;
-}
-.node-kind,
-.node-reason,
-.node-estimate {
-  fill: var(--muted);
-  font-size: 12px;
-}
-.node-reason {
-  display: none;
-  fill: #ffc58a;
-}
-.graph-node.has-reason:hover .node-reason,
-.graph-node.has-reason:focus .node-reason,
-.graph-node.greyed .node-reason {
-  display: inline;
-}
-.graph-node.has-reason:hover .node-kind,
-.graph-node.has-reason:focus .node-kind,
-.graph-node.greyed .node-kind {
-  display: none;
-}
-.graph-node.greyed .node-box,
-.graph-node.greyed .node-label {
+.stage-row.greyed .stage-col {
   opacity: 0.55;
-}
-.stage-row.greyed .stage-col,
-.lane-assets li.greyed .lane-asset {
-  opacity: 0.55;
-}
-.where rect {
-  fill: none;
-  stroke: var(--field-line);
-}
-.graph-node.w-rental .where rect {
-  fill: #2a2147;
-  stroke: var(--arcane);
-}
-.where text {
-  fill: var(--muted);
-  font-size: 11px;
-}
-.graph-node.w-rental .where text {
-  fill: #cdb9ff;
-}
-.pill text {
-  font-size: 11px;
-  font-weight: 600;
-}
-.pill.s-queued rect {
-  fill: var(--state-queued-fill);
-  stroke: var(--state-queued-line);
-}
-.pill.s-queued text {
-  fill: var(--state-queued-ink);
-}
-.pill.s-waiting-for-you rect {
-  fill: var(--state-waiting-for-you-fill);
-}
-.pill.s-waiting-for-you text {
-  fill: var(--state-waiting-for-you-ink);
-}
-.pill.s-running rect {
-  fill: var(--state-running-fill);
-}
-.pill.s-running text {
-  fill: var(--state-running-ink);
-}
-.pill.s-done rect {
-  fill: var(--state-done-fill);
-}
-.pill.s-done text {
-  fill: var(--state-done-ink);
-}
-.pill.s-failed rect {
-  fill: var(--state-failed-fill);
-}
-.pill.s-failed text {
-  fill: var(--state-failed-ink);
-}
-.pill.s-blocked rect {
-  fill: var(--state-blocked-fill);
-  stroke: var(--state-blocked-line);
-  stroke-dasharray: 3 2;
-}
-.pill.s-blocked text {
-  fill: var(--state-blocked-ink);
-}
-@media (max-width: 900px) {
-  .workflow-graph.with-panel {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .graph-canvas {
-    height: min(58vh, 460px);
-  }
-}
-@media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
-  .graph-tools .btn {
-    min-height: 44px;
-    min-width: 44px;
-  }
 }
 .fleet-dialog {
   max-width: min(960px, calc(100vw - 24px));
@@ -5811,7 +5561,7 @@ body:has(.rv-bar) .toasts {
   .pipeline-lower {
     grid-template-columns: minmax(0, 1fr);
   }
-  .pipeline-body.has-stage :is(.track, .next-decision),
+  .pipeline-body.has-stage :is(.path-line, .next-decision),
   main:has(.pipeline-body.has-stage) .workflow-tools {
     display: none;
   }
@@ -8371,6 +8121,40 @@ a.line-step:hover b {
   .mv-part {
     min-height: 44px;
   }
+}
+
+.path-line > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 14px 10px 0;
+}
+.path-line h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.path-line > header .note {
+  color: var(--muted);
+  font-size: 13px;
+}
+.problem {
+  margin: 0;
+  color: var(--state-failed-line);
+}
+.pipeline-side .panel > * {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.blocked-why {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.command-name {
+  color: var(--text);
+  user-select: all;
+  overflow-wrap: anywhere;
 }
 .asset-requests {
   flex: 1 0 100%;

@@ -1,100 +1,28 @@
 {
   "track": {
-    "crumb": "Demo / pipeline version 0 · 7 stages · 564 assets",
-    "lead": "182 assets wait for you. 0 are running.",
-    "tools": "Show steps Edit stagesStart a run",
+    "crumb": "Demo / 3 paths · 9 steps · 564 assets",
+    "lead": "182 assets wait for you. 0 jobs are running.",
+    "tools": "Edit stagesStart a run",
     "stations": [
-      {
-        "id": "outside:step:varnish",
-        "look": "stage-row station",
-        "assets": 50,
-        "title": "",
-        "label": "varnish",
-        "meta": "any machine",
-        "counts": ["done: 50 done"],
-        "reason": "",
-        "pictures": [
-          "amber-bench-484 /p/demo/thumb/amber-bench-484/varnish/r1/concept.png?w=160",
-          "amber-candle-495 /p/demo/thumb/amber-candle-495/varnish/r1/concept.png?w=160",
-          "amber-drum-506 /p/demo/thumb/amber-drum-506/varnish/r1/concept.png?w=160"
-        ],
-        "more": "+47"
-      },
-      {
-        "id": "outside:step:polish",
-        "look": "stage-row station",
-        "assets": 50,
-        "title": "local GPU · time: no history yet · $0.00",
-        "label": "polish",
-        "meta": "any machine",
-        "counts": ["running: 0 of 1 running", "queued: 50 queued"],
-        "reason": "",
-        "pictures": [
-          "amber-bench-484 /p/demo/thumb/amber-bench-484/varnish/r1/concept.png?w=160",
-          "amber-candle-495 /p/demo/thumb/amber-candle-495/varnish/r1/concept.png?w=160",
-          "amber-drum-506 /p/demo/thumb/amber-drum-506/varnish/r1/concept.png?w=160"
-        ],
-        "more": "+47"
-      },
-      {
-        "id": "previews",
-        "look": "stage-row station",
-        "assets": 78,
-        "title": "",
-        "label": "Previews",
-        "meta": "local GPU",
-        "counts": ["done: 78 done"],
-        "reason": "",
-        "pictures": ["amber-drum-264 no picture", "amber-easel-275 no picture", "amber-flask-286 no picture"],
-        "more": "+75"
-      },
-      {
-        "id": "gate-1",
-        "look": "stage-row station is-gate",
-        "assets": 78,
-        "title": "",
-        "label": "Gate 1: pick a design",
-        "meta": "the owner decides: the drafts: pick one design per asset",
-        "counts": ["waiting-for-you: 78 waiting for you"],
-        "reason": "",
-        "pictures": ["amber-drum-264 no picture", "amber-easel-275 no picture", "amber-flask-286 no picture"],
-        "more": "+75"
-      },
       {
         "id": "batch-a",
         "look": "stage-row station",
-        "assets": 386,
-        "title": "local GPU · time: no history yet · $0.00",
-        "label": "Batch A: concept and views",
-        "meta": "rented GPU",
-        "counts": ["running: 0 of 1 running", "queued: 101 queued", "blocked: 37 blocked", "done: 324 done"],
-        "reason": "Blocked: concept is not produced yet",
-        "pictures": ["amber-easel-517 no picture", "amber-flask-528 no picture", "brass-easel-518 no picture"],
+        "step": "concept",
+        "jobs": 386,
+        "label": "concept",
+        "meta": "this machine",
+        "counts": ["queued: 62 queued", "done: 324 done"],
+        "reason": "",
+        "pictures": ["amber-bench-363 no picture", "amber-drum-385 no picture", "amber-easel-396 no picture"],
         "more": "+383"
       },
       {
         "id": "cutout",
-        "look": "stage-row station",
-        "assets": 260,
-        "title": "",
-        "label": "Cutout",
-        "meta": "local GPU",
-        "counts": ["done: 260 done"],
-        "reason": "",
-        "pictures": [
-          "amber-bench-000 /p/demo/thumb/amber-bench-000/concept/r1/concept.png?w=160",
-          "amber-bench-121 /p/demo/thumb/amber-bench-121/concept/r1/concept.png?w=160",
-          "amber-bench-242 /p/demo/thumb/amber-bench-242/concept/r1/concept.png?w=160"
-        ],
-        "more": "+257"
-      },
-      {
-        "id": "gate-2",
         "look": "stage-row station is-gate",
-        "assets": 260,
-        "title": "",
-        "label": "Gate 2: approve views",
-        "meta": "the owner decides: the clean views, before shapes are made",
+        "step": "cutout",
+        "jobs": 260,
+        "label": "Cutout",
+        "meta": "cutout · this machine",
         "counts": ["waiting-for-you: 104 waiting for you", "done: 156 done"],
         "reason": "",
         "pictures": [
@@ -105,24 +33,40 @@
         "more": "+257"
       },
       {
+        "id": "batch-a",
+        "look": "stage-row station",
+        "step": "views",
+        "jobs": 76,
+        "label": "views",
+        "meta": "this machine",
+        "counts": ["queued: 39 queued", "blocked: 37 blocked"],
+        "reason": "Blocked: concept is not produced yet",
+        "pictures": [
+          "amber-candle-374 /p/demo/thumb/amber-candle-374/concept/r1/concept.png?w=160",
+          "amber-flask-407 /p/demo/thumb/amber-flask-407/concept/r1/concept.png?w=160",
+          "amber-ladder-352 /p/demo/thumb/amber-ladder-352/concept/r1/concept.png?w=160"
+        ],
+        "more": "+73"
+      },
+      {
         "id": "batch-b",
         "look": "stage-row station",
-        "assets": 335,
-        "title": "rented GPU · no history yet",
-        "label": "Batch B: shape and texture",
-        "meta": "rented GPU",
-        "counts": ["failed: 6 failed", "blocked: 135 blocked", "done: 244 done"],
-        "reason": "Blocked: cutout is checked, its gate needs approved; the glaze is wrong; shape is not produced yet",
+        "step": "shape",
+        "jobs": 335,
+        "label": "shape",
+        "meta": "this machine",
+        "counts": ["failed: 6 failed", "blocked: 129 blocked", "done: 200 done"],
+        "reason": "Blocked: cutout is checked, its gate needs approved; the glaze is wrong",
         "pictures": ["amber-inkwell-440 no picture", "brass-inkwell-441 no picture", "hazel-flask-414 no picture"],
         "more": "+332"
       },
       {
         "id": "finish",
-        "look": "stage-row station greyed",
-        "assets": 260,
-        "title": "local GPU · time: no history yet · $0.00",
+        "look": "stage-row station",
+        "step": "game",
+        "jobs": 260,
         "label": "Finish: retopology, bake, rig",
-        "meta": "local CPU",
+        "meta": "game · this machine",
         "counts": ["blocked: 104 blocked", "done: 156 done"],
         "reason": "Blocked: shape is not produced yet",
         "pictures": [
@@ -131,17 +75,78 @@
           "amber-flask-165 /p/demo/thumb/amber-flask-165/concept/r1/concept.png?w=160"
         ],
         "more": "+257"
+      },
+      {
+        "id": "batch-b",
+        "look": "stage-row station",
+        "step": "texture",
+        "jobs": 50,
+        "label": "texture",
+        "meta": "this machine",
+        "counts": ["blocked: 6 blocked", "done: 44 done"],
+        "reason": "Blocked: shape is not produced yet",
+        "pictures": ["amber-inkwell-440 no picture", "brass-inkwell-441 no picture", "hazel-flask-414 no picture"],
+        "more": "+47"
+      },
+      {
+        "id": "previews",
+        "look": "stage-row station is-gate",
+        "step": "preview",
+        "jobs": 78,
+        "label": "Previews",
+        "meta": "preview · this machine",
+        "counts": ["waiting-for-you: 78 waiting for you"],
+        "reason": "",
+        "pictures": ["amber-drum-264 no picture", "amber-easel-275 no picture", "amber-flask-286 no picture"],
+        "more": "+75"
+      },
+      {
+        "id": "varnish",
+        "look": "stage-row station",
+        "step": "varnish",
+        "jobs": 50,
+        "label": "varnish",
+        "meta": "this machine",
+        "counts": ["done: 50 done"],
+        "reason": "",
+        "pictures": [
+          "amber-bench-484 /p/demo/thumb/amber-bench-484/varnish/r1/concept.png?w=160",
+          "amber-candle-495 /p/demo/thumb/amber-candle-495/varnish/r1/concept.png?w=160",
+          "amber-drum-506 /p/demo/thumb/amber-drum-506/varnish/r1/concept.png?w=160"
+        ],
+        "more": "+47"
+      },
+      {
+        "id": "polish",
+        "look": "stage-row station",
+        "step": "polish",
+        "jobs": 50,
+        "label": "polish",
+        "meta": "this machine",
+        "counts": ["queued: 50 queued"],
+        "reason": "",
+        "pictures": [
+          "amber-bench-484 /p/demo/thumb/amber-bench-484/varnish/r1/concept.png?w=160",
+          "amber-candle-495 /p/demo/thumb/amber-candle-495/varnish/r1/concept.png?w=160",
+          "amber-drum-506 /p/demo/thumb/amber-drum-506/varnish/r1/concept.png?w=160"
+        ],
+        "more": "+47"
       }
     ],
-    "decision": "E Your next decisionearly-hammer-312Gate 1: pick a design · round r1 Review 182",
-    "decisionPictures": ["early-hammer-312 no picture"],
-    "finished": "Finished+153",
+    "decision": "Your next decisionearly-hammer-312Gate 1: pick a design · round r1 Review 182",
+    "decisionPictures": [
+      "early-hammer-312 /p/demo/thumb/early-hammer-312/preview/r1/concept-1.png?w=320",
+      "early-hammer-312 1 /p/demo/thumb/early-hammer-312/preview/r1/concept-1.png?w=160",
+      "early-hammer-312 2 /p/demo/thumb/early-hammer-312/preview/r1/concept-2.png?w=160"
+    ],
+    "finished": "Finished+197",
     "finishedPictures": [
       "amber-bench-000 /p/demo/thumb/amber-bench-000/concept/r1/concept.png?w=160",
       "amber-bench-121 /p/demo/thumb/amber-bench-121/concept/r1/concept.png?w=160",
       "amber-candle-011 /p/demo/thumb/amber-candle-011/concept/r1/concept.png?w=160"
     ],
-    "blocked": "Blocked 172They wait for a rerun or a fix before they move on.See them in Assets"
+    "failed": "Failed 6hazel-flask-414 shapethe mesh has a holeThe next run of cracked-1 tries it again. In the chat: thurcast batch run cracked-12 other failures in this batch.knotty-hammer-439 shapethe mesh has a holeThe next run of cracked-2 tries it again. In the chat: thurcast batch run cracked-22 other failures in this batch.",
+    "blocked": "Blocked 172They wait for a rerun or a fix before they move on.views: concept is not produced yetshape: cutout is checked, its gate needs approvedshape: the glaze is wrongand 2 moreSee them in Assets"
   },
   "stagePanel": {
     "words": "Stage 6 of 7Batch B: shape and texture Close What it doesNot setImage3DTextureCutoutRetopologyBakeRigRuns the steps shape, winner, texture. Takes in approved views. Hands on textured mesh. Where it runsDefaultLocal GPURented GPULocal CPUAnyA rented GPU, started for the batch and deleted after. Nothing is rented while rentals are off. Who decidesNobody stops itAssets flow on by themselves. No gate follows this stage. Where it landsDefaultStoreBulkNo storage is set, so the runner's default holds the files. ABH335 here nowSee all Limits and routingtries defaultkeeps defaultat once defaulttimeout defaultcost cap noneon pass nexton fail runner defaultChange in Settings: Step kinds · Compute · Gates · Storage · Limits and routing For agents: file, command, routeFileCLIAPI Copythurcast board show --project 'demo' # see the paths the batches make: each step with its counts, and each batch with where it stands Nothing to save yet",
@@ -157,81 +162,5 @@
       "/p/demo/settings/pipeline?tab=fields#fields-storage",
       "/p/demo/settings/pipeline?tab=fields#fields-limits"
     ]
-  },
-  "graph": {
-    "nodes": [
-      "preview, stage, runs locally: 78 done. translate(40 111)",
-      "concept, rented batch, runs on a rental: 62 queued, 324 done. Estimate: local GPU · time: no history yet · $0.00. translate(40 229)",
-      "varnish, stage, runs locally: 50 done. translate(40 371)",
-      "views, rented batch, runs on a rental: 39 queued, 37 blocked. Blocked: concept is not produced yet. Estimate: local GPU · time: no history yet · $0.00. translate(356 40)",
-      "cutout, stage, runs locally: 260 done. translate(356 182)",
-      "polish, stage, runs locally: 50 queued. Estimate: local GPU · time: no history yet · $0.00. translate(356 300)",
-      "Gate 1: pick a design, your gate, runs locally: 78 waiting for you. translate(356 442)",
-      "Gate 2: approve views, your gate, runs locally: 104 waiting for you, 156 done. translate(672 229)",
-      "shape, rented batch, runs on a rental: 6 failed, 129 blocked, 200 done. Blocked: cutout is checked, its gate needs approved; the glaze is wrong. Estimate: local GPU · time: no history yet · $0.00. translate(988 217)",
-      "winner, planned, rented batch, runs on a rental: no batch runs it yet. Estimate: rented GPU · no history yet. translate(1304 99)",
-      "texture, rented batch, runs on a rental: 6 blocked, 44 done. Blocked: shape is not produced yet. Estimate: local GPU · time: no history yet · $0.00. translate(1304 217)",
-      "game, stage, runs locally: 104 blocked, 156 done. Blocked: shape is not produced yet. Estimate: local GPU · time: no history yet · $0.00. translate(1304 359)",
-      "retopo, planned, stage, runs locally: no batch runs it yet. Estimate: local GPU · time: no history yet · $0.00. translate(1620 182)",
-      "train, planned, stage, runs locally: no batch runs it yet. Estimate: local GPU · time: no history yet · $0.00. translate(1620 300)",
-      "bake, planned, stage, runs locally: no batch runs it yet. Estimate: local GPU · time: no history yet · $0.00. translate(1936 182)",
-      "evaluate, planned, stage, runs locally: no batch runs it yet. Estimate: local GPU · time: no history yet · $0.00. translate(1936 300)",
-      "rig, planned, stage, runs locally: no batch runs it yet. Estimate: local GPU · time: no history yet · $0.00. translate(2252 182)",
-      "turn-dataset, planned, stage, runs locally: no batch runs it yet. Estimate: local GPU · time: no history yet · $0.00. translate(2252 300)",
-      "turn-lora, planned, stage, runs locally: no batch runs it yet. Estimate: local GPU · time: no history yet · $0.00. translate(2568 241)"
-    ],
-    "edges": [
-      "concept>cutout",
-      "concept>views",
-      "varnish>polish",
-      "preview>gate-1",
-      "concept>shape",
-      "views>gate-2",
-      "cutout>gate-2",
-      "gate-2>shape",
-      "shape>game",
-      "shape>texture",
-      "shape>winner",
-      "texture>retopo",
-      "game>train",
-      "retopo>bake",
-      "train>evaluate",
-      "bake>rig",
-      "evaluate>turn-dataset",
-      "turn-dataset>turn-lora"
-    ]
-  },
-  "panels": {
-    "gate-2": {
-      "heading": "Gate 2: approve views",
-      "assets": 260,
-      "first": [
-        "amber-bench-242 waits for the owner's approvalwaiting for you Decide in Review",
-        "amber-candle-253 waits for the owner's approvalwaiting for you Decide in Review",
-        "amber-flask-165 waits for the owner's approvalwaiting for you Decide in Review"
-      ],
-      "last": "knotty-ladder-120 approveddone",
-      "actions": 0,
-      "links": [
-        "/p/demo/review?asset=amber-bench-242&batch=at-the-gate-4",
-        "/p/demo/assets?filter=all&assets=amber-bench-242,amber-candle-253,amber-flask-165,amber-globe-176,amber-hammer-187,amber-inkwell-198,amber-jar-209,amber-kettle-220,amber-ladder-231,brass-bench-243,brass-candle-254,brass-flask-166,brass-globe-177,brass-hammer-188,brass-inkwell-199,brass-jar-210,brass-kettle-221,brass-ladder-232,cedar-bench-244,cedar-candle-255,cedar-easel-156,cedar-flask-167,cedar-globe-178,cedar-hammer-189,cedar-inkwell-200,cedar-jar-211,cedar-kettle-222,cedar-ladder-233,dusty-bench-245,dusty-candle-256,dusty-easel-157,dusty-flask-168,dusty-globe-179,dusty-hammer-190,dusty-inkwell-201,dusty-jar-212,dusty-kettle-223,dusty-ladder-234,early-bench-246,early-candle-257,early-easel-158,early-flask-169,early-globe-180,early-hammer-191,early-inkwell-202,early-jar-213,early-kettle-224,early-ladder-235,faded-bench-247,faded-candle-258,faded-easel-159,faded-flask-170,faded-globe-181,faded-hammer-192,faded-inkwell-203,faded-jar-214,faded-kettle-225,faded-ladder-236,glass-bench-248,glass-candle-259,glass-easel-160,glass-flask-171,glass-globe-182,glass-hammer-193,glass-inkwell-204,glass-jar-215,glass-kettle-226,glass-ladder-237,hazel-bench-249,hazel-easel-161,hazel-flask-172,hazel-globe-183,hazel-hammer-194,hazel-inkwell-205,hazel-jar-216,hazel-kettle-227,hazel-ladder-238,ivory-bench-250,ivory-easel-162,ivory-flask-173,ivory-globe-184,ivory-hammer-195,ivory-inkwell-206,ivory-jar-217,ivory-kettle-228,ivory-ladder-239,jolly-bench-251,jolly-easel-163,jolly-flask-174,jolly-globe-185,jolly-hammer-196,jolly-inkwell-207,jolly-jar-218,jolly-kettle-229,jolly-ladder-240,knotty-bench-252,knotty-easel-164,knotty-flask-175,knotty-globe-186,knotty-hammer-197,knotty-inkwell-208,knotty-jar-219,knotty-kettle-230,knotty-ladder-241",
-        "/p/demo/activity"
-      ]
-    },
-    "views": {
-      "heading": "views",
-      "assets": 76,
-      "first": [
-        "amber-candle-374 ready to runqueued · 18 ahead",
-        "amber-flask-407 ready to runqueued · 35 ahead",
-        "amber-ladder-352 ready to runqueued · 7 ahead"
-      ],
-      "last": "knotty-kettle-351 concept is not produced yetblocked",
-      "actions": 0,
-      "links": [
-        "/p/demo/assets?filter=all&assets=amber-candle-374,amber-flask-407,amber-ladder-352,brass-bench-364,brass-drum-386,brass-easel-397,brass-kettle-342,cedar-candle-376,cedar-flask-409,cedar-ladder-354,dusty-bench-366,dusty-drum-388,dusty-easel-399,dusty-kettle-344,early-candle-378,early-drum-389,early-flask-411,early-ladder-356,faded-bench-368,faded-easel-401,faded-kettle-346,glass-candle-380,glass-drum-391,glass-flask-413,glass-ladder-358,hazel-bench-370,hazel-easel-403,hazel-kettle-348,ivory-candle-382,ivory-drum-393,ivory-jar-338,ivory-ladder-360,jolly-bench-372,jolly-easel-405,jolly-kettle-350,knotty-candle-384,knotty-drum-395,knotty-jar-340,knotty-ladder-362,amber-bench-363,amber-drum-385,amber-easel-396,amber-kettle-341,brass-candle-375,brass-flask-408,brass-ladder-353,cedar-bench-365,cedar-drum-387,cedar-easel-398,cedar-kettle-343,dusty-candle-377,dusty-flask-410,dusty-ladder-355,early-bench-367,early-easel-400,early-kettle-345,faded-candle-379,faded-drum-390,faded-flask-412,faded-ladder-357,glass-bench-369,glass-easel-402,glass-kettle-347,hazel-candle-381,hazel-drum-392,hazel-ladder-359,ivory-bench-371,ivory-easel-404,ivory-kettle-349,jolly-candle-383,jolly-drum-394,jolly-jar-339,jolly-ladder-361,knotty-bench-373,knotty-easel-406,knotty-kettle-351",
-        "/p/demo/activity"
-      ]
-    }
   }
 }

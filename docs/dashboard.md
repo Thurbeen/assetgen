@@ -69,7 +69,7 @@ The page sets its titles in Bricolage Grotesque, its text in Inter and its numbe
 
 ## Look
 
-The ground is graphite in four tones (`--g0` to `--g3`). Surfaces differ by tone, not by outline. Coral (`--coral`) marks the one main action of a page and nothing else: every page holds exactly one coral control at rest, except an Ideas board that holds ideas, which has none: an agent adds to it. When the action cannot run, it stays coral, disabled, with the reason beside it. The current place is a quiet tone with a marker in the project's colour. Four motions, all stopped under `prefers-reduced-motion`: the line flows where work runs, what waits for you breathes, an asset turns under the pointer and a decision stamps. Review at zero and a project with no asset each draw one sentence and one button (`dashboard/web/empty-state.ts`).
+The ground is graphite in four tones (`--g0` to `--g3`). Surfaces differ by tone, not by outline. Coral (`--coral`) marks the one main action of a page and nothing else: every page holds exactly one coral control at rest, except an Ideas board that holds ideas, which has none: an agent adds to it. When the action cannot run, it stays coral, disabled, with the reason beside it. The current place is a quiet tone with a marker in the project's colour. Three motions, all stopped under `prefers-reduced-motion`: what waits for you breathes, an asset turns under the pointer and a decision stamps. Review at zero and a project with no asset each draw one sentence and one button (`dashboard/web/empty-state.ts`).
 
 ## Words
 
@@ -181,19 +181,32 @@ An asset's state is the first of failed, waiting for you, running, queued, block
 
 ### Pipeline page
 
-The page draws what it has first. The track of stages waits for two small reports, and each address is read once per load:
+The steps on the page are the ones batches ran or run, not the ones the saved pipeline plans, so a batch of any step shows. The page draws what it has first. The track waits for two small reports, and each address is read once per load:
 
 ```text
 GET api/summary ──┐
-                  ├─► track, counts, reasons, next decision ─► GET api/workflow/graph?short ─► pictures, estimates
-GET api/pipeline ─┘                                                        │
-                                             a stage opens ─► GET api/workflow/graph?row=STAGE ─► its asset list
-                                             a step opens ──► GET api/workflow/graph?node=STEP ─► its asset list
-                                             your gate opens ─► GET api/steps?state=waiting-for-you&stage=STEP
+                  ├─► steps, counts, reasons, next decision ─► GET api/paths?pictures ─► pictures
+GET api/pipeline ─┘                                                         │
+                                           a stage opens ─► GET api/workflow/graph?row=STAGE ─► its asset list
 ```
 
-- The summary carries the counts of each row and the next decision, so a live update moves them without a request. The page reads the short graph again only when an update says something else than what it shows.
-- `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page never reads the whole report.
+- **A line of steps** per [path](pipeline.md#paths), in the order of their `needs`. With several paths each line has its label above it, and `no approval asked` beside the label when none of its steps has an owner gate. A step shows up to three assets, where its jobs ran, its counts, why it is blocked and since when a rented machine gives no answer. A step with an owner gate is marked as a gate and counts what waits for you. A step is dim when it is blocked and none of its jobs ran.
+- **Your next decision**: the first asset of the Review queue with its picture, and the button that opens Review.
+- **Finished**, **Failed** and **Blocked**. Failed counts the failed jobs, as the steps and `thurcast status` do, and says which job failed, why and what happens next. A batch that was refused is counted beside it as Refused. Blocked gives each step's reason.
+- **The stage panel**: a step that a stage of the saved pipeline covers opens that stage's settings. Its save is the next version of the pipeline, which [no run reads](pipeline.md).
+
+Edit stages opens Settings › Pipeline. On a phone in portrait the steps are stacked.
+
+Three facts are not on this page. A command shows each:
+
+| Fact | Where it is |
+| --- | --- |
+| The rounds of an [adapter loop](adapters.md): the kept one and the approvals to the next | `node core/src/cli.ts adapters --store STORE`. The batch of a round is on Activity like any batch. |
+| What a stage would cost | `thurcast estimate only ASSET STAGE` for one asset, `thurcast batch run --dry-run` for all that would start. On the page, Run only this stage asks with the estimate. |
+| How many jobs of a step this machine runs at once | `slots` of each step in `thurcast run list --json`. The running jobs are counted on the step and in `thurcast board show`. |
+
+- The summary carries `track`: the lines with the counts and reasons of each step, and the first failures. It also carries the next decision, so a live update moves them without a request. The page reads `GET api/paths?pictures`, the assets each step names with their pictures, again only when an update says something else than what it shows.
+- `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page does not read it.
 - `dashboard/test/pipeline-load-browser.test.ts` holds the page to this on a store of 564 assets: the reports, their bytes, and the settled page.
 
 ### Requests of an open page

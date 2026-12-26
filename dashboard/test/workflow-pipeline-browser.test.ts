@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { makeWorld } from "../../core/test/runner/support.ts";
+import { addBatch, batch, makeWorld, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -15,8 +15,8 @@ const writeJson = (path: string, data: unknown) => {
   writeFileSync(path, JSON.stringify(data));
 };
 
-type Stage = { id: string; label: string; kind: string; step_kind?: string; board?: boolean };
-type Drawn = { label: string; icon: string; gate: boolean };
+type Stage = { id: string; label: string; kind: string; step_kind?: string; board?: boolean; steps: string[] };
+type Drawn = { label: string; icon: string };
 
 const ICONS: Record<string, string> = {
   "image-generator": "image",
@@ -35,13 +35,11 @@ const expected = (stages: Stage[]): Drawn[] =>
     .map((stage) => ({
       label: stage.label,
       icon: stage.kind === "gate" ? "shield-check" : stage.step_kind ? (ICONS[stage.step_kind] as string) : "workflow",
-      gate: stage.kind === "gate",
     }));
 
-const drawn = (cells: string, label: string) => `[...document.querySelectorAll('${cells}')].map((cell) => ({
-  label: (cell.querySelector('${label}')?.textContent ?? '').trim(),
+const DRAWN = `[...document.querySelectorAll('.workflow-simple .station')].map((cell) => ({
+  label: (cell.querySelector('.row-label')?.textContent ?? '').trim(),
   icon: (cell.querySelector('svg.stage-ic use')?.getAttribute('href') ?? '').split('#')[1] ?? '',
-  gate: cell.classList.contains('is-gate'),
 }))`;
 
 describe("every page draws the configured pipeline", {
@@ -55,6 +53,8 @@ describe("every page draws the configured pipeline", {
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "thurcast-workflow-pipeline-"));
     const world = makeWorld();
+    const sketched = [stage("preview"), stage("polish", { needs: ["preview"], placement: "cpu" })];
+    assert.equal(addBatch(world, batch(world, "drafts", ["pear"], sketched)).code, 0);
     const config = join(root, "config", "dashboard.json");
     writeJson(config, { title: "Fixture", projects: [{ id: "orchard", name: "Orchard", store: world.store }] });
     ({ server, base } = await startDashboard(["--config", config], {
@@ -70,7 +70,7 @@ describe("every page draws the configured pipeline", {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("a stage added, renamed, re-kinded and a gate moved in Settings show the same on the Pipeline page", async () => {
+  test("a stage added, renamed, re-kinded and a gate moved in Settings name the steps that batches run on the Pipeline page", async () => {
     await browser.open(`${base}/p/orchard/settings/pipeline`, "document.querySelector('.pl-row')");
     const edit = (stage: string, field: string, value: string) =>
       browser.evaluate(`(() => {
@@ -101,50 +101,23 @@ describe("every page draws the configured pipeline", {
     await browser.until(`!document.querySelector('.pl-unsaved')`, "the save");
 
     const saved = (await (await fetch(`${base}/p/orchard/api/pipeline`)).json()) as { pipeline: { stages: Stage[] } };
-    const want = expected(saved.pipeline.stages);
+    const want = expected(
+      saved.pipeline.stages.filter(({ kind, steps }) => kind !== "gate" && /^(preview|polish)$/.test(steps.join())),
+    );
     assert.equal(want[0]?.label, "Quick sketches");
     assert.ok(want.some((stage) => stage.label === "Texture generator"));
 
-    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple [data-row]')");
-    assert.deepEqual(await browser.evaluate<Drawn[]>(drawn(".workflow-simple [data-row]", ".row-label")), want);
+    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple .station')");
+    assert.deepEqual(await browser.evaluate<Drawn[]>(DRAWN), want);
   });
 
-  test("the Pipeline page opened from Settings after a save draws the saved stages with no live update", async () => {
-    await browser.send("Network.enable");
-    await browser.send("Network.setBlockedURLs", { urls: ["*/events"] });
-    try {
-      await browser.open(`${base}/p/orchard/settings/pipeline`, "document.querySelector('.pl-row')");
-      await browser.evaluate(
-        `document.querySelector('.pl-row[data-stage="gate-1"] [data-action="pipeline-down"]').click()`,
-      );
-      await browser.until(
-        `document.querySelector('.pl-savebar-text')?.textContent.trim() === 'Unsaved changes'`,
-        "the edit to pass the check",
-      );
-      await browser.evaluate(`document.querySelector('[data-action="pipeline-save"]').click()`);
-      await browser.until(`!document.querySelector('.pl-unsaved')`, "the save");
-      const saved = (await (await fetch(`${base}/p/orchard/api/pipeline`)).json()) as { pipeline: { stages: Stage[] } };
-      await browser.evaluate(`document.querySelector('a[data-nav][href="/p/orchard/pipeline"]').click()`);
-      await browser.until(`document.querySelector('.workflow-simple [data-row]')`, "the track");
-      await browser.until(
-        `performance.getEntriesByType('resource').some(({ name }) => name.endsWith('/workflow/graph?short'))`,
-        "the pictures of the track",
-      );
-      assert.deepEqual(
-        await browser.evaluate<Drawn[]>(drawn(".workflow-simple [data-row]", ".row-label")),
-        expected(saved.pipeline.stages),
-      );
-    } finally {
-      await browser.send("Network.setBlockedURLs", { urls: [] });
-    }
-  });
-
-  test("the workflow page names each stage's compute, gate and storage", async () => {
-    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple [data-row]')");
-    const meta = await browser.evaluate<Record<string, string>>(
-      `Object.fromEntries([...document.querySelectorAll('.workflow-simple [data-row]')].map((row) => [row.dataset.row, row.querySelector('.row-meta')?.textContent ?? '']))`,
+  test("a station names its step and where it runs", async () => {
+    await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple .station')");
+    assert.deepEqual(
+      await browser.evaluate<string[]>(
+        `[...document.querySelectorAll('.station .row-meta')].map((meta) => meta.textContent)`,
+      ),
+      ["preview · this machine", "polish · this machine's CPU"],
     );
-    assert.match(meta["gate-1"] ?? "", /owner/);
-    assert.match(meta["batch-a"] ?? "", /rented GPU/);
   });
 });

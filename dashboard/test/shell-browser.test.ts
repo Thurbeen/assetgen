@@ -175,8 +175,8 @@ describe("the shell, its navigation and its states", {
     test(`the first-use screens say what comes next at ${viewport.name} size`, async () => {
       await browser.viewport(viewport);
       const firstUseText = async (id: string) => {
-        await browser.open(`${firstUse.base}/p/${id}/pipeline`, "document.querySelector('.workflow-simple')");
-        return browser.evaluate<string>("document.querySelector('.first-use')?.textContent ?? ''");
+        await browser.open(`${firstUse.base}/p/${id}/pipeline`, "document.querySelector('.first-use')");
+        return browser.evaluate<string>("document.querySelector('.first-use').textContent");
       };
       const empty = await firstUseText("empty");
       assert.match(empty, /no assets yet/);
@@ -185,7 +185,9 @@ describe("the shell, its navigation and its states", {
       const fresh = await firstUseText("fresh");
       assert.match(fresh, /nothing has run/);
       assert.match(fresh, /batch run --project fresh/);
-      assert.equal(await firstUseText("between"), "", "a queued asset that ran before");
+      await browser.open(`${firstUse.base}/p/between/pipeline`, "document.querySelector('.pipeline-lower')");
+      const shown = await browser.evaluate<boolean>("document.querySelector('.first-use') !== null");
+      assert.equal(shown, false, "a queued asset that ran before");
       assert.ok(await fitsTheWidth());
       await snapshot(viewport, "first-use");
     });

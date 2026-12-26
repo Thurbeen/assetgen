@@ -47,11 +47,13 @@ weave, dye
 
 `pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. The columns of the Pipeline page only give a path its label and the step that usually comes next; they never hide a batch.
 
-A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, and a job whose runner ended counts as running until the next run. The line of the batch says who it really waits for.
+A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, a job whose runner ended counts as running until the next run, and a job that failed stays failed when its batch is stopped, as in `thurcast status`. The line of the batch says who it really waits for. Review can ask about an older batch than the one a step counts: when the newer one failed or was stopped, the older picture still waits. Then the title line and "Your next decision" count that asset, and its step shows the newer job as failed or blocked. A step after a gate that a newer version replaced stays blocked on that approval, because a person can still approve the older version.
 
 The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
 
-`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, the first batch that waits, and the spend against the ceiling.
+`shown` of a step names its first three assets, the ones that need attention first, `percent` is how far its running jobs are, `blocked` gives the reasons of its blocked jobs, and `silent_since` is when a rented machine last answered, once that is too long ago. `where` is the place its jobs ran, from the record of each run (the place asked for, when an old record has none), and the place asked for while none ran; `ran` says whether any did. `failure` of a batch names its first failed job, the error and how many others failed.
+
+`answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, how many assets are blocked, how many finished (done at every last step they have, one per branch of the path), the first batch that waits, and the spend against the ceiling. The dashboard's answer also has a picture of each asset it names.
 
 ## Steps
 
@@ -65,7 +67,7 @@ queue entry (batch, its stages)   manifest records    reviews.json, findings.jso
               stepsReport(store)  ──►  per asset, per run (batch):  [stage, its gate] × each stage of the batch
                            │
                            ▼
-              GET /p/<project>/api/steps  ──►  Activity page, Review; Pipeline asks for one gate
+              GET /p/<project>/api/steps  ──►  Activity page, Review
 ```
 
 Each stage of a run gives two steps: `<stage>`, done once its outputs are recorded, and `<stage>.gate`, done once the stage reached what its gate needs (`checked`, `qa-passed` or `approved`). A store with no `_pipeline/store.json` is not a runner store; if it holds version 1 or batch manifests it is a [live store](#live-stores).
@@ -152,7 +154,7 @@ A project of the dashboard config can rename and reorder steps: `"steps": { "lab
 
 `workflowReport` in `core/src/workflow.ts` places each asset in a stage of `DEFAULT_WORKFLOW`, or of the project config's `workflow`, which replaces its stages or its gates. A run's position is its first open step: a failed step first, then a done stage whose owner approval waits, then a running step, then the first queued one. An asset sits where a run of it waits on an approval, in any batch, else where its latest run is. An approval turns void when the file it approved changes, and the asset moves back to the gate.
 
-`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. Before a batch exists the spec gives no `needs`, so a stage no run used yet is a planned node after the stage before it in pipeline order. That is why an empty store still shows every stage and gate in order.
+`workflowGraph` in `core/src/workflow-graph.ts` draws the same steps: a node per stage a run uses and per gate, an edge per `needs`. Before a batch exists the spec gives no `needs`, so a stage no run used yet is a planned node after the stage before it in pipeline order. That is why the graph of an empty store still has every stage and gate in order.
 
 ### Gate 2
 

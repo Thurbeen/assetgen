@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
-import { Browser, findChromium, openGraph, VIEWPORTS } from "./browser.ts";
+import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const POST_PROCESS = [
@@ -33,7 +33,7 @@ async function eventually(condition: () => boolean, what: string) {
   assert.fail(`timed out waiting for ${what}`);
 }
 
-describe("run only this stage, stop after shape and greyed stages in the browser", {
+describe("run only this stage and stop after shape in the browser", {
   skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
   let world: World;
@@ -66,54 +66,22 @@ describe("run only this stage, stop after shape and greyed stages in the browser
     server?.kill();
   });
 
-  test("a stage that cannot run is greyed with its reason on the graph and on its row", async () => {
-    await openGraph(browser, `${base}/p/demo/workflow`);
-    const rig = await browser.evaluate<{ greyed: boolean; reason: string; shown: boolean }>(`(() => {
-      const node = document.querySelector('[data-node="rig"]');
-      const reason = node.querySelector('.node-reason');
-      return { greyed: node.classList.contains('greyed'), reason: reason?.textContent ?? '', shown: reason ? getComputedStyle(reason).display !== 'none' : false };
-    })()`);
-    assert.equal(rig.greyed, true);
-    assert.equal(rig.shown, true);
-    assert.match(rig.reason, /^Blocked: stopped after shape/);
-    assert.equal(
-      await browser.evaluate<boolean>(`document.querySelector('[data-node="concept"]').classList.contains('greyed')`),
-      false,
-    );
-    await snapshot("graph-greyed");
-
-    await browser.evaluate(`document.querySelector('[data-action="workflow-simple"]').click()`);
-    await browser.until("document.querySelector('[data-row]')", "the stage rows");
-    const row = await browser.evaluate<boolean>(
-      `[...document.querySelectorAll('[data-row].greyed .row-reason')].some((r) => /stopped after shape/.test(r.textContent))`,
-    );
-    assert.equal(row, true, "a greyed row says why");
+  test("a step that cannot run is blocked, with its reason beside it", async () => {
+    await browser.open(`${base}/p/demo/pipeline`, `document.querySelector('[data-step-name="rig"]')`);
+    const rigText = `document.querySelector('[data-step-name="rig"]').textContent`;
+    await browser.until(`${rigText}.includes("stopped after")`, "the reason beside the blocked step");
+    const rig = await browser.evaluate<string>(rigText);
+    assert.match(rig, /blocked/);
+    assert.match(rig, /stopped after shape/);
+    await snapshot("path-blocked");
   });
 
   test("run only this stage asks with its estimate, then queues that stage of that asset alone", async () => {
-    await openGraph(browser, `${base}/p/demo/workflow`);
-    await browser.evaluate(
-      `document.querySelector('[data-node="rig"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-    );
-    const rigButton = `.graph-panel [data-asset="lantern"] [data-action="stage-only"]`;
-    await browser.until(`document.querySelector('${rigButton}')`, "the run-only button of rig");
-    assert.deepEqual(
-      await browser.evaluate(
-        `[document.querySelector('${rigButton}').disabled, document.querySelector('${rigButton}').title]`,
-      ),
-      [true, "stopped after shape"],
-    );
-
-    await browser.evaluate(
-      `document.querySelector('[data-node="retopo"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`,
-    );
-    const button = `.graph-panel[data-panel="retopo"] [data-asset="lantern"] [data-action="stage-only"]`;
-    await browser.until(`document.querySelector('${button}')`, "the run-only button of retopo");
-    assert.equal(await browser.evaluate(`document.querySelector('${button}').disabled`), false);
-    await snapshot("panel-run-only");
+    const button = `[data-step="retopo"] [data-action="stage-only"][data-asset="lantern"]`;
+    await browser.open(`${base}/p/demo/assets?asset=lantern&stage=finish`, `document.querySelector('${button}')`);
     await browser.evaluate(`document.querySelector('${button}').click()`);
     await browser.until(`document.querySelector('dialog[open] [data-estimate]')`, "the confirm dialog's estimate");
-    assert.match(await browser.evaluate<string>(`document.querySelector('dialog[open] h3').textContent`), /retopo/);
+    assert.match(await browser.evaluate<string>(`document.querySelector('dialog[open] h3').textContent`), /Retopo/);
     assert.equal(queueEntry(world, "props-1.lantern.retopo"), undefined, "nothing is queued before the confirm");
     await browser.confirm("run only retopo");
     await eventually(() => queueEntry(world, "props-1.lantern.retopo") !== undefined, "the stage to be queued");

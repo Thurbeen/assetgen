@@ -1,5 +1,12 @@
 import { envVar, NAME } from "../../core/src/compat.ts";
-import { type BatchPath, type PathBatch, type PathsReport, type PathStep, pathsOf } from "../../core/src/paths.ts";
+import {
+  type BatchPath,
+  type PathAsset,
+  type PathBatch,
+  type PathsReport,
+  type PathStep,
+  pathsOf,
+} from "../../core/src/paths.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { readDirections, waiting as directionWaiting } from "../../core/src/references/direction.ts";
 import { type GrantState, grantState } from "../../core/src/rental/allowance.ts";
@@ -26,6 +33,7 @@ import {
   startOf,
   type Waiting,
 } from "./standing.ts";
+import { newestPicture } from "./review.ts";
 import { reportOf, steps } from "./steps.ts";
 
 export type RunningStage = {
@@ -235,7 +243,7 @@ export function status(config: Config, env: NodeJS.ProcessEnv = process.env): St
 const usd = (amount: number) => `$${amount.toFixed(2)}`;
 const HEADING_WIDTH = 22;
 const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}${text}`;
-const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
+export const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
 const YEAR_MONTH_DAY = "sv-SE";
 export const localDay = (time: Date) => time.toLocaleDateString(YEAR_MONTH_DAY);
@@ -319,14 +327,44 @@ export function statusLines(found: Status, now = new Date(), titleOf: TitleOf = 
   return lines;
 }
 
-export function paths(config: Config): PathsReport {
+function withPicture(config: Config, asset: PathAsset): PathAsset {
+  const picture = newestPicture(config, asset.asset);
+  return picture ? { ...asset, picture } : asset;
+}
+
+export function batchPaths(config: Config): PathsReport {
   const report = reportOf(config);
   const { pipeline } = pipelineOf(config.store, config.project);
-  const found = pathsOf(report, pipeline, {
+  return pathsOf(report, pipeline, {
     runnerWorks: isHeld(runnerLockName(config.store)),
     held: heldIn(report, config.store),
   });
-  return { ...found, answers: { ...found.answers, waitingForYou: inbox(config).total } };
+}
+
+export function pathPictures(config: Config) {
+  const { paths, answers } = batchPaths(config);
+  const pictured = (assets: PathAsset[]) => assets.map((asset) => withPicture(config, asset));
+  return {
+    paths: paths.map(({ steps }) => ({ steps: steps.map(({ name, shown }) => ({ name, shown: pictured(shown) })) })),
+    answers: { finished: { shown: pictured(answers.finished.shown) } },
+  };
+}
+
+export function paths(config: Config): PathsReport {
+  const found = batchPaths(config);
+  const pictured = (assets: PathAsset[]) => assets.map((asset) => withPicture(config, asset));
+  const { finished } = found.answers;
+  return {
+    paths: found.paths.map((path) => ({
+      ...path,
+      steps: path.steps.map((step) => ({ ...step, shown: pictured(step.shown) })),
+    })),
+    answers: {
+      ...found.answers,
+      finished: { ...finished, shown: pictured(finished.shown) },
+      waitingForYou: inbox(config).total,
+    },
+  };
 }
 
 const listed = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(", ");

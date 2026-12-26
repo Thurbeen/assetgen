@@ -711,7 +711,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       if (path === "/api/workflow") return await report("workflow");
       if (path === "/api/pipeline") return await report("pipeline");
       if (path === "/api/board") return await report("board");
-      if (path === "/api/paths") return await report("paths");
+      if (path === "/api/paths") return await report("paths", {}, query);
       if (path === "/api/provenance") {
         const found = provenanceOf(config.store, url.searchParams.get("path") ?? "");
         return found ? sendJson(res, 200, found) : send(res, 404, "text/plain", "not found");

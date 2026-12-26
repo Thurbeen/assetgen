@@ -110,13 +110,13 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
     );
   });
 
-  test("Start a run, Show steps and Edit stages stay reachable from the header", async () => {
+  test("Start a run and Edit stages stay reachable from the header", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page, STATIONS);
     const reachable = await browser.evaluate<string[]>(
-      `['[data-action="start-run"]', '#workflow-toggle', 'a[href$="/settings/pipeline"]'].filter((s) => document.querySelector(s))`,
+      `['[data-action="start-run"]', 'a[href$="/settings/pipeline"]'].filter((s) => document.querySelector(s))`,
     );
-    assert.equal(reachable.length, 3, JSON.stringify(reachable));
+    assert.equal(reachable.length, 2, JSON.stringify(reachable));
   });
 
   for (const viewport of [DESKTOP, PHONE])

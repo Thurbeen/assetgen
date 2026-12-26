@@ -248,17 +248,16 @@ function stageToRun(report: StepsReport, node: GraphNode): StageToRun {
 const nodeEstimate = (report: StepsReport, history: History, node: GraphNode) =>
   wouldRun(node) ? { estimate: estimate(history, [stageToRun(report, node)], 1) } : {};
 
-type PictureOf = (asset: string) => string | undefined;
-
-function readingEachPictureOnce(config: Config): PictureOf {
+function readingEachPictureOnce(config: Config) {
   const pictures = new Map<string, string | undefined>();
-  return (asset) => {
+  return (asset: string) => {
     if (!pictures.has(asset)) pictures.set(asset, newestPicture(config, asset));
     return pictures.get(asset);
   };
 }
 
-export function workflowGraph(config: Config, pictureOf: PictureOf = readingEachPictureOnce(config)) {
+export function workflowGraph(config: Config) {
+  const pictureOf = readingEachPictureOnce(config);
   const base = `/p/${config.id}`;
   const runUrl = (asset: string, batch: string) => `${base}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   const flow = workflow(config);

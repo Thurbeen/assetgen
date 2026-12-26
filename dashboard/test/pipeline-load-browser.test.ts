@@ -10,14 +10,14 @@ import { LARGE, largeStore } from "./large-store.ts";
 
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
-const SETTLED_ON_MAIN = join(import.meta.dirname, "pipeline-load-settled.json");
+const SETTLED_PAGE = join(import.meta.dirname, "pipeline-load-settled.json");
 const PATIENCE_MS = 120_000;
 const PANEL_PATIENCE_MS = 20_000;
 const QUIET_MS = 1500;
 const KIB = 1024;
 
 const REPORTS_BEFORE_THE_TRACK = ["pipeline", "summary"];
-const REPORTS_IN_A_LOAD = [...REPORTS_BEFORE_THE_TRACK, "workflow/graph?short"];
+const REPORTS_IN_A_LOAD = ["paths?pictures", ...REPORTS_BEFORE_THE_TRACK];
 const MOST_REPORT_BYTES_BEFORE_THE_TRACK = 16 * KIB;
 const MOST_REPORT_BYTES_IN_A_LOAD = 32 * KIB;
 
@@ -84,8 +84,8 @@ const TRACK_PAGE = `(() => {
     stations: [...document.querySelectorAll(".station")].map((station) => ({
       id: station.dataset.row,
       look: station.className,
-      assets: Number(station.dataset.assets),
-      title: station.querySelector(".stage-col").title,
+      step: station.dataset.stepName,
+      jobs: Number(station.dataset.assets),
       label: text(station, ".row-label"),
       meta: text(station, ".row-meta"),
       counts: [...station.querySelectorAll(".station-count")].map((count) => (count.dataset.state ?? "") + ": " + count.textContent.trim()),
@@ -97,6 +97,7 @@ const TRACK_PAGE = `(() => {
     decisionPictures: pictures(panel("Your next decision")),
     finished: words("Finished"),
     finishedPictures: pictures(panel("Finished")),
+    failed: words("Failed"),
     blocked: words("Blocked"),
   };
 })()`;
@@ -108,25 +109,6 @@ const STAGE_PANEL = `(() => {
     words: panel.textContent.trim().replace(/\\s+/g, " "),
     pictures: pictures(panel),
     links: [...panel.querySelectorAll("a")].map((link) => link.getAttribute("href")),
-  };
-})()`;
-
-const STEP_GRAPH = `(() => ({
-  nodes: [...document.querySelectorAll(".graph-node")].map((node) => node.getAttribute("aria-label") + " " + node.getAttribute("transform")),
-  edges: [...document.querySelectorAll(".graph-edge")].map((edge) => edge.dataset.edge),
-}))()`;
-
-const STEP_PANEL = `(() => {
-  ${TEXT}
-  const panel = document.querySelector(".graph-panel");
-  const rows = [...panel.querySelectorAll(".lane-assets > li")];
-  return {
-    heading: text(panel, "h2"),
-    assets: rows.length,
-    first: rows.slice(0, 3).map((row) => row.textContent.trim().replace(/\\s+/g, " ")),
-    last: rows.at(-1).textContent.trim().replace(/\\s+/g, " "),
-    actions: panel.querySelectorAll('[data-action="step-approve"]').length,
-    links: [...panel.querySelectorAll(".graph-links a")].map((link) => link.getAttribute("href")),
   };
 })()`;
 
@@ -232,49 +214,25 @@ describe("one load of the Pipeline page on a large store", {
       assert.ok(!paths.includes("steps"), paths.join(", "));
     });
 
-  test("the settled page, its panels and its step graph are what main draws", async () => {
+  test("the settled page and the panel of a stage are the ones on record", async () => {
     await onEveryPage(RECORDER);
     await load();
-    const track = await browser.evaluate<object>(TRACK_PAGE);
+    const track = await browser.evaluate<{ failed: string; stations: { counts: string[] }[] }>(TRACK_PAGE);
+    const failedAtTheSteps = track.stations
+      .flatMap(({ counts }) => counts)
+      .filter((count) => count.startsWith("failed: "))
+      .reduce((sum, count) => sum + Number.parseInt(count.slice("failed: ".length), 10), 0);
+    assert.match(track.failed, new RegExp(`^Failed ${failedAtTheSteps}\\D`));
     await browser.evaluate(`document.querySelector('[data-row="batch-b"] [data-action="stage-pick"]').click()`);
     await settle();
     const stagePanel = await browser.evaluate<object>(STAGE_PANEL);
-    await browser.evaluate(`document.querySelector('[data-action="workflow-steps"]').click()`);
-    await settle();
-    const graph = await browser.evaluate<object>(STEP_GRAPH);
-    const panels: Record<string, object> = {};
-    for (const node of ["gate-2", "views"]) {
-      await browser.evaluate(
-        `document.querySelector('.graph-node[data-node="${node}"]').dispatchEvent(new MouseEvent("click", { bubbles: true }))`,
-      );
-      await browser.until(
-        `document.querySelector('[data-panel="${node}"] .lane-assets')`,
-        `the panel of ${node}`,
-        PATIENCE_MS,
-      );
-      await browser.evaluate("new Promise((drawn) => setTimeout(drawn, 100))");
-      await settle();
-      panels[node] = await browser.evaluate<object>(STEP_PANEL);
-    }
-    const steps = (await browser.evaluate<Load>(LOAD)).answers.filter(({ path }) => path.startsWith("steps"));
-    await browser.evaluate("localStorage.clear()");
-    const drawn = { track, stagePanel, graph, panels };
-    assert.deepEqual(drawn, JSON.parse(readFileSync(SETTLED_ON_MAIN, "utf8")));
-    assert.deepEqual(
-      steps.map(({ path }) => path),
-      ["steps?state=waiting-for-you&stage=cutout"],
-    );
+    assert.deepEqual({ track, stagePanel }, JSON.parse(readFileSync(SETTLED_PAGE, "utf8")));
   });
 
-  const pathsAsked = async () => (await browser.evaluate<Load>(LOAD)).answers.map(({ path }) => path);
   const click = (selector: string) =>
     browser.evaluate(
       `document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))`,
     );
-  const showSteps = async () => {
-    await click('[data-action="workflow-steps"]');
-    await browser.until("document.querySelector('.graph-node')", "the step graph", PANEL_PATIENCE_MS);
-  };
   const holdOnce = (start: string) =>
     browser.evaluate(`{
       const held = new Promise((release) => { window.release = release; });
@@ -284,99 +242,6 @@ describe("one load of the Pipeline page on a large store", {
         return held;
       };
     }`);
-
-  for (const [answer, start] of [
-    ["a step's list", "workflow/graph?node="],
-    ["the steps of a gate", "steps?"],
-  ] as const)
-    test(`${answer} arriving after the page was left does not cut the Review page's report`, async () => {
-      await onEveryPage(RECORDER);
-      await load();
-      await showSteps();
-      await holdOnce(start);
-      await click('.graph-node[data-node="gate-2"]');
-      await browser.until("window.isHeld", "the held answer", PANEL_PATIENCE_MS);
-      await click('a[href$="/p/demo/review"]');
-      await browser.until(
-        "document.querySelector('.grid-tile, [data-action=\"grid-tile\"]')",
-        "the Review page",
-        PANEL_PATIENCE_MS,
-      );
-      await click('[data-action="review-mode"]');
-      const decides = `document.querySelector('main [data-action="step-pick"], main [data-action="step-approve"]')`;
-      await browser.until(decides, "a decision on the Review page", PANEL_PATIENCE_MS);
-      await browser.evaluate("window.release()");
-      await settle();
-      assert.equal(await browser.evaluate(`${decides} !== null`), true);
-    });
-
-  test("a step whose list could not be read is asked for again, also when an earlier step answers after it", async () => {
-    await onEveryPage(RECORDER);
-    await onEveryPage(heldEvents(update, false));
-    await load();
-    await showSteps();
-    await click('.graph-node[data-node="gate-2"]');
-    await settle();
-    await holdOnce("workflow/graph?node=gate-2");
-    const { summary, ...rest } = JSON.parse(update);
-    const changed = JSON.stringify({ ...rest, summary: { ...summary, workflowDigest: "changed" } });
-    await browser.evaluate(
-      `window.live.dispatchEvent(new MessageEvent("update", { data: ${JSON.stringify(changed)} }))`,
-    );
-    await browser.until("window.isHeld", "the held answer", PANEL_PATIENCE_MS);
-    await browser.evaluate(`window.beforeAsking = () => {
-      window.beforeAsking = undefined;
-      window.hasFailed = true;
-      throw new TypeError("no network");
-    }`);
-    await click('.graph-node[data-node="views"]');
-    await browser.until("window.hasFailed", "the failed read", PANEL_PATIENCE_MS);
-    await browser.evaluate("window.release()");
-    await browser.until(
-      `document.querySelector('[data-panel="views"] .lane-assets')`,
-      "the list of the open step",
-      PANEL_PATIENCE_MS,
-    );
-  });
-
-  test("showing the steps again reads the open step again", async () => {
-    await onEveryPage(RECORDER);
-    await load();
-    await showSteps();
-    await click('.graph-node[data-node="gate-2"]');
-    await settle();
-    await click('[data-action="workflow-simple"]');
-    await showSteps();
-    await settle();
-    const reads = (await pathsAsked()).filter((path) => path === "workflow/graph?node=gate-2");
-    assert.equal(reads.length, 2);
-  });
-
-  test("a step that left the graph is closed and not asked for again", async () => {
-    await onEveryPage(RECORDER);
-    await onEveryPage(heldEvents(update, false));
-    await load();
-    await showSteps();
-    await click('.graph-node[data-node="gate-2"]');
-    await settle();
-    const { summary, ...rest } = JSON.parse(update);
-    const changed = JSON.stringify({ ...rest, summary: { ...summary, workflowDigest: "changed" } });
-    await browser.evaluate(`{
-      const send = window.fetch;
-      window.fetch = async (...args) => {
-        const res = await send(...args);
-        if (!String(args[0]).endsWith("?short")) return res;
-        const graph = await res.json();
-        return Response.json({ ...graph, nodes: graph.nodes.filter(({ id }) => id !== "gate-2") });
-      };
-      window.answers = [];
-      window.live.dispatchEvent(new MessageEvent("update", { data: ${JSON.stringify(changed)} }));
-    }`);
-    await browser.until("window.answers.length > 0", "the graph read again", PANEL_PATIENCE_MS);
-    await settle();
-    assert.deepEqual(await pathsAsked(), ["workflow/graph?short"]);
-    assert.equal(await browser.evaluate("document.querySelector('.graph-panel') === null"), true);
-  });
 
   test("the panel of a stage keeps its own list when an earlier stage's answer arrives last", async () => {
     await onEveryPage(RECORDER);
@@ -415,11 +280,7 @@ describe("one load of the Pipeline page on a large store", {
       window.live.dispatchEvent(new MessageEvent("update", { data: ${JSON.stringify(latest)} }));
     }`);
     await browser.until("window.hasFailed", "the failed read", PANEL_PATIENCE_MS);
-    await browser.until(
-      "window.answers.some(({ path }) => path === 'workflow/graph?short')",
-      "the second read",
-      15_000,
-    );
+    await browser.until("window.answers.some(({ path }) => path === 'paths?pictures')", "the second read", 15_000);
   });
 
   test("no report that arrives moves anything between the first draw of the track and the settled page", async () => {
@@ -434,7 +295,7 @@ describe("one load of the Pipeline page on a large store", {
       }).observe(document, { childList: true, subtree: true });`);
       await load();
       const first = await browser.evaluate<Box[]>("window.firstBoxes");
-      assert.ok(first.some(({ what }) => what === "stage-batch-a"));
+      assert.ok(first.some(({ what }) => what.includes("station")));
       assert.deepEqual(await browser.evaluate<Box[]>(BOXES), first);
       assert.doesNotMatch(await browser.evaluate<string>("window.firstWords"), /Loading/);
     } finally {

@@ -61,7 +61,7 @@ describe("the state tokens", () => {
   });
 
   test("no script paints a state with a colour of its own", () => {
-    const scripts = ["app.ts", "graph.ts", "states.ts"].map((file) => readFileSync(join(WEB, file), "utf8"));
+    const scripts = ["app.ts", "states.ts"].map((file) => readFileSync(join(WEB, file), "utf8"));
     const painted = scripts.flatMap((source) =>
       [...source.matchAll(/s-(queued|running|waiting-for-you|blocked|done|failed)[^\n]*?(#[0-9a-f]{6}|rgba?\()/gi)].map(
         (match) => match[0],

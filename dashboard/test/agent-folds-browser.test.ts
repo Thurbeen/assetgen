@@ -52,14 +52,10 @@ describe("the For agents folds", {
     dashboard?.server.kill();
   });
 
-  const panels: [string, string, string?][] = [
+  const panels: [string, string][] = [
     ["/review", "document.querySelector('.inbox-detail .pf-doors')"],
     ["/assets?asset=anvil&stage=concept", "document.querySelector('.pf-doors')"],
-    [
-      "/pipeline",
-      "document.querySelector('.stage-panel .pf-doors')",
-      "document.querySelector('.workflow-simple [data-row] [data-action=stage-pick]').click()",
-    ],
+    ["/pipeline?stage=previews", "document.querySelector('.stage-panel .pf-doors')"],
     ["/settings/pipeline", "document.querySelector('.pf-doors')"],
     ["/settings/compute", "document.querySelector('.pf-doors')"],
     ["/settings/rental", "document.querySelector('.pf-doors')"],
@@ -68,14 +64,10 @@ describe("the For agents folds", {
     ["/settings/style", "document.querySelector('.pf-doors')"],
   ];
 
-  for (const [path, ready, select] of panels)
+  for (const [path, ready] of panels)
     test(`every For agents panel on ${path} is the one shared fold, closed at rest`, async () => {
       await browser.viewport(DESKTOP);
-      await browser.open(`${project}${path}`, select ? "document.querySelector('.workflow-simple [data-row]')" : ready);
-      if (select) {
-        await browser.evaluate(select);
-        await browser.until(ready, `${path}: the stage panel`);
-      }
+      await browser.open(`${project}${path}`, ready);
       const folds = await browser.evaluate<Fold[]>(AGENT_FOLDS);
       assert.ok(folds.length > 0, `${path}: a For agents panel`);
       for (const fold of folds)
