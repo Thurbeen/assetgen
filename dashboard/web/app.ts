@@ -3776,8 +3776,10 @@ document.addEventListener("click", (event) => {
       return pickStage(target.closest<HTMLElement>("[data-row]")?.dataset.row);
     case "stage-close":
       return pickStage(undefined);
-    case "start-run":
-      return void startRun();
+    case "start-run": {
+      const { batch } = target.dataset;
+      return void startRun(batch ? { batch } : {});
+    }
     case "start-run-copy":
       return void copyStartCommands(target);
     case "run-filter":
@@ -3862,7 +3864,12 @@ document.addEventListener("click", (event) => {
     case "release-into-run": {
       const batch = target.dataset.batch ?? "";
       target.closest("dialog")?.close("cancel");
-      return void sendRunAction("batches/resume", { batch }, `batch ${batch} released`).then(startRun);
+      return void sendRunAction("batches/resume", { batch }, `batch ${batch} released`).then(() => startRun());
+    }
+    case "start-rented": {
+      const batch = target.dataset.batch ?? "";
+      target.closest("dialog")?.close("cancel");
+      return void startRun({ batch });
     }
     case "run-release": {
       const batch = target.closest<HTMLElement>("[data-batch]")?.dataset.batch ?? "";
@@ -4532,7 +4539,7 @@ function projectState(p: Pick<StartProject, "id" | "assets" | "neverRun" | "stat
   if (p.assets === 0)
     return `<p class="start-next">This project has no assets yet, so every stage is empty. <a data-nav href="${ROUTE_PATH.ideas}">Start on Ideas</a>: add what you have, confirm a direction, then create the first assets. Or list them in a batch file and run ${command(`thurcast batch add my-assets.json --project ${p.id}`)}.</p>`;
   if (p.neverRun === p.assets)
-    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`thurcast batch run --project ${p.id}`)} or from the board.</p>`;
+    return `<p class="start-next">${p.assets} ${p.assets === 1 ? "asset" : "assets"} listed, nothing has run yet. Previews run on this machine's GPU at no cost: start them with ${command(`thurcast batch run --all --project ${p.id}`)} or from the board.</p>`;
   return `<div class="start-states">${START_STATES.filter((chip) => p.states[chip] > 0)
     .map((chip) => stateChip(chip, { count: p.states[chip] }))
     .join("")}</div>`;
@@ -5751,6 +5758,14 @@ type RunPlan = {
   problems: string[];
   refused: string | null;
   onHold: { batch: string; jobs: number }[];
+  by_name: RentedBatch[];
+};
+type RentedBatch = {
+  batch: string;
+  title: string;
+  jobs: number;
+  projected_cost: number | null;
+  problem: string | null;
 };
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -5777,11 +5792,20 @@ const unreadPlan = (reason: string): RunPlan => ({
   problems: [],
   refused: `the plan could not be read: ${reason}`,
   onHold: [],
+  by_name: [],
 });
 
 const heldInDialog = ({ onHold }: RunPlan) =>
   onHold.length
     ? `<p>On hold, not part of this run:</p><ul class="start-run-held">${onHold.map(({ batch, jobs }) => `<li><span><b>${esc(batch)}</b> <span class="note">${counted(jobs, "job", "jobs")}</span></span><button type="button" class="btn" data-action="release-into-run" data-batch="${esc(batch)}" aria-label="Release: ${esc(batch)}">Release</button></li>`).join("")}</ul>`
+    : "";
+
+const rentedRow = ({ batch, title, jobs, projected_cost, problem }: RentedBatch) =>
+  `<li><span><b>${esc(title)}</b> <span class="note">${counted(jobs, "job", "jobs")}, ${projected_cost === null ? "cost not known" : `about ${usd(projected_cost)}`}${problem ? `: ${esc(problem)}` : ""}</span></span><button type="button" class="btn" data-action="start-rented" data-batch="${esc(batch)}" aria-label="Start only: ${esc(title)}">Start only this</button></li>`;
+
+const rentedInDialog = ({ by_name }: RunPlan) =>
+  by_name.length
+    ? `<p>These rent a machine, so each starts alone and is not part of this run:</p><ul class="start-run-rented">${by_name.map(rentedRow).join("")}</ul>`
     : "";
 
 const startRunDialog = (plan: RunPlan, read: boolean) =>
@@ -5791,6 +5815,7 @@ const startRunDialog = (plan: RunPlan, read: boolean) =>
     ${read ? `<p class="start-run-queue">${counted(plan.jobs, "job", "jobs")} of ${counted(plan.batches, "batch", "batches")} can start now.</p>` : ""}
     ${plan.rental ? rentalLine(plan.rental) : ""}
     ${plan.problems.map((problem) => `<p class="note start-run-problem">${esc(problem)}</p>`).join("")}
+    ${rentedInDialog(plan)}
     ${heldInDialog(plan)}
     ${plan.refused ? `<p class="start-run-refusal" role="alert">Cannot start: ${esc(plan.refused)}.</p>` : ""}
   </div>
@@ -5801,15 +5826,26 @@ async function refusalOf(res: Response | undefined): Promise<string> {
   return data?.error ?? `refused: ${res?.status ?? "no answer"}`;
 }
 
-async function startRun() {
-  const read = await controlled(`${BASE}${START_ROUTE}`, { body: { dry_run: true } }).catch(() => undefined);
-  const plan = read?.ok ? ((await read.json()) as RunPlan) : unreadPlan(await refusalOf(read));
-  const form = await choose(startRunDialog(plan, Boolean(read?.ok)), "Start the run", {
+type RunChoice = { batch?: string };
+
+async function readPlan(chosen: RunChoice): Promise<{ plan: RunPlan; read: boolean }> {
+  const res = await controlled(`${BASE}${START_ROUTE}`, { body: { dry_run: true, ...chosen } }).catch(() => undefined);
+  return res?.ok
+    ? { plan: (await res.json()) as RunPlan, read: true }
+    : { plan: unreadPlan(await refusalOf(res)), read: false };
+}
+
+async function startRun(asked: RunChoice = {}) {
+  const first = await readPlan(asked);
+  const [onlyRented, ...others] = first.plan.by_name;
+  const chosen = first.plan.jobs === 0 && onlyRented && others.length === 0 ? { batch: onlyRented.batch } : asked;
+  const { plan, read } = chosen === asked ? first : await readPlan(chosen);
+  const form = await choose(startRunDialog(plan, read), "Start the run", {
     className: "start-run",
     confirmDisabled: plan.refused !== null,
   });
   if (!form) return;
-  const res = await controlled(`${BASE}${START_ROUTE}`, { body: {} }).catch(() => undefined);
+  const res = await controlled(`${BASE}${START_ROUTE}`, { body: chosen }).catch(() => undefined);
   if (!res?.ok) return toast(`Run not started: ${await refusalOf(res)}`, "error");
   toast(`Run started: ${counted(plan.jobs, "job", "jobs")}`);
   if (route() !== "runs") navigate(`${BASE}/activity`);
@@ -5827,7 +5863,7 @@ async function copyStartCommands(target: HTMLElement) {
   if (holder && !holder.closest("dialog")?.querySelector(".start-run-commands"))
     holder.insertAdjacentHTML(
       "afterend",
-      `<p class="note">List the assets in a batch file, queue it, then run every job that can start.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
+      `<p class="note">List the assets in a batch file, queue it, then start it by its name. With --all, every batch that rents nothing starts.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
     );
   if (!window.isSecureContext || !navigator.clipboard) return;
   const copied = await navigator.clipboard.writeText(doors.cli).then(

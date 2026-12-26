@@ -143,7 +143,11 @@ describe("batch run --dry-run says what a run would do and does none of it", () 
 
 describe("a dry run agrees with the run that follows it", () => {
   const ran = (at: Side, ...args: string[]) =>
-    JSON.parse(thurcast(at, "batch", "run", ...args, "--json").stdout) as { ran: number; refused: { batch: string }[] };
+    JSON.parse(thurcast(at, "batch", "run", ...args, "--json").stdout) as {
+      ran: number;
+      refused: { batch: string }[];
+      left?: { batch: string; problem: string | null }[];
+    };
 
   test("a redo of a done batch is planned, and the run starts it", () => {
     const at = emptyProject();
@@ -166,8 +170,11 @@ describe("a dry run agrees with the run that follows it", () => {
     const plan = answer<DryRunReport>(at, "batch", "run", "--dry-run");
     assert.deepEqual([plan.jobs, plan.would_refuse], [1, null]);
     assert.match(plan.problems.join("\n"), /batch shapes is refused: .*rentals\.enabled is not true/);
-    const report = ran(at);
-    assert.deepEqual([report.ran, report.refused.map(({ batch }) => batch)], [1, ["shapes"]]);
+    const locals = ran(at, "--all");
+    assert.deepEqual([locals.ran, locals.refused, locals.left?.map(({ batch }) => batch)], [1, [], ["shapes"]]);
+    assert.match(locals.left?.[0]?.problem ?? "", /rentals\.enabled is not true/);
+    const named = ran(at, "shapes");
+    assert.deepEqual([named.ran, named.refused.map(({ batch }) => batch)], [0, ["shapes"]]);
   });
 
   test("a batch over its limit starts none of its rented jobs and says why", async (t) => {

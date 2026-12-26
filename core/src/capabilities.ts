@@ -77,13 +77,13 @@ export const CAPABILITIES: Capability[] = [
     commands: ["batch add FILE [--title TEXT] [--hold]", "batch list"],
     core: ["queue add FILE", "queue"],
   }),
-  entry("pipeline.run", "pipeline", "Run every job of the queued batches that can start", {
+  entry("pipeline.run", "pipeline", "Run one batch by its name, or every ready batch that rents nothing", {
     pages: ["/pipeline", "/activity"],
-    commands: ["batch run [BATCH]"],
-    core: ["run [--batch NAME]"],
+    commands: ["batch run [BATCH]", "batch run --all"],
+    core: ["run [--batch NAME]", "run --all"],
     routes: ["POST /api/runs/start"],
     limit:
-      "rentals run only when the store's settings allow them; the route is for a person only and refuses while a runner or a GPU stage runs or past the ceiling",
+      "without a name the command starts nothing: it lists the ready batches with their projected cost and exits 4, and the route starts only the batches that rent nothing; a batch that rents starts only by its name, when the store's settings allow it; the route is for a person only and refuses while a runner or a GPU stage runs or past the ceiling",
   }),
   entry("pipeline.stop-waiting", "pipeline", "End the wait of a run for a rented machine", {
     pages: ["/activity"],

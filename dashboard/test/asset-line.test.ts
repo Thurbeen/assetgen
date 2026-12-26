@@ -320,7 +320,7 @@ test("a running version keeps its place while other reruns wait behind it", asyn
   rerun(at, { seed: 2, hold_until_file: go });
   rerun(at, { seed: 3 });
   rerun(at, { seed: 4 });
-  const running = spawn(process.execPath, [LAUNCHER, "--config", at.config, "batch", "run"], {
+  const running = spawn(process.execPath, [LAUNCHER, "--config", at.config, "batch", "run", "--all"], {
     env: at.world.env,
     stdio: "ignore",
   });

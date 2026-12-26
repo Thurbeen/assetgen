@@ -134,7 +134,7 @@ describe("thurcast status answers what runs, what waits and for whom, what faile
   });
 
   test("after its run the previews wait for the person, with the command that decides", () => {
-    assert.equal(thurcast(at, "batch", "run", "--json").code, 0);
+    assert.equal(thurcast(at, "batch", "run", "--all", "--json").code, 0);
     const status = statusOf(at);
     assert.deepEqual(status.waiting, [
       {
@@ -204,7 +204,7 @@ describe("thurcast status names every standing a batch can have", () => {
   test("a refused batch is listed with the reason", () => {
     const at = projectWithRules();
     queue(at, batch(at.world, "needs-bulk", ["urn"], [stage("concept", { storage: "bulk" })]));
-    thurcast(at, "batch", "run", "--json");
+    thurcast(at, "batch", "run", "--all", "--json");
     const refused = standingOf(statusOf(at), "needs-bulk");
     assert.equal(refused?.standing, "refused");
     assert.match(refused?.reason ?? "", /bulk/);
@@ -260,7 +260,7 @@ describe("thurcast status names every standing a batch can have", () => {
         [stage("concept", { gate: "owner" }), stage("shape", { needs: ["concept"] })],
       ),
     );
-    assert.equal(thurcast(at, "batch", "run", "--json").code, 0);
+    assert.equal(thurcast(at, "batch", "run", "--all", "--json").code, 0);
     assert.equal(standingOf(statusOf(at), "drafts")?.standing, "waiting for you");
     const { pipeline } = pipelineOf(at.world.store);
     savePipeline(at.world.store, {

@@ -3,6 +3,7 @@ import { NAME } from "../../core/src/compat.ts";
 import { usd } from "../../core/src/estimate.ts";
 import { runLines } from "../../core/src/runner/local.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
+import { leftOutLines, type ReadyBatch, type RunCommands } from "../../core/src/ready-batches.ts";
 import type { TitleOf } from "../../core/src/runner/titles.ts";
 import type { RunReport } from "../../core/src/runner/runner.ts";
 import type { Scope, summary } from "./api.ts";
@@ -65,7 +66,13 @@ export const settingsLines = ({ rental, access, configFile, roots }: Settings): 
 const UNREACHABLE = /^cannot reach the worker at (https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?)/;
 const IMAGE_WORKER = "klein";
 
-export type RunAnswer = RunReport & { fixes?: string[] };
+export type RunAnswer = RunReport & { started?: true; fixes?: string[]; left?: ReadyBatch[] };
+
+export const runCommandsIn = (scope: Scope, heldToTheAgentCap: boolean): RunCommands => ({
+  named: (batch) => commandIn(scope, `batch run ${batch}`),
+  allLocal: commandIn(scope, "batch run --all"),
+  heldToTheAgentCap,
+});
 
 export function withFixes(scope: Scope, report: RunReport): RunAnswer {
   const batches = new Map(readQueue(scope.config.store).map(({ batch }) => [batch.name, batch]));
@@ -83,4 +90,5 @@ export function withFixes(scope: Scope, report: RunReport): RunAnswer {
 export const runAnswerLines = (report: RunAnswer, titleOf: TitleOf): string[] => [
   ...runLines(report, titleOf),
   ...(report.fixes ?? []).map((fix) => `fix      ${fix}`),
+  ...leftOutLines(report.left ?? []),
 ];

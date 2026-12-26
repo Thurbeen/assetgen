@@ -6920,7 +6920,8 @@ a.line-step:hover b {
 }
 
 .batch-rows,
-.start-run-held {
+.start-run-held,
+.start-run-rented {
   display: grid;
   gap: 12px;
   margin: 0 0 16px;
@@ -6962,7 +6963,8 @@ a.line-step:hover b {
 .batch-row[data-standing="failed"] {
   --standing: var(--state-failed-ink);
 }
-.start-run-held li {
+.start-run-held li,
+.start-run-rented li {
   display: flex;
   gap: 12px;
   align-items: center;

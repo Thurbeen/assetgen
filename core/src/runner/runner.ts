@@ -76,6 +76,7 @@ import {
   WORKS_ON_THE_JOB,
 } from "./transport.ts";
 import { fileIn, jobsFolder, newFileIn } from "../bulk.ts";
+import { isAskedFor, type WhichBatches } from "./which-batches.ts";
 
 export type RunOptions = {
   store: string;
@@ -83,7 +84,7 @@ export type RunOptions = {
   gpu: GpuProbe;
   gpuLock: string;
   commit: string;
-  only?: string;
+  only?: WhichBatches;
   warn?: (message: string) => void;
   env?: NodeJS.ProcessEnv;
   onRentals?: (rentals: Rentals) => void;
@@ -371,9 +372,9 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
     queue.some((entry) => entry.batch.stages.some((stage) => stage.placement === "rented"))
   )
     await rentals.sweep(true, { mustAsk: false }, noBatchRuns);
-  const entries = queue.filter((entry) => options.only === undefined || entry.batch.name === options.only);
-  if (options.only !== undefined && entries.length === 0)
-    throw new Refusal(`no batch named ${options.only} is in the queue`);
+  const { only } = options;
+  const entries = queue.filter(({ batch }) => only === undefined || isAskedFor(batch, only));
+  if (typeof only === "string" && entries.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);
   const failed = new Map<string, string>();
   const ranKeys = new Set<string>();
   const held = new Map<string, string>();

@@ -53,7 +53,8 @@ describe("Assets: an asset shows the steps of its own runs", {
     const thrown = join(world.store, "_pipeline", "queue", "throw-1.json");
     writeFileSync(thrown, readFileSync(thrown, "utf8").replaceAll(/"placement":\s*"local"/g, '"placement": "rented"'));
     add("glaze-1", "mug", [stage("glaze", { params: { fail: "the kiln is cold" } })]);
-    cli(world, "run");
+    cli(world, "run", "--all");
+    cli(world, "run", "--batch", "throw-1");
     const config = join(tempDir("dashboard-asset-steps"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
     let base: string;

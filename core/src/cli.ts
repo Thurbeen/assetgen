@@ -12,11 +12,13 @@ import { fleetPublisher, silent } from "./runner/events.ts";
 import { adapterReport, DEFAULT_ROUND_EVERY, initLoop, type RoundTemplate } from "./adapters.ts";
 import { approveGate2, type BatchBTemplate } from "./gate-2.ts";
 import { approveWinner } from "./shape-tries.ts";
+import { EXIT_LISTED, leftOutLines, leftOutOfAllLocal, listingLines, listInsteadOfStarting } from "./ready-batches.ts";
 import { removedNoun } from "./removed-commands.ts";
 import { assertRunnerStore, initStore, readQueue, Refusal } from "./runner/queue.ts";
 import { queueBatch, resumeWithForecast, runLines, runLocally } from "./runner/local.ts";
 import { stopBatch } from "./runner/stop.ts";
 import { batchNamed, batchTitles, type TitleOf } from "./runner/titles.ts";
+import { ALL_LOCAL } from "./runner/which-batches.ts";
 import { queueLines, queueReport, statusLines, statusReport } from "./runner/status.ts";
 import { StoreUnreadable } from "./store.ts";
 import { BULK_ROOT_VARIABLE, bulkRootInConfig, projectsConfigFile, useBulkRoot } from "./bulk.ts";
@@ -35,8 +37,11 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   queue              list the batches in the queue by title; --batch takes that title or
                      the batch's name
   queue add FILE     check a batch file and put it in the queue
-  run [--batch NAME] run every job of the queued batches that can start; a job whose
-                     key already has a produced record is skipped
+  run                start nothing: list the batches that are ready, where each would run
+                     and what it would rent, and exit 4
+  run --batch NAME   run every job of that batch that can start; a job whose key already
+                     has a produced record is skipped. A batch that rents starts only so
+  run --all          run every ready batch that rents nothing, and name the ones left out
   run --wait-for-gpu wait and ask again while the provider has no machine of the GPU type
   run --dry-run      print what a run would rent, on which GPU type and at what projected
                      cost from the rentals.prices table; creates nothing and runs no job
@@ -89,9 +94,10 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
   --json         print the report as JSON
 
 exit: 0 done, 1 a job failed, a batch was refused or verify found a difference, 2 wrong usage
-      or a store that cannot be read, 3 the command itself crashed
+      or a store that cannot be read, 3 the command itself crashed, 4 run named no batch, so
+      it listed the ready ones and started nothing
 
-example: node core/src/cli.ts run --store ~/assets --json`;
+example: node core/src/cli.ts run --batch props-1 --store ~/assets --json`;
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
@@ -117,6 +123,7 @@ function options() {
         store: { type: "string" },
         bulk: { type: "string" },
         batch: { type: "string" },
+        all: { type: "boolean", default: false },
         seed: { type: "string" },
         try: { type: "string" },
         every: { type: "string" },
@@ -223,6 +230,15 @@ function titleOfBatch(): TitleOf {
   }
 }
 
+const RUN_COMMANDS = {
+  named: (batch: string) => `node core/src/cli.ts run --batch ${batch} --store ${store}`,
+  allLocal: `node core/src/cli.ts run --all --store ${store}`,
+  heldToTheAgentCap: true,
+};
+
+if (values.all && (command !== "run" || values.batch))
+  refuse("--all is for run without --batch: it starts every batch that rents nothing");
+
 const batchAsked = (nameOrTitle: string) => batchNamed(readQueue(store as string), nameOrTitle);
 
 async function main(): Promise<number> {
@@ -283,7 +299,10 @@ async function main(): Promise<number> {
   }
   if (command === "run" && rest.length === 0 && values["dry-run"]) {
     assertRunnerStore(store as string);
-    const { report, lines } = dryRun(store as string, values.batch && batchAsked(values.batch));
+    const { report, lines } = dryRun(
+      store as string,
+      values.batch ? batchAsked(values.batch) : values.all ? ALL_LOCAL : undefined,
+    );
     print(report, () => lines);
     return 0;
   }
@@ -306,16 +325,25 @@ async function main(): Promise<number> {
   }
   if (command === "run" && rest.length === 0) {
     assertRunnerStore(store as string);
+    if (!values.batch && !values.all) {
+      const listing = listInsteadOfStarting(store as string, RUN_COMMANDS);
+      print(listing, () => listingLines(listing));
+      return EXIT_LISTED;
+    }
     const report = await runLocally(
       store as string,
-      values.batch && batchAsked(values.batch),
+      values.batch ? batchAsked(values.batch) : ALL_LOCAL,
       (message) => console.error(`thurcast: ${message}`),
       {
         waitForGpu: values["wait-for-gpu"],
         startedBy: agentNamed(agentTask),
       },
     );
-    print(report, () => runLines(report, titleOfBatch()));
+    const left = values.all ? leftOutOfAllLocal(store as string, RUN_COMMANDS) : [];
+    print({ started: true, ...report, ...(values.all ? { left } : {}) }, () => [
+      ...runLines(report, titleOfBatch()),
+      ...leftOutLines(left),
+    ]);
     return report.ok ? 0 : EXIT_FAILED;
   }
   if (command === "final" && rest.length === 1 && rest[0] === "queue") {

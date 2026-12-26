@@ -170,7 +170,7 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
         })),
       ),
     );
-    await json("batch", "run");
+    await json("batch", "run", "--all");
     await json("review", "redo", "kettle", "r1", "concept", "--comment", "rounder");
     queue(batch(world, "make-barrow", ["barrow"], [stage("concept")]));
     queue(previews("previews-stopped", "r1", [{ id: "ladder", kind: "prop", params: {} }]));

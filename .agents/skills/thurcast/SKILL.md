@@ -11,7 +11,7 @@ Thurcast turns ideas into concept images and concept images into game-ready 3D m
 
 - Type `thurcast`. When it is not on the PATH, run `uv tool install --editable <checkout of the thurcast repository>` once, or type `uv run thurcast` inside that checkout.
 - Every command prints JSON when stdout is not a terminal; add `--text` for the lines a person reads, which are shorter. The work-folder commands of [references/stages.md](references/stages.md) always print JSON and take no `--text`. With JSON, an error is `{"error": "..."}` on stderr.
-- Exit codes: 0 done, 1 refused (the error says why and usually what to do), 2 wrong usage, 3 a crash.
+- Exit codes: 0 done, 1 refused (the error says why and usually what to do), 2 wrong usage, 3 a crash, 4 `batch run` named no batch: it listed what is ready and started nothing.
 - `thurcast capabilities --json` lists everything the tool can do with its command, and `thurcast <noun> <verb> --help` explains one. `thurcast --help` lists every noun with its verbs.
 - Commands act on the first project of the config; `--project ID` picks another. `thurcast project list` gives the ids.
 - Use only these commands. Never edit the files of the store, never call the page's HTTP routes, and never use `node core/src/cli.ts` unless a reference here names it. A reference says so when a step has no command yet: then the page, or the person, does it.
@@ -25,7 +25,8 @@ Thurcast turns ideas into concept images and concept images into game-ready 3D m
 5. One GPU stage runs at a time on this machine. Never start a second run while `status` shows one running.
 6. When the person says what is wrong with an asset, regenerate it ([references/regenerate.md](references/regenerate.md)). Do not write a new batch or stage for it.
 7. Nothing is defined first, and no stage is ever written for one use. Run a step through thurcast, with `thurcast batch add FILE --title TEXT` or `thurcast step run`, and it is recorded; `thurcast asset steps ASSET --text` says what ran.
-8. When a command is refused, read its error: it names what is missing. Fix that, do not retry blindly.
+8. Always name the batch you start: `thurcast batch run BATCH`. Without a name it starts nothing and lists the ready batches with their cost (exit 4, `"started": false`). `thurcast batch run --all` starts every ready batch that rents nothing: only when the person asked for all of them. A batch that rents starts only by its name, one at a time, after the person agreed to its cost.
+9. When a command is refused, read its error: it names what is missing. Fix that, do not retry blindly.
 
 ## Where to read next
 

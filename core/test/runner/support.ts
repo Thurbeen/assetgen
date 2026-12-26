@@ -14,7 +14,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Batch, RunnerEvent } from "../../src/runner/schema.ts";
+import { readQueue } from "../../src/runner/queue.ts";
+import type { Batch, QueueEntry, RunnerEvent } from "../../src/runner/schema.ts";
+import { rentsAMachine } from "../../src/runner/which-batches.ts";
 import type { StageRecord } from "../../src/documents.ts";
 import type { GpuProbe } from "../../src/runner/gpu.ts";
 
@@ -146,10 +148,34 @@ export function batch(
   };
 }
 
+const picksBatches = (args: string[]) => args.some((arg) => ["--batch", "--all", "--dry-run"].includes(arg));
+
+export function batchesToRun(store: string): { all: true } | { batch: string } {
+  let queue: QueueEntry[];
+  try {
+    queue = readQueue(store);
+  } catch {
+    return { all: true };
+  }
+  if (!queue.some(({ batch }) => rentsAMachine(batch))) return { all: true };
+  const notStopped = queue.filter(({ state }) => state !== "stopped");
+  const open = notStopped.filter(({ state }) => state !== "done");
+  const [only, ...others] = [open, notStopped, queue].find((entries) => entries.length > 0) ?? [];
+  if (!only || others.length)
+    throw new Error("several batches wait and one of them rents: name the batch this test runs");
+  return { batch: only.batch.name };
+}
+
+function withItsBatches(world: World, args: string[]): string[] {
+  if (args[0] !== "run" || picksBatches(args)) return args;
+  const chosen = batchesToRun(world.store);
+  return ["run", ...("all" in chosen ? ["--all"] : ["--batch", chosen.batch]), ...args.slice(1)];
+}
+
 export type CliResult = { code: number | null; stdout: string; stderr: string };
 
 export function cli(world: World, ...args: string[]): CliResult {
-  const done = spawnSync(process.execPath, [CLI, ...args, "--store", world.store], {
+  const done = spawnSync(process.execPath, [CLI, ...withItsBatches(world, args), "--store", world.store], {
     env: world.env,
     encoding: "utf8",
     timeout: 300_000,
@@ -174,7 +200,7 @@ export function cliStart(world: World, ...args: string[]) {
 }
 
 export function cliStartWith(world: World, env: NodeJS.ProcessEnv, ...args: string[]) {
-  const child = spawn(process.execPath, [CLI, ...args, "--store", world.store], {
+  const child = spawn(process.execPath, [CLI, ...withItsBatches(world, args), "--store", world.store], {
     env: { ...world.env, ...env },
     stdio: "ignore",
   });

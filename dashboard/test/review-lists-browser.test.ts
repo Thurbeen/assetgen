@@ -206,7 +206,7 @@ describe("Review counts from the store and lists what is decided and what failed
     await browser.clickAt(`${row(BROKEN)} ${action("start-run")}`);
     await browser.until(DIALOG, "the confirmation of a run");
     await cancel();
-    assert.deepEqual(await browser.evaluate("window.starts"), [JSON.stringify({ dry_run: true })]);
+    assert.deepEqual(await browser.evaluate("window.starts"), [JSON.stringify({ dry_run: true, batch: "icons-1" })]);
     assert.equal(started(world).length, jobs);
   });
 

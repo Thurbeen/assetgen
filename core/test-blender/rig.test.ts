@@ -109,7 +109,7 @@ before(
       addBatch(world, rigBatch({ id: "saddled-rider", kind: "meeple" }, "saddled_rider_model.py", "beetle-rider")).code,
       0,
     );
-    const done = spawnSync(process.execPath, [CLI, "run", "--json", "--store", world.store], {
+    const done = spawnSync(process.execPath, [CLI, "run", "--all", "--json", "--store", world.store], {
       env: world.env,
       encoding: "utf8",
       timeout: RIG_RUN_TIMEOUT_MS,

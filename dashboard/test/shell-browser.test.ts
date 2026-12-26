@@ -186,7 +186,7 @@ describe("the shell, its navigation and its states", {
       assert.match(empty, /batch add/);
       const fresh = await firstUseText("fresh");
       assert.match(fresh, /nothing has run/);
-      assert.match(fresh, /batch run --project fresh/);
+      assert.match(fresh, /batch run --all --project fresh/);
       await browser.open(`${firstUse.base}/p/between/pipeline`, "document.querySelector('.pipeline-lower')");
       const shown = await browser.evaluate<boolean>("document.querySelector('.first-use') !== null");
       assert.equal(shown, false, "a queued asset that ran before");
