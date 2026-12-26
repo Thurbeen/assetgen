@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { StepsReport } from "../../src/steps.ts";
 import { stepsReport } from "../../src/steps.ts";
+import { readWaits } from "../../src/rental/waiting.ts";
 import { addBatch, cli, cliJson, cliStart, until, type World } from "../runner/support.ts";
 import type { DryRun } from "../../src/rental/dry-run.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
@@ -12,10 +13,12 @@ import {
   enabled,
   fakeKeychain,
   instanceRecords,
+  PRICE_PER_HOUR,
   type Provider,
   RTX_4090,
   rentalWorld,
   rentedBatch,
+  rentedWorker,
   type RentalSettings,
   startProvider,
   writeAccountSettings,
@@ -277,6 +280,30 @@ test("a stop asked for during an attempt that fails for another reason does not 
   await run.exited;
   assert.ok((await attempts()).includes(402));
   assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);
+});
+
+test("a stop that arrives after the batch it was meant for is over leaves the wait of the next one alone", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { refuse_create: NO_STOCK });
+  writeSettings(world, enabled(provider, SOON));
+  const cheap = { workers: { gpu: rentedWorker({ max_price_per_hour: PRICE_PER_HOUR }) } };
+  addBatch(world, rentedBatch("b1", ["anvil"], {}, cheap));
+  addBatch(world, rentedBatch("b2", ["barrel"]));
+  const run = cliStart(world, "run", "--wait-for-gpu");
+  await until(() => waitsFor(world, "b1"), "the first batch to wait");
+
+  const meantFor = readWaits(world.store);
+  const dearer = PRICE_PER_HOUR + 1;
+  await provider.behave({ prices: { [RTX_4090]: { secure: dearer, community: dearer } } });
+  await until(() => waitsFor(world, "b2"), "the second batch to wait");
+  for (const stop of [JSON.stringify(meantFor), "", "[null]"]) {
+    writeFileSync(join(world.store, "_pipeline", "rentals", "stop-waiting"), stop);
+    const before = await asked(provider);
+    await until(async () => run.child.exitCode !== null || (await asked(provider)) >= before + 4, "more attempts");
+    assert.equal(waitsFor(world, "b2"), true, stop);
+  }
+  assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
+  assert.equal(await run.exited, 1);
 });
 
 test("a machine a killed runner left is deleted before a run waits, even when the first deletion fails", async (t) => {
