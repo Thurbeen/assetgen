@@ -112,7 +112,7 @@ export const replacedRow = (image: ReplacedImage, shown: { picture: string; when
 
 export const leftOutLine = (count: number, href: string) =>
   count
-    ? `<p class="note rv-left-out">${count} replaced ${count === 1 ? "version is" : "versions are"} left out. <a data-nav href="${esc(href)}">Show ${count === 1 ? "it" : "them"}</a></p>`
+    ? `<p class="note rv-left-out">${count} ${count === 1 ? "result is" : "results are"} left out. <a data-nav href="${esc(href)}">Show ${count === 1 ? "it" : "them"}</a></p>`
     : "";
 
 export const listRows = (label: string, rows: string[]) =>

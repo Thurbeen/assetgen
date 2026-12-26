@@ -610,7 +610,10 @@ describe("every step of every run, through the dashboard", () => {
     try {
       for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/gate2/review?asset=scout`, "document.querySelector('.inbox-detail')");
+        await browser.open(
+          `${base}/p/gate2/review?asset=scout&batch=a1&stage=cutout`,
+          "document.querySelector('.inbox-detail')",
+        );
         await browser.until(`document.querySelector('${card}')`, `${viewport.name}: the gate 2 card`);
         assert.deepEqual(
           await browser.evaluate<string[]>(
@@ -669,7 +672,10 @@ describe("every step of every run, through the dashboard", () => {
     try {
       for (const viewport of VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-360")) {
         await browser.viewport(viewport);
-        await browser.open(`${base}/p/tries/review?asset=scout`, "document.querySelector('.inbox-detail')");
+        await browser.open(
+          `${base}/p/tries/review?asset=scout&batch=b-scout&stage=winner`,
+          "document.querySelector('.inbox-detail')",
+        );
         await browser.until(`document.querySelector('${card}')`, `${viewport.name}: the winner card`);
         assert.deepEqual(
           await browser.evaluate<string[]>(

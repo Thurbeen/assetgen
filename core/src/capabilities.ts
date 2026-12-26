@@ -178,7 +178,7 @@ export const CAPABILITIES: Capability[] = [
     pages: ["/review"],
     file: REVIEWS_FILE,
     commands: [
-      "review approve ASSET ROUND STAGE [--seed N] [--try N]",
+      "review approve ASSET ROUND STAGE [--comment TEXT] [--seed N] [--try N|best]",
       "review redo ASSET ROUND STAGE --comment TEXT",
       "review pass ASSET ROUND STAGE",
     ],

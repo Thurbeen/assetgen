@@ -56,7 +56,7 @@ const standingOf = (run: LocatedRun) =>
   run.steps
     .map(
       ({ label, chip, error, notAsked }) =>
-        `${label} ${notAsked ? notAsked.why : chip.replaceAll("-", " ")}${error ? ` (${firstLine(error)})` : ""}`,
+        `${label} ${notAsked ? [notAsked.why, notAsked.because, notAsked.next].filter(Boolean).join(": ") : chip.replaceAll("-", " ")}${error ? ` (${firstLine(error)})` : ""}`,
     )
     .join(", ") + (run.stop ? `; stopped: ${run.stop}` : "");
 

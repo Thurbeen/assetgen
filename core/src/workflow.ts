@@ -1,3 +1,4 @@
+import { isNotContinued } from "./review-asks.ts";
 import { type AdapterLoopReport, adapterReport } from "./adapters.ts";
 import type { ProjectConfig } from "./project/schema.ts";
 import type { RentalInstance } from "./rentals-report.ts";
@@ -96,6 +97,8 @@ function current(run: Run): { step: Step; status: PositionStatus } | undefined {
   if (waiting) return { step: waiting, status: "waits-on-user" };
   const running = open.find((step) => step.state === "running");
   if (running) return { step: running, status: "running" };
+  const notContinued = run.steps.find((step) => step.notAsked && isNotContinued(step.notAsked));
+  if (notContinued) return { step: notContinued, status: "stopped" };
   const queued = open[0];
   return queued && { step: queued, status: "queued" };
 }

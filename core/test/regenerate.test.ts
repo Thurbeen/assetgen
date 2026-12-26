@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Manifest } from "../src/documents.ts";
@@ -272,4 +272,50 @@ test("a step that takes thousands of files by the names they had is planned at o
   const took = performance.now() - started;
   assert.equal(series?.kind === "runnable" && series.inputs.length, files.length);
   assert.ok(took < 1500, `planning took ${Math.round(took)} ms`);
+});
+
+const approveIt = (world: World, step: string) =>
+  review(world, [
+    {
+      asset: "lantern",
+      stage: step,
+      decision: "approved",
+      outputs: manifestOf(world).rounds.r1?.stages[step]?.outputs ?? {},
+    },
+  ]);
+
+test("a kept cutout that nobody chose is refused, and starts nothing", () => {
+  const world = makeWorld();
+  queue(world, "b1", [
+    stage("cutout", { gate: "owner", params: { files: ["front.cutout.png"] } }),
+    stage("shape", { ...drawn(4), needs: ["cutout"] }),
+  ]);
+  run(world, "b1");
+  approveIt(world, "cutout");
+  run(world, "b1");
+  writeFileSync(`${world.store}/_pipeline/reviews.json`, JSON.stringify({ version: 2, entries: [] }));
+
+  assert.throws(() => regenerate(world, { from: "shape" }), /Cutout of lantern is kept and it is checked/);
+});
+
+test("a kept picture that waits is refused, and the 3D approval of its version settles it", () => {
+  const world = makeWorld();
+  queue(world, "b1", [
+    stage("picture", { params: { files: ["picture.png"] } }),
+    stage("game", { needs: ["picture"], params: { files: ["game.glb"], seed: 4, draws_from: ["seed"] } }),
+  ]);
+  run(world, "b1");
+  const file = `${world.store}/_pipeline/queue/b1.json`;
+  const entry = JSON.parse(readFileSync(file, "utf8"));
+  entry.batch.stages[0].gate = "owner";
+  writeFileSync(file, JSON.stringify(entry));
+  assert.throws(() => regenerate(world, { from: "game" }), /Picture of lantern is kept and it is checked/);
+
+  approveIt(world, "game");
+  run(world, regenerate(world, { from: "game" }));
+
+  assert.deepEqual(recordsOf(world), [
+    [1, "picture checked", "game approved"],
+    [2, "picture kept", "game checked"],
+  ]);
 });

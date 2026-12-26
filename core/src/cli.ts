@@ -2,7 +2,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { envVar, NAME } from "./compat.ts";
-import { decidedBy } from "./decided-by.ts";
+import { chosenBy } from "./own-choice.ts";
 import { forecastLines, forecastOf } from "./estimate.ts";
 import { agentNamed, COMMAND_LINE_AGENT, takeRunStarter } from "./run-starter.ts";
 import { ContractError } from "./contract.ts";
@@ -73,10 +73,10 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      defaults; --hold and --revision as for final queue
   final report --batch NAME
                      each final image with its preview, seed, reviewer and measured cost
-  gate-2 approve ASSET ROUND TEMPLATE --seed N [--by NAME]
+  gate-2 approve ASSET ROUND TEMPLATE --seed N --comment WHY
                      approve the cutouts of gate 2, keep HQ seed N, and queue batch B
                      from the TEMPLATE file (a batch without assets) with that seed only
-  winner approve ASSET ROUND [--try N] [--by NAME]
+  winner approve ASSET ROUND [--try N|best] --comment WHY
                      approve the shape try that batch B textures: the try whose silhouette
                      best matches the approved views, or try N when given
   adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
@@ -134,7 +134,7 @@ function options() {
         revision: { type: "string" },
         hold: { type: "boolean", default: false },
         "as-written": { type: "boolean", default: false },
-        by: { type: "string" },
+        comment: { type: "string" },
         reason: { type: "string" },
         "dry-run": { type: "boolean", default: false },
         "wait-for-gpu": { type: "boolean", default: false },
@@ -356,12 +356,13 @@ async function main(): Promise<number> {
       asset,
       round,
       seed,
-      by: values.by ?? decidedBy(agentTask),
+      by: chosenBy(agentTask, values.comment),
+      comment: values.comment ?? "",
       batchB: readBatchFile(template) as BatchBTemplate,
       agentTask,
     });
     print({ approved: asset, seed, queued: queued.batch.name, ...forecastOf(answer) }, () => [
-      `gate 2 of ${asset} approved, seed ${seed} kept: batch ${queued.batch.name} queued`,
+      `gate 2 of ${asset} approved, seed ${seed} kept: batch ${queued.batch.name} ${queued.state}`,
       ...forecastLines(answer),
     ]);
     return 0;
@@ -389,17 +390,18 @@ async function main(): Promise<number> {
   }
   if (command === "winner" && rest.length === 3 && rest[0] === "approve") {
     const [, asset, round] = rest as [string, string, string];
-    if (values.try !== undefined && !/^[1-9][0-9]*$/.test(values.try))
+    if (values.try !== undefined && values.try !== "best" && !/^[1-9][0-9]*$/.test(values.try))
       refuse(`--try ${values.try} is not a try number`);
     const { winner, queued, ...answer } = approveWinner(store as string, {
       asset,
       round,
-      pick: values.try === undefined ? undefined : Number(values.try),
-      by: values.by ?? decidedBy(agentTask),
+      pick: values.try === undefined || values.try === "best" ? undefined : Number(values.try),
+      by: chosenBy(agentTask, values.comment),
+      comment: values.comment ?? "",
       agentTask,
     });
     print({ approved: asset, winner, queued: queued.batch.name, ...forecastOf(answer) }, () => [
-      `the winner of ${asset} approved: try ${winner} is textured in batch ${queued.batch.name}`,
+      `the winner of ${asset} approved: try ${winner} goes to the texture of batch ${queued.batch.name}, which is ${queued.state}`,
       ...forecastLines(answer),
     ]);
     return 0;

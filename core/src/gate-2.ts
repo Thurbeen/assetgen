@@ -6,7 +6,7 @@ import { addToQueue, batchProblems, readQueue, Refusal, writeEntry } from "./run
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { recordReview } from "./runner/reviews.ts";
 import { GATE_2_STAGE, seedOf, TRY_INPUT } from "./seeds.ts";
-import { texturedTry } from "./shape-tries.ts";
+import { texturedTry } from "./textured-try.ts";
 import type { Batch, QueueEntry } from "./runner/schema.ts";
 import { HQ_SEEDS } from "./workers/klein/index.ts";
 
@@ -35,7 +35,7 @@ export function approveGate2(
   store: string,
   { asset, round, seed, by, comment, batchB, agentTask }: Gate2Approval,
 ): { review: Review; queued: QueueEntry } & StartForecast {
-  const textured = texturedTry(store, asset);
+  const textured = texturedTry(loadManifest(store, asset));
   if (textured)
     throw new Refusal(
       `the texture of ${asset} already ran for ${textured}: gate 2 cannot change the seed now, since exactly one texture job runs per asset`,
@@ -98,7 +98,11 @@ export function approveGate2(
     { choosesOne: true },
   );
   if (!earlier) return { review, queued: addToQueue(store, batch, "batch B"), ...forecast };
-  const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };
+  const queued: QueueEntry = {
+    ...(earlier.state === "stopped" ? earlier : { version: 2, state: "queued" }),
+    added_at: new Date().toISOString(),
+    batch,
+  };
   writeEntry(store, queued);
   return { review, queued, ...forecast };
 }

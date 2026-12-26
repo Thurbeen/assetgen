@@ -180,10 +180,7 @@ describe("the workflow view", () => {
       waiting("gate-1").map((w) => [w.asset, w.url]),
       [["kettle", "/p/demo/activity?run=kettle%7Cb1"]],
     );
-    assert.deepEqual(
-      waiting("gate-2").map((w) => [w.asset, w.candidates]),
-      [["lamp", 2]],
-    );
+    assert.deepEqual(waiting("gate-2"), []);
     assert.equal(report.rentals.warning, true);
     const adapters = report.lanes.find((lane) => lane.id === "adapters")?.adapters ?? [];
     assert.deepEqual(
@@ -202,7 +199,7 @@ describe("the workflow view", () => {
     const summary = (await (await fetch(`${base}/p/demo/api/summary`)).json()) as {
       counts: { states: Record<string, number> };
     };
-    assert.equal(summary.counts.states["waiting-for-you"], 2, "the nav count is what the gate cards list");
+    assert.equal(summary.counts.states["waiting-for-you"], 1, "the nav count is what the gate cards list");
   });
 
   const graph = async (): Promise<Graph> => {
@@ -249,7 +246,7 @@ describe("the workflow view", () => {
     );
     const at = (id: string) => nodes.find((node) => node.id === id) as GraphNode;
     assert.equal(at("gate-1").counts["waiting-for-you"], 1);
-    assert.equal(at("gate-2").counts["waiting-for-you"], 1);
+    assert.equal(at("gate-2").counts["waiting-for-you"], 0);
     assert.equal(at("polish").counts.failed, 1);
     assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle&batch=b1");
     assert.equal(at("gate-1").links.review, "/p/demo/assets?filter=all&assets=kettle");

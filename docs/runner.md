@@ -110,7 +110,7 @@ The runner sets `running`, `failed`, `produced` and `checked`. A result can carr
 
 ### Reviews
 
-A review entry decides the output files it names, each with the sha256 that was reviewed. The latest entry per file wins.
+A review entry decides the output files it names, each with the sha256 that was reviewed. The latest entry per file wins. `by` is `owner`, `owner, through NAME` for a decision an agent recorded for the person, or the name of the agent alone for its own choice between the two decisions, with the reason in `comment`. The runner writes no review. A person decides at most two things about an asset: its picture, and its 3D result ([what Review asks for](pipeline.md#what-review-asks-for)).
 
 | A stage is | When |
 | --- | --- |

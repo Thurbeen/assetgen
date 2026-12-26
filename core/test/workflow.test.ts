@@ -73,17 +73,14 @@ describe("the workflow: where each asset stands and what waits on the user", () 
       return found && { lane: found.lane, stage: found.stage, status: found.status, gate: found.gate };
     };
     assert.deepEqual(at("kettle"), { lane: "previews", stage: "preview", status: "waits-on-user", gate: "gate-1" });
-    assert.deepEqual(at("lamp"), { lane: "cutout", stage: "cutout", status: "waits-on-user", gate: "gate-2" });
+    assert.deepEqual(at("lamp"), { lane: "cutout", stage: "cutout", status: "stopped", gate: undefined });
     assert.deepEqual(at("crate"), { lane: "batch-a", stage: "concept", status: "failed", gate: undefined });
     assert.deepEqual(at("stool"), { lane: null, stage: null, status: "done", gate: undefined });
   });
 
-  test("an asset with two unpicked seeds waits on the user at gate 2", () => {
+  test("an asset with two unpicked seeds asks nobody", () => {
     const gate2 = workflowReport(world.store).gates.find((gate) => gate.id === "gate-2");
-    assert.deepEqual(
-      gate2?.waiting.map(({ asset, stage, candidates }) => ({ asset, stage, candidates })),
-      [{ asset: "lamp", stage: "cutout", candidates: 2 }],
-    );
+    assert.deepEqual(gate2?.waiting, []);
     const gate1 = workflowReport(world.store).gates.find((gate) => gate.id === "gate-1");
     assert.deepEqual(
       gate1?.waiting.map((w) => w.asset),
@@ -115,7 +112,7 @@ describe("the workflow: where each asset stands and what waits on the user", () 
     writeFileSync(join(world.store, "stool", "cutout", "r1", "seed-1.png"), "changed by hand");
     assert.deepEqual(
       { stage: position("stool")?.stage, status: position("stool")?.status, gate: position("stool")?.gate },
-      { stage: "cutout", status: "waits-on-user", gate: "gate-2" },
+      { stage: "cutout", status: "stopped", gate: undefined },
     );
   });
 });

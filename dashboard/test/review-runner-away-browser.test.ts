@@ -19,7 +19,9 @@ describe("A page whose main action cannot run", {
 
   before(async () => {
     const config = join(tempDir("dashboard-runner-away"), "dashboard.json");
-    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: liveStore().store }] }));
+    const { store } = liveStore();
+    writeFileSync(join(store, "_pipeline", "approvals.json"), JSON.stringify({ version: 1, entries: [] }));
+    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store }] }));
     dashboard = await startDashboard(["--config", config]);
     browser = await Browser.launch(chromium as string);
   });

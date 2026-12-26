@@ -4969,7 +4969,7 @@ function stageTable(report: StepsReport): string {
           review: 0,
         };
         if (step.kind === "stage") counts[step.chip] += 1;
-        else if (awaitsReview(run.steps, step)) counts.review += 1;
+        else if (step.gate !== "qa" && awaitsReview(run.steps, step)) counts.review += 1;
         else if (step.chip === "failed") counts.failed += 1;
         stages.set(step.stage, counts);
       }
@@ -6431,8 +6431,8 @@ function replacedList(): string {
     }),
   );
   const back = `<a class="btn ghost" data-nav href="${esc(routeHref("inbox", typeAsked()))}">${icon("back")} Back to the queue</a>`;
-  const count = `<p class="rv-counts">${rows.length} replaced ${rows.length === 1 ? "version" : "versions"}, newest first. None is approved or rejected.</p>`;
-  return `${head(count)}<div class="rv-switches">${reviewTypes()}${back}</div>${rows.length ? listRows("Replaced versions", rows) : ""}`;
+  const count = `<p class="rv-counts">${rows.length} ${rows.length === 1 ? "result" : "results"} left out, newest first. None is approved or rejected.</p>`;
+  return `${head(count)}<div class="rv-switches">${reviewTypes()}${back}</div>${rows.length ? listRows("Results left out", rows) : ""}`;
 }
 
 function inboxView(): string {

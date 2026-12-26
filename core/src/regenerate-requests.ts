@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { parse } from "./contract.ts";
 import { writeJsonAtomic } from "./runner/files.ts";
 import { lock } from "./runner/lock.ts";
-import { PIPELINE, Refusal } from "./runner/queue.ts";
+import { PIPELINE } from "./runner/pipeline-folder.ts";
+import { Refusal } from "./runner/queue.ts";
 import { type RegenerateRequest, RegenerateRequests } from "./schema/regenerate.ts";
 import { readJson } from "./store.ts";
 

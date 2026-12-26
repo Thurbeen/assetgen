@@ -1,20 +1,11 @@
 import { createHash } from "node:crypto";
-import { WILL_RUN } from "./added-model.ts";
 import type { Manifest, StageRecord } from "./documents.ts";
 import { own } from "./runner/files.ts";
-import {
-  asRecorded,
-  entryProblems,
-  GATE_NEEDS,
-  planBatch,
-  RANK,
-  type Reviewed,
-  type StagePlan,
-  type Todo,
-} from "./runner/plan.ts";
-import type { GatedSteps } from "./review-asks.ts";
+import { asRecorded, planBatch, type Reviewed, type StagePlan, type Todo } from "./runner/plan.ts";
 import { Refusal } from "./runner/queue.ts";
-import type { QueueEntry } from "./runner/schema.ts";
+import type { BatchState, QueueEntry } from "./runner/schema.ts";
+
+export const WILL_RUN = new Set<BatchState>(["queued", "running", "waiting"]);
 
 const NOT_MADE_YET = createHash("sha256").update("not made yet").digest("hex");
 
@@ -33,7 +24,7 @@ const assumedMade = ({ batch, key, identity, stage, round }: StagePlan & Todo): 
   run: { batch: batch.name },
 });
 
-function jobsOf(store: string, { batch }: QueueEntry, manifest: Manifest, decisions: Reviewed["decisions"]) {
+export function jobsOf(store: string, { batch }: QueueEntry, manifest: Manifest, decisions: Reviewed["decisions"]) {
   const forThisAsset = { ...batch, assets: batch.assets.filter(({ id }) => id === manifest.id) };
   try {
     return planBatch(store, forThisAsset, new Map([[manifest.id, manifest]]), decisions, new Map(), asRecorded);
@@ -104,25 +95,3 @@ export const withQueuedWork = (
       ),
     manifest,
   );
-
-export function gatedSteps(
-  store: string,
-  manifest: Manifest,
-  decisions: Reviewed["decisions"],
-  entries: QueueEntry[],
-): GatedSteps {
-  const gated = entries
-    .filter(({ batch }) => entryProblems(store, batch).length === 0)
-    .flatMap((entry) =>
-      jobsOf(store, entry, manifest, decisions).flatMap((plan) => {
-        if (plan.kind !== "done" || RANK[plan.record.state] < RANK.checked) return [];
-        const gate = entry.batch.stages.find(({ stage }) => stage === plan.stage)?.gate ?? "checks";
-        const isSettled = RANK[plan.record.state] >= RANK[GATE_NEEDS[gate]];
-        return [{ round: plan.round, stage: plan.stage, isSettled, isStopped: entry.state === "stopped" }];
-      }),
-    );
-  return {
-    waiting: gated.filter(({ isSettled, isStopped }) => !isSettled && !isStopped),
-    settled: gated.filter(({ isSettled }) => isSettled),
-  };
-}

@@ -4,8 +4,9 @@ import type { RentalWait } from "./rental/schema.ts";
 import type { RentalsReport } from "./rentals-report.ts";
 import { typeOfStage } from "./result-type.ts";
 import { batchesOnHold, HELD_FOR_RELEASE } from "./runner/hold.ts";
+import { isNotContinued } from "./review-asks.ts";
 import type { AssetSteps, Run, Step } from "./steps.ts";
-import { waitsForAPerson } from "./undecided.ts";
+import { waitsInReview } from "./undecided.ts";
 import type { NodeState } from "./workflow-graph.ts";
 
 export type Standing =
@@ -52,7 +53,7 @@ export type BatchRow = BatchStanding & {
 };
 
 export type Waiting = {
-  for: "you";
+  for: "you" | "QA";
   what: string;
   batch?: string;
   asset?: string;
@@ -101,10 +102,12 @@ export const isFailedCheck = (rows: Placed[], row: Placed) =>
 export const isFailed = (rows: Placed[], row: Placed) =>
   (row.step.kind === "stage" && row.step.state === "failed") || isFailedCheck(rows, row);
 
+const decider = ({ gate }: ReportStep) => (gate === "qa" ? ("QA" as const) : ("you" as const));
+
 function decisionOf({ asset, run, step }: Placed): Waiting {
   const { stage } = step;
   const round = step.round ?? run.round;
-  const about = { for: "you" as const, batch: run.batch, asset, round, stage };
+  const about = { for: decider(step), batch: run.batch, asset, round, stage };
   if (stage === PREVIEW_STAGE)
     return { ...about, what: "pick a design", next: `${NAME} gate pick ${asset} ${round} DESIGN` };
   if (step.gate === "qa")
@@ -268,8 +271,22 @@ function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Sta
   }
   const failed = batch.filter((row) => isFailed(rows, row));
   if (failed.length) return failedStand(name, rows, failed, runnerWorks);
-  if (waiting.some((each) => each.batch === name)) return { standing: "waiting for you", step: "review" };
+  const decisions = waiting.filter((each) => each.batch === name);
+  if (decisions.some((each) => each.for === "you")) return { standing: "waiting for you", step: "review" };
+  const [forQa] = decisions;
+  if (forQa) return { standing: "on hold", reason: "waits for a QA review", next: forQa.next };
   if (batch.some(({ step }) => step.kind === "stage" && step.chip === "queued")) return queued(name, runnerWorks);
+  const notContinued = batch.filter(({ step }) => step.notAsked && isNotContinued(step.notAsked));
+  const first = notContinued[0]?.step.notAsked;
+  if (first) {
+    const assets = [...new Set(notContinued.map(({ asset }) => asset))];
+    const which = assets.length > 1 ? `: ${assets.join(", ")}` : "";
+    return {
+      standing: "on hold",
+      reason: [`${first.why}${which}`, first.because].filter(Boolean).join("; "),
+      ...(first.next ? { next: first.next } : {}),
+    };
+  }
   const heldBack = batch.filter(({ step }) => step.chip === "blocked" || step.chip === "waiting-for-you");
   const [blocked] = heldBack;
   if (blocked && heldBack.some(({ step }) => !step.notAsked))
@@ -297,20 +314,23 @@ export const rowsOf = <Report extends StandingReport>(report: Report): PlacedIn<
   report.assets.flatMap((asset) => latestOfEachStep<Report>(asset));
 
 export const decisionsIn = (rows: Placed[]): Waiting[] =>
-  rows.filter(({ run, step }) => waitsForAPerson(run, step)).map(decisionOf);
+  rows.filter(({ run, step }) => waitsInReview(run, step)).map(decisionOf);
 
 export function decisionsInEveryRun(report: StandingReport): Waiting[] {
   const waiting = report.assets.flatMap(({ id, runs }) =>
     runs.flatMap((run) =>
       run.steps
-        .filter((step) => waitsForAPerson(run, step))
+        .filter((step) => waitsInReview(run, step))
         .map((step) => ({ type: typeOfStage(run.steps, step.stage), decision: decisionOf({ asset: id, run, step }) })),
     ),
   );
   const eachStepOnce = new Map(
     waiting.map((each) => [`${each.decision.asset}|${each.decision.round}|${each.decision.stage}`, each]),
   );
-  const byQuestion = Map.groupBy(eachStepOnce.values(), ({ type, decision }) => `${decision.asset}|${type}`);
+  const byQuestion = Map.groupBy(
+    eachStepOnce.values(),
+    ({ type, decision }) => `${decision.for}|${decision.asset}|${type}`,
+  );
   return [...byQuestion.values()].flatMap(([first]) => (first ? [first.decision] : []));
 }
 

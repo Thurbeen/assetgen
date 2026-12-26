@@ -21,6 +21,7 @@ import {
   regeneratedPlacement,
   roundToRedraw,
 } from "../versions.ts";
+import { isAnAgentsChoice } from "../decided-by.ts";
 import { type Executor, executorOf, storageProblems, writesTo } from "./stage-settings.ts";
 
 export const RANK: Record<StageState, number> = {
@@ -114,24 +115,37 @@ export function readReviews(store: string): Review[] {
   return existsSync(path) ? parseReviews(readJson(path), path).entries : [];
 }
 
-export function reviewedManifest(store: string, asset: string): Manifest | undefined {
+export type ReviewedAsset = Pick<Reviewed, "decisions"> & { manifest: Manifest };
+
+export function reviewedAsset(store: string, asset: string): ReviewedAsset | undefined {
   const stored = loadManifest(store, asset);
   if (!stored) return undefined;
   const manifest = withItsOwnRecords(stored);
-  applyReviews(store, new Map([[asset, manifest]]), readReviews(store));
-  return manifest;
+  const { decisions } = applyReviews(store, new Map([[asset, manifest]]), readReviews(store));
+  return { manifest, decisions };
 }
+
+export const reviewedManifest = (store: string, asset: string): Manifest | undefined =>
+  reviewedAsset(store, asset)?.manifest;
 
 export type HashOf = (path: string, recorded: string) => string | undefined;
 
 export const asRecorded: HashOf = (_path, recorded) => recorded;
 
-export type Decision = { state: StageState; comment: string; note?: string; requestedAt?: string; answeredBy?: string };
+export type Decision = {
+  state: StageState;
+  comment: string;
+  note?: string;
+  requestedAt?: string;
+  answeredBy?: string;
+  chosenBy?: string;
+};
 
 function decide(store: string, asset: string, record: StageRecord, entries: Review[], hashOf: HashOf): Decision {
   const decisions: (Review["decision"] | undefined)[] = [];
   const comments = new Set<string>();
   const notes: string[] = [];
+  const agents = new Set<string>();
   let requestedAt: string | undefined;
   for (const [path, produced] of Object.entries(record.outputs)) {
     const latest = entries.findLast((entry) => path in entry.outputs);
@@ -141,6 +155,7 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     else if (latest && hashOf(fileIn(store, `${asset}/${path}`), produced) !== produced) voided("changed");
     else if (latest) {
       decisions.push(latest.decision);
+      if (isAnAgentsChoice(latest)) agents.add(latest.by);
       if (latest.decision === "redo" && latest.comment) comments.add(latest.comment);
       if (latest.decision === "redo" && (!requestedAt || Date.parse(latest.at) > Date.parse(requestedAt)))
         requestedAt = latest.at;
@@ -153,7 +168,8 @@ function decide(store: string, asset: string, record: StageRecord, entries: Revi
     decisions.length > 0 && decisions.every((decision) => decision !== undefined && allowed.includes(decision));
   if (decisions.includes("redo") && requestedAt)
     return { state: "redo", comment: [...comments].join("; "), requestedAt, ...note };
-  if (all("approved")) return { state: "approved", comment: "", ...note };
+  const chosen = agents.size ? { chosenBy: [...agents].join(", ") } : {};
+  if (all("approved")) return { state: "approved", comment: "", ...chosen, ...note };
   if (all("approved", "qa-passed")) return { state: "qa-passed", comment: "", ...note };
   return { state: checksNotPassed(record).length > 0 ? "produced" : "checked", comment: "", ...note };
 }

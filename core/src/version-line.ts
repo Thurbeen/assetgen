@@ -1,3 +1,4 @@
+import { isAnAgentsChoice } from "./decided-by.ts";
 import type { Manifest, ManifestV1, Review, StageRecord } from "./documents.ts";
 import { RENDER, isFavouriteRender } from "./result-type.ts";
 import { own } from "./runner/files.ts";
@@ -11,7 +12,15 @@ import { type AssetVersion, lastOfEachStage, totalsOf, type VersionStep, version
 export const NOT_A_VIEW = /^turntable_\d+\.|\.matte\.png$/;
 
 export type VersionState =
-  "queued" | "running" | "failed" | "stopped" | "redo asked" | "checked" | "approved" | NotAsked["why"];
+  | "queued"
+  | "running"
+  | "failed"
+  | "stopped"
+  | "redo asked"
+  | "checked"
+  | "approved"
+  | `chosen by ${string}`
+  | NotAsked["why"];
 export type ResultFile = { path: string; preview: string | null };
 export type Try = ResultFile & { name: string | null };
 export type VersionResult = {
@@ -288,11 +297,20 @@ function madeWith(own: VersionStep[]): MadeWith | null {
   };
 }
 
-function stateShown({ asked }: Reading, own: VersionStep[]): VersionState {
-  const state = stateOf(own);
+const lastReviewOf = ({ asset, reviews }: Reading, step: VersionStep | undefined) =>
+  step && reviews.findLast((review) => review.asset === asset && isSameStep(step)(review));
+
+function stateShown(reading: Reading, own: VersionStep[]): VersionState {
+  const { asked } = reading;
+  const review = lastReviewOf(reading, own.at(-1));
+  const isChosen = stateOf(own) === "approved" && review && isAnAgentsChoice(review);
+  const last = own.at(-1);
+  if (isChosen && last && asked.asks.some(isSameStep(last))) return "checked";
+  const state = isChosen ? "checked" : stateOf(own);
   const isOwn = (step: ReviewItem) => own.some(isSameStep(step));
   const notAsked = asked.asks.some(isOwn) ? undefined : asked.asksNothing.find(isOwn);
-  return state === "checked" && notAsked ? notAsked.why : state;
+  if (state === "checked" && notAsked) return notAsked.why;
+  return isChosen ? `chosen by ${review.by}` : state;
 }
 
 function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "current"> {

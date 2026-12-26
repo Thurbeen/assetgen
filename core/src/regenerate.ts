@@ -1,4 +1,4 @@
-import { WILL_RUN } from "./added-model.ts";
+import { WILL_RUN } from "./queued-work.ts";
 import { adapterInputName, keptAdapter } from "./adapters.ts";
 import { designsIn, PREVIEW_STAGE } from "./designs.ts";
 import { type Manifest, parseBatch } from "./documents.ts";
@@ -7,7 +7,17 @@ import { own } from "./runner/files.ts";
 import { canonicalJson, jobKey } from "./runner/key.ts";
 import { batchThatRan } from "./runner/local.ts";
 import { assertAssetName } from "./runner/names.ts";
-import { fileWithinRound, GATE_NEEDS, isProduced, loadManifest, RANK, reviewedManifest } from "./runner/plan.ts";
+import {
+  fileWithinRound,
+  GATE_NEEDS,
+  isProduced,
+  loadManifest,
+  RANK,
+  type ReviewedAsset,
+  reviewedAsset,
+} from "./runner/plan.ts";
+import { resultsApprovedOf } from "./asked-steps.ts";
+import { isCoveredInItsVersion, type StepOfRound } from "./two-decisions.ts";
 import { assertRunnerStore, readQueue, Refusal } from "./runner/queue.ts";
 import type { Batch, Gate, QueueEntry } from "./runner/schema.ts";
 import { regenerateTitle, stepLabel } from "./runner/titles.ts";
@@ -267,10 +277,29 @@ function gateBefore(asset: string, consumer: Step, producer: Read): Gate | undef
   return first && strictest(first, others);
 }
 
-function refuseAClosedGate(asset: string, consumer: Step, kept: Step) {
-  const gate = gateBefore(asset, consumer, kept);
+type IsCovered = (step: StepOfRound) => boolean;
+
+function coveredPictures(
+  store: string,
+  reviewed: ReviewedAsset,
+  versions: AssetVersion[],
+  queue: QueueEntry[],
+): IsCovered {
+  let approvedIn3d: StepOfRound[] | undefined;
+  return ({ round, stage }) => {
+    const state = own(own(reviewed.manifest.rounds, round)?.stages ?? {}, stage)?.state;
+    if (state !== "checked" && state !== "qa-passed") return false;
+    approvedIn3d ??= resultsApprovedOf(store, reviewed, queue);
+    return isCoveredInItsVersion(versions, approvedIn3d, { round, stage });
+  };
+}
+
+function refuseAClosedGate(asset: string, isCovered: IsCovered, consumer: Step, kept: Step) {
+  const { record, round } = kept.recorded;
+  const { state } = record;
+  const asked = gateBefore(asset, consumer, kept);
+  const gate = asked === "owner" && isCovered({ stage: kept.id, round }) ? "checks" : asked;
   const needs = gate ? GATE_NEEDS[gate] : "produced";
-  const { state } = kept.recorded.record;
   if (RANK[state] < RANK[needs])
     throw new Refusal(
       `${kept.label} of ${asset} is kept and it is ${state}, and ${consumer.label} needs it ${needs}: start from ${kept.id}, or review it first`,
@@ -337,7 +366,7 @@ function addTheWorkerItAsks(workers: Batch["workers"], { params, source, label }
     throw new Refusal(`${label} asks the worker ${name}, and two batches define it differently: use --from`);
 }
 
-function approvalsToKeep(asset: string, running: Step[]): Approval[] {
+function approvalsToKeep(isCovered: IsCovered, asset: string, running: Step[]): Approval[] {
   const kept = new Map<string, Approval>();
   const runs = new Set(running.map(({ id }) => id));
   const add = ({ stage, round, gate = "owner" }: Approval) => {
@@ -352,7 +381,9 @@ function approvalsToKeep(asset: string, running: Step[]): Approval[] {
       if (producer.does === "kept" && gate) add({ stage: producer.id, round: producer.recorded.round, gate });
     }
   }
-  return [...kept.values()];
+  return [...kept.values()].map((approval) =>
+    approval.gate === undefined && isCovered(approval) ? { ...approval, gate: "checks" } : approval,
+  );
 }
 
 function gateOf(asset: string, step: Step, running: Step[]): Gate {
@@ -363,10 +394,10 @@ function gateOf(asset: string, step: Step, running: Step[]): Gate {
   );
 }
 
-function partOf(manifest: Manifest, asset: string, steps: Step[]): Part {
+function partOf(manifest: Manifest, isCovered: IsCovered, asset: string, steps: Step[]): Part {
   const running = steps.filter(({ does }) => does === "runs");
   const workers: Batch["workers"] = {};
-  const kept = approvalsToKeep(asset, running);
+  const kept = approvalsToKeep(isCovered, asset, running);
   const stages = running.map((step) => {
     const { worker: name } = step.definition as BatchStage;
     const worker = own(step.source?.workers ?? {}, name) as Batch["workers"][string];
@@ -408,13 +439,13 @@ function refuseTheSamePlan(queue: QueueEntry[], { asset, from_version, part }: A
 export function versionToStartFrom(store: string, asset: string, version: number | undefined) {
   assertRunnerStore(store);
   assertAssetName(asset);
-  const manifest = reviewedManifest(store, asset);
-  const versions = versionsOf(manifest);
+  const reviewed = reviewedAsset(store, asset);
+  const versions = versionsOf(reviewed?.manifest);
   const chosen = version === undefined ? versions.at(-1) : versions.find(({ number }) => number === version);
-  if (!manifest || versions.length === 0) throw new Refusal(`${asset} has no version yet: nothing has run for it`);
+  if (!reviewed || versions.length === 0) throw new Refusal(`${asset} has no version yet: nothing has run for it`);
   if (!chosen)
     throw new Refusal(`${asset} has no Version ${version}: it has ${versions.map(({ number }) => number).join(", ")}`);
-  return { manifest, versions, chosen };
+  return { reviewed, versions, chosen };
 }
 
 function stepsRead(queue: QueueEntry[], asset: string, chosen: AssetVersion): Read[] {
@@ -434,7 +465,7 @@ function refuseWithoutAChange(asset: string, { number }: AssetVersion, { newSeed
 }
 
 export function planRegenerate(store: string, asset: string, asked: Asked): AssetPlan {
-  const { manifest, versions, chosen } = versionToStartFrom(store, asset, asked.version);
+  const { reviewed, versions, chosen } = versionToStartFrom(store, asset, asked.version);
   const queue = readQueue(store);
   const what = `Version ${chosen.number} of ${asset}`;
   const read = stepsRead(queue, asset, chosen);
@@ -446,6 +477,7 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
   const ofEveryVersion = versions.flatMap(({ steps }) => steps.filter(({ kept }) => !kept));
   for (const step of ofEveryVersion) inAnyVersion.add(readStep([], asset, step));
 
+  const isCovered = coveredPictures(store, reviewed, versions, queue);
   const isTextured = ofEveryVersion.some(({ stage, record }) => stage === TEXTURE_STAGE && isProduced(record));
   const steps: Step[] = [];
   for (const [index, each] of read.entries()) {
@@ -477,7 +509,7 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
   if (!everyStep) for (const step of running) refuseTheSameJob(ofEveryVersion, asset, step);
   for (const step of running)
     for (const producer of step.producers)
-      if (producer.does === "kept" && !everyStep) refuseAClosedGate(asset, step, producer);
+      if (producer.does === "kept" && !everyStep) refuseAClosedGate(asset, isCovered, step, producer);
   const queuedBefore = queue.filter(
     (entry) =>
       isStillToRun(entry) &&
@@ -496,7 +528,7 @@ export function planRegenerate(store: string, asset: string, asked: Asked): Asse
       changes: step.does === "runs" ? [...step.changes, ...adapterChange(store, step)] : [],
       settings: step.params,
     })),
-    part: partOf(manifest, asset, steps),
+    part: partOf(reviewed.manifest, isCovered, asset, steps),
   };
   if (!everyStep) refuseTheSamePlan(queue, plan);
   return plan;

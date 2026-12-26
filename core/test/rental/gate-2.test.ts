@@ -8,7 +8,7 @@ import type { RunReport } from "../../src/runner/runner.ts";
 import { runnerLockName, tryLock } from "../../src/runner/lock.ts";
 import { recordReview } from "../../src/runner/reviews.ts";
 import { workflowReport } from "../../src/workflow.ts";
-import type { Batch } from "../../src/runner/schema.ts";
+import type { Batch, QueueEntry } from "../../src/runner/schema.ts";
 import { batchA } from "../../src/workers/klein/index.ts";
 import { batchBTemplate as batchBShapeTries } from "../../src/shape-tries.ts";
 import { writeTries } from "./shape-tries-fixture.ts";
@@ -74,7 +74,7 @@ function batchBTemplate(world: World): string {
 const cutoutOf = (world: World) => present(readManifestJson(world, "scout").rounds["r1"]?.stages["cutout"]);
 const queued = (world: World) => readdirSync(join(world.store, "_pipeline", "queue")).sort();
 
-test("gate 2 cuts out both HQ seeds and their views at home and waits for the owner", async (t) => {
+test("gate 2 cuts out both HQ seeds and their views at home, asks nobody and queues nothing", async (t) => {
   const world = await gate2Waits(t);
 
   const cutout = cutoutOf(world);
@@ -84,17 +84,18 @@ test("gate 2 cuts out both HQ seeds and their views at home and waits for the ow
     [...filesOf(1), ...filesOf(2)].map((file) => `cutout/r1/${file}`).sort(),
   );
   assert.deepEqual(queued(world), ["a1.json"]);
-  const gate2 = workflowReport(world.store).gates.find((gate) => gate.id === "gate-2");
+  const { gates, assets } = workflowReport(world.store);
+  assert.deepEqual(gates.find((gate) => gate.id === "gate-2")?.waiting, []);
   assert.deepEqual(
-    gate2?.waiting.map(({ asset, lane, stage, candidates }) => ({ asset, lane, stage, candidates })),
-    [{ asset: "scout", lane: "cutout", stage: "cutout", candidates: 2 }],
+    assets.map(({ asset, stage, status }) => ({ asset, stage, status })),
+    [{ asset: "scout", stage: "cutout", status: "stopped" }],
   );
 });
 
 test("an approval at gate 2 that names no kept seed is refused and queues nothing", async (t) => {
   const world = await gate2Waits(t);
 
-  const approval = cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world));
+  const approval = cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world), "--comment", "clean");
 
   assert.equal(approval.code, 1, approval.stdout);
   assert.match(approval.stderr, /names no kept seed/);
@@ -105,7 +106,18 @@ test("an approval at gate 2 that names no kept seed is refused and queues nothin
 test("approving gate 2 with a seed queues batch B with that seed's cutouts only", async (t) => {
   const world = await gate2Waits(t);
 
-  const approval = cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world), "--seed", "2");
+  const approval = cli(
+    world,
+    "gate-2",
+    "approve",
+    "scout",
+    "r1",
+    batchBTemplate(world),
+    "--seed",
+    "2",
+    "--comment",
+    "clean",
+  );
 
   assert.equal(approval.code, 0, approval.stderr);
   assert.deepEqual(queued(world), ["a1.json", "b-scout.json"]);
@@ -130,7 +142,10 @@ test("approving gate 2 with a seed queues batch B with that seed's cutouts only"
 
 test("changing any cutout after gate 2 voids the approval and batch B waits", async (t) => {
   const world = await gate2Waits(t);
-  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world), "--seed", "2").code, 0);
+  assert.equal(
+    cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world), "--seed", "2", "--comment", "clean").code,
+    0,
+  );
   writeFileSync(join(world.store, "scout", "cutout", "r1", "seed-1-left.cutout.png"), "touched up by hand");
 
   const run = cliJson<RunReport>(world, "run");
@@ -164,9 +179,9 @@ test("the plain stage approval the dashboard sends is refused at gate 2, because
 test("approving gate 2 again with the other seed replaces batch B", async (t) => {
   const world = await gate2Waits(t);
   const template = batchBTemplate(world);
-  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2").code, 0);
+  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2", "--comment", "clean").code, 0);
 
-  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "1");
+  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "1", "--comment", "clean");
 
   assert.equal(again.code, 0, again.stderr);
   assert.deepEqual(queued(world), ["a1.json", "b-scout.json"]);
@@ -186,7 +201,18 @@ test("approving gate 2 again with the other seed replaces batch B", async (t) =>
 test("a seed that is not a whole number is refused", async (t) => {
   const world = await gate2Waits(t);
 
-  const approval = cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world), "--seed", "2x");
+  const approval = cli(
+    world,
+    "gate-2",
+    "approve",
+    "scout",
+    "r1",
+    batchBTemplate(world),
+    "--seed",
+    "2x",
+    "--comment",
+    "clean",
+  );
 
   assert.equal(approval.code, 2);
   assert.deepEqual(queued(world), ["a1.json"]);
@@ -195,13 +221,13 @@ test("a seed that is not a whole number is refused", async (t) => {
 test("batch B is not replaced while a runner works on the store", async (t) => {
   const world = await gate2Waits(t);
   const template = batchBTemplate(world);
-  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2").code, 0);
+  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2", "--comment", "clean").code, 0);
   const before = readFileSync(join(world.store, "_pipeline", "queue", "b-scout.json"), "utf8");
   const runner = await tryLock(runnerLockName(world.store), "test runner");
   assert.ok("release" in runner);
   t.after(() => runner.release());
 
-  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "1");
+  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "1", "--comment", "clean");
 
   assert.equal(again.code, 1);
   assert.match(again.stderr, /a runner is working on the store/);
@@ -231,12 +257,12 @@ test("approving gate 2 again after the winner keeps the try the owner picked for
       })),
     }),
   );
-  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2").code, 0);
+  assert.equal(cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2", "--comment", "clean").code, 0);
   assert.equal(cliJson<RunReport>(world, "run").code, 0);
-  const pick = cli(world, "winner", "approve", "scout", "r1", "--try", "3");
+  const pick = cli(world, "winner", "approve", "scout", "r1", "--try", "3", "--comment", "clean");
   assert.equal(pick.code, 0, pick.stderr);
 
-  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2");
+  const again = cli(world, "gate-2", "approve", "scout", "r1", template, "--seed", "2", "--comment", "clean");
   assert.equal(again.code, 0, again.stderr);
   const run = cliJson<RunReport>(world, "run");
 
@@ -247,5 +273,27 @@ test("approving gate 2 again after the winner keeps the try the owner picked for
   assert.deepEqual(
     Object.keys(texture.inputs).filter((name) => name.startsWith("shape/")),
     ["shape/try-3.glb"],
+  );
+});
+
+test("another seed for a batch B that is stopped replaces the seed, and the batch stays stopped", async (t) => {
+  const world = await gate2Waits(t);
+  const keep = (seed: string) =>
+    cli(world, "gate-2", "approve", "scout", "r1", batchBTemplate(world), "--seed", seed, "--comment", "clean");
+  assert.equal(keep("2").code, 0);
+  assert.equal(cli(world, "stop", "--batch", "b-scout", "--reason", "later").code, 0);
+
+  const again = keep("1");
+
+  assert.equal(again.code, 0, again.stderr);
+  const file = join(world.store, "_pipeline", "queue", "b-scout.json");
+  const { state, stop, batch } = JSON.parse(readFileSync(file, "utf8")) as QueueEntry;
+  assert.deepEqual([state, stop?.reason], ["stopped", "later"]);
+  const pinned = Object.keys(batch.assets[0]?.inputs?.["shape"] ?? {});
+  assert.deepEqual(
+    pinned.sort(),
+    filesOf(1)
+      .map((file) => `cutout/${file}`)
+      .sort(),
   );
 });

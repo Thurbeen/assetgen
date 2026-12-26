@@ -243,8 +243,8 @@ describe("the left menu, its six places and the Review inbox", {
     assert.deepEqual(
       inbox.groups.map((g) => [g.stage, g.items.map((i) => i.asset).sort()]),
       [
-        ["concept", ["anvil", "bucket"]],
-        ["shape", ["crate"]],
+        ["concept", ["bucket"]],
+        ["shape", ["anvil", "crate"]],
       ],
     );
     assert.equal(inbox.total, 3);
