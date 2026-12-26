@@ -107,9 +107,9 @@ function stageStatus(
   };
 }
 
-export function statusReport(store: string): StatusReport {
+export function statusReport(store: string, now = Date.now()): StatusReport {
   const runnerWorked = runnerSeenSince(store);
-  const { instances: machines } = rentalsReport(store);
+  const { instances: machines } = rentalsReport(store, now);
   const entries = readQueue(store);
   const refusals = new Map(entries.map((entry) => [entry, entryProblems(store, entry.batch).join("; ")]));
   const manifests = loadManifests(
@@ -119,7 +119,7 @@ export function statusReport(store: string): StatusReport {
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const noteOf = (plan: StagePlan) => (plan.kind === "done" ? decisions.get(plan.record)?.note : undefined);
   const events = readEvents(store);
-  const alive = { runnerWorks: runnerWorked(), machines };
+  const alive = { runnerWorks: runnerWorked(), machines, now };
   const titles = batchTitles(entries);
   return {
     store,

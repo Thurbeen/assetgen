@@ -483,7 +483,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     findings: readFindings(store).findings,
     notes: new Map([...decisions].map(([record, decision]) => [record, decision.note])),
     rentals: rentals.instances,
-    alive: { runnerWorks: runnerWorked(), machines: rentals.instances },
+    alive: { runnerWorks: runnerWorked(), machines: rentals.instances, now },
     ahead: queuePositions(entries, plansByEntry),
   };
   const titles = batchTitles(entries);
