@@ -69,7 +69,7 @@ function wordsAfter(line: AssetLine, { version, state }: LineEntry, waitsForYou:
   const { kept_version: kept } = line;
   if (!kept || kept.version !== version) return "";
   const newer = numbersAfter(line, version);
-  const [, source] = kept.kept_by.split(", through ");
+  const source = kept.kept_by.split(", through ").slice(1).join(", through ");
   const saidIn = kept.session ? `, in the session ${kept.session}` : source ? `, through ${source}` : "";
   const stay = newer.length
     ? ` ${named(newer)} ${newer.length === 1 ? "is newer and stays" : "are newer and stay"} here.`

@@ -16,7 +16,8 @@ export const KeptVersion = Type.Object(
     session: Type.Optional(
       Type.String({
         minLength: 1,
-        description: "the chat session the person said it in; absent: on the page or typed",
+        description:
+          "the chat session the person said it in; absent: on the page, typed, or in a Fleet Task, where kept_by names it",
       }),
     ),
     was: Type.Integer({ minimum: 1, description: "the version that was current before" }),

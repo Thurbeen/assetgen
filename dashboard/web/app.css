@@ -6123,6 +6123,32 @@ a.line-step:hover b {
   min-width: min(100%, 160px);
   object-fit: contain;
 }
+.compare-model {
+  height: min(46dvh, 460px);
+  min-width: 0;
+}
+.compare-model :is(.mv-stage-tools, .mv-tools) {
+  display: none;
+}
+.compare-result h3 {
+  margin: 0;
+}
+.compare-result h3 .version-day {
+  font:
+    400 13px Inter,
+    sans-serif;
+}
+.compare-camera {
+  max-width: 1200px;
+  margin: 8px auto 0;
+}
+.asset-compare .version-row {
+  max-width: 1200px;
+  margin: 14px auto 0;
+}
+.version-entry a[aria-disabled] {
+  opacity: 0.6;
+}
 .compare-acts {
   display: flex;
   flex-wrap: wrap;
@@ -6164,7 +6190,12 @@ a.line-step:hover b {
   .compare-step {
     gap: 8px 12px;
   }
-  .compare-picture {
+  .swap-versions,
+  .asset-compare .version-row {
+    display: none;
+  }
+  .compare-picture,
+  .compare-model {
     height: 34dvh;
   }
   .compare-cell {

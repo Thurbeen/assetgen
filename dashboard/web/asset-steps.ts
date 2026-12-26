@@ -550,9 +550,13 @@ function totalsText({ totals }: VersionHeading): string {
   return joined(total("time", without_seconds, secondsText(seconds)), total("cost", without_cost, costText(cost)));
 }
 
-type ComparisonLinks = {
+type ComparisonParts = {
   open: (version: number) => string;
   versions: ShownVersion[];
+  says: (version: number) => string;
+  model: (version: number) => string | undefined;
+  slot: (model: string, version: number) => string;
+  row: (left: number, right: number) => string;
 };
 
 function versionPicker(side: "a" | "b", pair: string, versions: ShownVersion[]): string {
@@ -570,23 +574,32 @@ export function comparisonView(
   asset: string,
   pair: string,
   drawing: Drawing,
-  { open, versions }: ComparisonLinks,
+  { open, versions, says, model, slot, row }: ComparisonParts,
 ): string {
   const last = openedComparison.last();
   const shown = openedComparison.of(comparisonKey(asset, pair)) ?? (last?.found?.asset === asset ? last : undefined);
   const { found, problem } = shown ?? {};
   if (problem && !found) return `<div class="empty" role="alert"><p>${esc(problem)}</p></div>`;
   if (!found) return `<p class="muted" role="status">Loading the two versions…</p>`;
-  const result = (side: "a" | "b") => {
-    const heading = found[side];
+  const [pickedLeft = 0, pickedRight = 0] = pair.split("-").map(Number);
+  const [left, right] = [model(found.a.version), model(found.b.version)];
+  const models = left && right ? { a: left, b: right } : undefined;
+  const stillOf = (side: "a" | "b", name: string) => {
     const steps = found.steps.flatMap((each) => each[side] ?? []);
     const drawn = steps.findLast((step) => picturesOf(step).length);
     const [picture] = drawn ? picturesOf(drawn) : [];
-    const name = `Version ${heading.version}`;
     const shown = picture
       ? `<img decoding="async" width="640" height="640" src="${esc(drawing.picture(picture.path))}" alt="${name}">`
       : `<span class="pic-blank" aria-hidden="true">${drawing.blank}</span>`;
-    return `<section class="compare-result" aria-label="${name}"><div class="compare-picture">${shown}</div>${versionInFull(heading)}<small>${totalsText(heading)}</small><div class="compare-acts">${versionPicker(side, pair, versions)}<a class="btn ghost" data-nav href="${esc(open(heading.version))}">Open ${name}</a></div></section>`;
+    return `<div class="compare-picture">${shown}</div>`;
   };
-  return `<div class="compare-results">${result("a")}${result("b")}</div>${found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("")}`;
+  const result = (side: "a" | "b") => {
+    const heading = found[side];
+    const name = `Version ${heading.version}`;
+    const shown = models ? slot(models[side], heading.version) : stillOf(side, name);
+    const comment = heading.comment ? `<q class="version-full">${esc(heading.comment)}</q>` : "";
+    return `<section class="compare-result" aria-label="${name}"><h3>${versionName(heading)}<span class="version-day">${says(heading.version)}</span></h3>${shown}${comment}<small>${totalsText(heading)}</small><div class="compare-acts">${versionPicker(side, pair, versions)}<a class="btn ghost" data-nav href="${esc(open(heading.version))}">Open ${name}</a></div></section>`;
+  };
+  const camera = models ? `<p class="note compare-camera">One camera: turn or zoom either side, both follow.</p>` : "";
+  return `<div class="compare-results">${result("a")}${result("b")}</div>${camera}${row(pickedLeft, pickedRight)}${found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("")}`;
 }

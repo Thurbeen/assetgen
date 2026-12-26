@@ -15,7 +15,12 @@ type Viewer = {
   label: string;
   root: HTMLElement;
   window: HTMLDialogElement;
+  isLoaded(): boolean;
+  rename(says: string): void;
   pose(): Pose | undefined;
+  take(pose: Pose): void;
+  pace(): void;
+  refresh(): void;
   close(): void;
 };
 
@@ -59,40 +64,55 @@ function keepLook() {
 }
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-let docked: Viewer | undefined;
+let docked: Viewer[] = [];
 let lastSeen: { label: string; pose: Pose | undefined } | undefined;
 
 const SLOT = "[data-turntable][data-model]";
 export const turntableSlotOnPage = () => document.querySelector<HTMLElement>(SLOT);
+const slotsOnPage = () => [...document.querySelectorAll<HTMLElement>(SLOT)];
 
-type Held = { focused: HTMLElement | undefined; scrolled: number[] };
+const isLead = (viewer: Viewer) => docked.find((each) => each.isLoaded()) === viewer;
+const othersBeside = (viewer: Viewer) => (docked.includes(viewer) ? docked.filter((each) => each !== viewer) : []);
 
-const scrollersOf = (viewer: Viewer | undefined) => [...(viewer?.root.querySelectorAll(".mv-tools, .mv-parts") ?? [])];
+type Held = { focused: HTMLElement | undefined; scrolled: Map<Element, number> };
+
+const scrollersOf = ({ root }: Viewer) => [...root.querySelectorAll(".mv-tools, .mv-parts")];
 
 export const heldInTurntable = (): Held => ({
-  focused: docked?.root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : undefined,
-  scrolled: scrollersOf(docked).map(({ scrollTop }) => scrollTop),
+  focused: docked.some(({ root }) => root.contains(document.activeElement))
+    ? (document.activeElement as HTMLElement)
+    : undefined,
+  scrolled: new Map(docked.flatMap(scrollersOf).map((scroller) => [scroller, scroller.scrollTop])),
 });
 
-export function dockTurntable(slot: HTMLElement | null, { focused, scrolled }: Held) {
-  const url = slot?.dataset.model;
-  if (!slot || !url) {
-    if (docked) lastSeen = { label: docked.label, pose: docked.pose() };
-    if (!document.querySelector(".version-row")) lastSeen = undefined;
-    docked?.close();
-    docked = undefined;
-    return;
+const labelOf = ({ dataset }: HTMLElement) => dataset.label ?? "3D model";
+const saysOf = (slot: HTMLElement) => slot.dataset.says ?? labelOf(slot);
+
+export function dockTurntables({ focused, scrolled }: Held) {
+  const slots = slotsOnPage();
+  const [first] = docked;
+  const seen = first ? { label: first.label, pose: first.pose() } : lastSeen;
+  lastSeen = slots.length || document.querySelector(".version-row, .asset-compare") ? seen : undefined;
+  const spare = [...docked];
+  const kept = slots.map(({ dataset }) => {
+    const at = spare.findIndex(({ url }) => url === dataset.model);
+    return at < 0 ? undefined : spare.splice(at, 1)[0];
+  });
+  for (const viewer of spare) viewer.close();
+  docked = slots.map((slot, index) => {
+    const label = labelOf(slot);
+    const pose = seen?.label === label ? seen.pose : undefined;
+    return kept[index] ?? openViewer(slot.dataset.model ?? "", label, pose);
+  });
+  for (const [index, slot] of slots.entries()) {
+    const viewer = docked[index] as Viewer;
+    viewer.rename(saysOf(slot));
+    if (!viewer.window.open && viewer.root.parentElement !== slot) slot.replaceChildren(viewer.root);
   }
-  if (docked?.url !== url) {
-    const label = slot.dataset.label ?? "3D model";
-    const before = docked ? { label: docked.label, pose: docked.pose() } : lastSeen;
-    const pose = before?.label === label ? before.pose : undefined;
-    docked?.close();
-    docked = openViewer(url, label, pose);
-  }
-  if (!docked.window.open && docked.root.parentElement !== slot) slot.replaceChildren(docked.root);
-  for (const [index, scroller] of scrollersOf(docked).entries()) scroller.scrollTo(0, scrolled[index] ?? 0);
-  if (focused?.isConnected) focused.focus({ preventScroll: true });
+  for (const viewer of docked) viewer.pace();
+  for (const [scroller, top] of scrolled) scroller.scrollTo(0, top);
+  const keepsFocus = focused?.isConnected ? focused : document.querySelector<HTMLElement>(".asset-compare");
+  if (focused) keepsFocus?.focus({ preventScroll: true });
 }
 
 function loadThree(): Promise<Modules> {
@@ -111,10 +131,6 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
   const el = document.createElement("div");
   el.className = "turntable-view";
   el.setAttribute("role", "img");
-  el.setAttribute(
-    "aria-label",
-    `${label}. Drag or use the arrow keys to turn it, Shift and an arrow to move it, plus and minus to zoom.`,
-  );
   el.tabIndex = 0;
   el.dataset.turning = "false";
   el.dataset.loaded = "false";
@@ -138,7 +154,20 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
   const viewer: Viewer = {
     url,
     label,
+    isLoaded: () => el.dataset.loaded === "true",
+    rename(says) {
+      if (!el.hasAttribute("role")) return;
+      el.setAttribute(
+        "aria-label",
+        `${says}. Drag or use the arrow keys to turn it, Shift and an arrow to move it, plus and minus to zoom.`,
+      );
+    },
     pose: () => pose,
+    take(next) {
+      pose = next;
+    },
+    pace() {},
+    refresh() {},
     root,
     window: fullWindow,
     close() {
@@ -149,9 +178,7 @@ function openViewer(url: string, label: string, pose?: Pose): Viewer {
     },
   };
   void loadThree()
-    .then((modules) =>
-      open ? show(modules, viewer, { root, stage, el, fullWindow }, closers, () => open, pose) : undefined,
-    )
+    .then((modules) => (open ? show(modules, viewer, { root, stage, el, fullWindow }, closers, () => open) : undefined))
     .catch((error) => {
       if (!open) return;
       console.error(error);
@@ -171,7 +198,6 @@ async function show(
   { root, stage, el, fullWindow }: Places,
   closers: (() => void)[],
   isOpen: () => boolean,
-  pose?: Pose,
 ) {
   const renderer = new three.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
@@ -199,6 +225,11 @@ async function show(
   let showMoment = () => {};
 
   const draw = () => renderer.render(scene, camera);
+  let isFollowing = false;
+  const share = () => {
+    const pose = isFollowing || !viewer.isLoaded() ? undefined : viewer.pose();
+    if (pose) for (const other of othersBeside(viewer)) other.take(pose);
+  };
   const framing = () => {
     const up = three.MathUtils.degToRad(FIELD_OF_VIEW / 2);
     const across = Math.atan(Math.tan(up) * camera.aspect);
@@ -244,7 +275,7 @@ async function show(
   };
   const pace = () => {
     const isReady = onScreen && el.dataset.loaded === "true";
-    const isTurning = isReady && !isHeld && !reducedMotion.matches;
+    const isTurning = isReady && !isHeld && !reducedMotion.matches && isLead(viewer);
     const isDrawing = isTurning || (isReady && Boolean(player?.moment().isPlaying));
     controls.autoRotate = isTurning;
     el.dataset.turning = String(isTurning);
@@ -269,16 +300,19 @@ async function show(
     const degrees = Math.round(three.MathUtils.radToDeg(controls.getAzimuthalAngle()));
     el.dataset.azimuth = String(three.MathUtils.euclideanModulo(degrees, 360));
     el.dataset.distance = String(controls.getDistance());
+    el.dataset.framing = String(distance);
     el.dataset.moved = String(controls.target.distanceTo(centre) > radius / 1000);
   };
   const settle = () => {
     controls.update();
     report();
     draw();
+    share();
   };
   const hold = () => {
     isHeld = true;
     pace();
+    share();
   };
   const reset = () => {
     lookFrom(MODEL_VIEWS["Three-quarter"]);
@@ -327,7 +361,10 @@ async function show(
     run?.();
   };
   controls.addEventListener("start", hold);
-  controls.addEventListener("change", draw);
+  controls.addEventListener("change", () => {
+    draw();
+    share();
+  });
   controls.addEventListener("end", report);
   renderer.domElement.addEventListener("dblclick", reset);
   renderer.domElement.addEventListener("webglcontextrestored", draw);
@@ -373,6 +410,7 @@ async function show(
   const change = (changed: Partial<Look>) => {
     look = { ...look, ...changed };
     refresh();
+    for (const other of othersBeside(viewer)) other.refresh();
     keepLook();
   };
   const tools = modelTools({
@@ -447,7 +485,7 @@ async function show(
     return () => document.removeEventListener("keydown", onClipKey);
   };
   const onLookKey = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target) || !isLead(viewer)) return;
     const changed = lookOfKey(event.key, look);
     if (changed) change(changed);
   };
@@ -467,22 +505,34 @@ async function show(
   };
   fullWindow.addEventListener("close", () => {
     if (!isOpen()) return;
-    turntableSlotOnPage()?.replaceChildren(root);
+    slotsOnPage()[docked.indexOf(viewer)]?.replaceChildren(root);
     settleIn();
   });
   root.addEventListener("keydown", onKey);
 
+  const opensAt = viewer.pose();
+  const place = (pose: Pose) => {
+    isHeld = pose.isHeld;
+    controls.target.copy(centre).addScaledVector(pose.aim, radius);
+    camera.position.copy(controls.target).addScaledVector(pose.from, distance);
+    controls.update();
+  };
+  viewer.take = (pose) => {
+    isFollowing = true;
+    place(pose);
+    isFollowing = false;
+    report();
+    draw();
+    pace();
+  };
+  viewer.pace = pace;
+  viewer.refresh = refresh;
   viewer.pose = () => ({
     from: camera.position.clone().sub(controls.target).divideScalar(distance),
     aim: controls.target.clone().sub(centre).divideScalar(radius),
     isHeld,
   });
-  if (pose) {
-    isHeld = pose.isHeld;
-    controls.target.copy(centre).addScaledVector(pose.aim, radius);
-    camera.position.copy(controls.target).addScaledVector(pose.from, distance);
-    controls.update();
-  }
+  if (opensAt) place(opensAt);
 
   stage.append(tools.onStage);
   root.append(tools.below);
@@ -492,6 +542,7 @@ async function show(
   report();
   fit();
   pace();
+  for (const other of othersBeside(viewer)) other.pace();
 }
 
 function disposeAll(root: Three.Object3D, three: typeof Three) {

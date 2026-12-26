@@ -337,7 +337,7 @@ function faultRow({ fault, made_with }: LineEntry): string {
 }
 
 type Links = {
-  version: (version: number) => string;
+  version: (version: number) => string | undefined;
   made: (version: number, kind: Result["kind"], path: string) => string;
 };
 export type RowView = {
@@ -347,6 +347,7 @@ export type RowView = {
   waitsForYou: boolean;
   compareWithCurrent: string | undefined;
   links: Links;
+  beside?: { version: number; pick: (version: number) => string | undefined };
 };
 
 const furthest = ({ results }: LineEntry): Result | undefined => results.at(-1);
@@ -474,11 +475,28 @@ function previewOf(entry: LineEntry): string {
   return `<span class="version-preview"><i>${says}</i></span>`;
 }
 
+function entryLink(entry: LineEntry, { shown, beside, links }: RowView): string {
+  const { version } = entry;
+  const href = links.version(version);
+  const other = beside?.pick(version);
+  const isPicked = version === shown || version === beside?.version;
+  return [
+    href === undefined ? ` aria-disabled="true"` : ` data-nav href="${esc(href)}"`,
+    other === undefined ? "" : ` data-shift-href="${esc(other)}"`,
+    isPicked ? ` aria-current="true"` : "",
+  ].join("");
+}
+
+function sideOf({ version }: LineEntry, { shown, beside }: RowView): string {
+  if (!beside || (version !== shown && version !== beside.version)) return "";
+  return `<em>${version === shown ? "left" : "right"}</em>`;
+}
+
 function entryMarkup(entry: LineEntry, view: RowView, { month, isVisible }: { month: string; isVisible: boolean }) {
   const { version, state, current } = entry;
   const words = esc(lineWords(entry, entry === view.line.versions[0]));
   const tries = tryCount(entry) > 1 ? ` · ${tryCount(entry)} tries` : "";
-  return `<li class="version-entry${current ? " is-current" : ""}" data-version="${version}"${isVisible ? "" : " hidden"}><a id="version-${version}" data-nav href="${esc(view.links.version(version))}" title="${words}"${version === view.shown ? ` aria-current="true"` : ""}>${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}</a></li>`;
+  return `<li class="version-entry${current ? " is-current" : ""}" data-version="${version}"${version === view.beside?.version ? " data-beside" : ""}${isVisible ? "" : " hidden"}><a id="version-${version}"${entryLink(entry, view)} title="${words}">${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}${sideOf(entry, view)}</a></li>`;
 }
 
 function monthMarks(entries: LineEntry[]): Map<LineEntry, string> {
@@ -489,17 +507,24 @@ function monthMarks(entries: LineEntry[]): Map<LineEntry, string> {
   return new Map(starts.length > 1 ? starts.map((entry) => [entry, monthOf(entry)]) : []);
 }
 
+const PICKS_A_PAIR = `<div class="version-head"><span>Pick the left with a click, the right with <kbd>Shift</kbd> and a click. <kbd>P</kbd> <kbd>N</kbd> move the left one.</span></div>`;
+
 export function versionRow(view: RowView): string {
   const { line, shown } = view;
   const entry = line.versions.find(({ version }) => version === shown);
   if (line.versions.length < 2 || !entry) return "";
-  const isOffered = filterOn(line.asset)?.has ?? (() => true);
+  const isOffered = (!view.beside && filterOn(line.asset)?.has) || (() => true);
   const visible = line.versions.filter(isOffered);
   const months = monthMarks(visible);
   const entries = line.versions.map((each) =>
     entryMarkup(each, view, { month: months.get(each) ?? "", isVisible: visible.includes(each) }),
   );
-  return `<section class="version-row" aria-label="Versions of the asset" data-asset="${esc(line.asset)}" data-shown="${shown}" data-current="${line.current ?? ""}">${rowHead(line, visible.length)}<ol class="version-list" data-keep-scroll="versions:${esc(line.asset)}"><li class="version-older" hidden><button type="button" class="version-link" data-versions="older"></button></li>${entries.join("")}</ol>${currentWords(line, entry, view.waitsForYou)}${readingLine(entry, view)}</section>`;
+  return `<section class="version-row" aria-label="Versions of the asset" data-asset="${esc(line.asset)}" data-shown="${shown}" data-current="${line.current ?? ""}">${view.beside ? PICKS_A_PAIR : rowHead(line, visible.length)}<ol class="version-list" data-keep-scroll="versions:${esc(line.asset)}"><li class="version-older" hidden><button type="button" class="version-link" data-versions="older"></button></li>${entries.join("")}</ol>${view.beside ? "" : `${currentWords(line, entry, view.waitsForYou)}${readingLine(entry, view)}`}</section>`;
+}
+
+export function versionSays({ versions, current }: AssetLine, version: number): string {
+  const entry = versions.find((each) => each.version === version);
+  return entry ? ` · ${plainChip(entry.state)}${version === current ? " · current" : ""}` : "";
 }
 
 export function versionNow(line: AssetLine, shown: number): string {
@@ -511,7 +536,9 @@ export function versionNow(line: AssetLine, shown: number): string {
 
 const rowOnPage = () => document.querySelector<HTMLElement>(".version-row");
 const listIn = (row: HTMLElement) => row.querySelector<HTMLElement>(".version-list");
-const visibleIn = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(".version-entry:not([hidden])")];
+const visibleIn = (row: HTMLElement) => [
+  ...row.querySelectorAll<HTMLElement>(".version-entry:not([hidden], [data-beside]):has(a[href])"),
+];
 const versionIn = (entry: HTMLElement) => Number(entry.dataset.version);
 const open = (entry: HTMLElement | null | undefined) => entry?.querySelector("a")?.click();
 

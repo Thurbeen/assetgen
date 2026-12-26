@@ -106,6 +106,7 @@ import {
   versionKeys,
   versionNow,
   versionRow,
+  versionSays,
 } from "./version-row.ts";
 import { NEXT_ON_OTHERS } from "./labels.ts";
 import { closeCurrentWords, currentInBar, initMakeCurrent, mayBecomeCurrent } from "./make-current.ts";
@@ -113,7 +114,7 @@ import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
 import { type DecidedToo, tooInFull, tooInShort, tooInTotal, tooOnATile } from "./decides-too.ts";
 import { isTyping } from "./typing.ts";
-import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
+import { dockTurntables, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
   canBeReviewed,
@@ -1630,7 +1631,7 @@ function render() {
   followFocus();
   showGrid(keepGrid);
   keepCurrentInFilm();
-  dockTurntable(turntableSlotOnPage(), keepTurntable);
+  dockTurntables(keepTurntable);
   settleVersionRow();
   const run =
     state.scrollToRun &&
@@ -2869,11 +2870,55 @@ function pickedPair(): string | undefined {
   return a && b ? pairText(a.value, b.value) : undefined;
 }
 
+const pairHref = (left: number, right: number) => hrefHere({ compare: pairText(left, right) });
+
+function rowToPick(asset: string, left: number, right: number): string {
+  const line = lineOf(asset);
+  if (!line) return "";
+  const ifRecorded = (version: number, href: string) => (isRecorded(asset, version) ? href : undefined);
+  return versionRow({
+    line,
+    shown: left,
+    shownFile: undefined,
+    waitsForYou: false,
+    compareWithCurrent: undefined,
+    links: {
+      version: (version) => ifRecorded(version, pairHref(version, version === right ? left : right)),
+      made: () => "",
+    },
+    beside: {
+      version: right,
+      pick: (version) => ifRecorded(version, pairHref(version === left ? right : left, version)),
+    },
+  });
+}
+
+function swapLink(pair: string): string {
+  const [left, right] = pair.split("-").map(Number);
+  return left && right
+    ? `<a class="btn ghost swap-versions" data-nav href="${esc(pairHref(right, left))}">Swap</a>`
+    : "";
+}
+
 function comparedVersions(asset: string, pair: string): string {
   const found = shownVersions(asset);
   const open = (version: number) =>
     hrefHere({ compare: null, round: null, model: null, picture: null, version: String(version) });
-  const view = comparisonView(asset, pair, assetDrawing(asset), { open, versions: found?.versions ?? [] });
+  const line = lineOf(asset);
+  const model = (version: number) => {
+    const entry = shownType() === "3d" ? line?.versions.find((each) => each.version === version) : undefined;
+    const wanted = [filters().get("model"), boardRow(asset)?.model?.model];
+    return line && entry && modelIn(line, entry, wanted)?.path;
+  };
+  const view = comparisonView(asset, pair, assetDrawing(asset), {
+    open,
+    versions: found?.versions ?? [],
+    says: (version) => (line ? versionSays(line, version) : ""),
+    model,
+    slot: (path, version) =>
+      turntableSlot(fileUrl(path), asset, "compare-model", `${asset}, Version ${version}, 3D model`),
+    row: (left, right) => rowToPick(asset, left, right),
+  });
   return `<div class="asset-compare" data-keep-scroll="asset-compare" tabindex="-1">${view}</div>`;
 }
 
@@ -2904,14 +2949,15 @@ function assetWindow(id: string, listed: string[], { meta = "", decide = "", her
   const pair = comparedPair();
   const line = lineOf(id);
   const number = shownNumber(id);
-  const now =
-    !pair && line && number !== undefined && line.versions.length > 1
+  const now = pair
+    ? `<span class="version-now">comparing two versions</span>`
+    : line && number !== undefined && line.versions.length > 1
       ? `<span class="version-now">${esc(versionNow(line, number))}</span>`
       : "";
   const entry = shownEntry(id);
   const makeCurrent = line && entry && mayBecomeCurrent(line, entry) ? currentInBar(entry.version) : "";
   const controls = pair
-    ? ""
+    ? swapLink(pair)
     : `${makeCurrent}${regenerateOf(id)}${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
   const closeHref = pair ? hrefHere({ compare: null }) : assetHref(undefined, "gallery");
   const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div>${now}</div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div>${pair ? "" : openRequests(id)}</header>`;
@@ -3880,7 +3926,7 @@ document.addEventListener("click", (event) => {
     if (nav.matches(".asset-view .crumb a")) return closeAsset();
     if (nav.matches(".stage-model, .version-entry a, .version-try")) heroView = undefined;
     if (nav.matches(".stage-model") && narrowWindow.matches) state.assetDetails = false;
-    navigate(nav.getAttribute("href") ?? "/");
+    navigate((event.shiftKey ? nav.dataset.shiftHref : undefined) ?? nav.getAttribute("href") ?? "/");
     if (nav.matches(".line-step")) document.querySelector(".asset-stage")?.scrollIntoView({ block: "nearest" });
     return;
   }
@@ -6154,8 +6200,8 @@ const viewsToDecide = (item: InboxItem) =>
 
 const modelToDecide = (item: InboxItem) => outputsToDecide(item).findLast(isShownModel);
 
-const turntableSlot = (url: string, asset: string, className: string) =>
-  `<div class="${className}" data-turntable data-model="${esc(url)}" data-label="${esc(asset)}, 3D model"></div>`;
+const turntableSlot = (url: string, asset: string, className: string, says = `${asset}, 3D model`) =>
+  `<div class="${className}" data-turntable data-model="${esc(url)}" data-label="${esc(asset)}, 3D model" data-says="${esc(says)}"></div>`;
 
 function inboxPictures(item: InboxItem): Picture[] {
   if (item.stage === IMAGE_REVIEW_STAGE) {

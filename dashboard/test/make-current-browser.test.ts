@@ -228,12 +228,12 @@ describe("Assets: make an older version current from the page", {
   });
 
   test("a choice recorded from a Fleet Task says where the person said it", async () => {
-    const kept_by = "owner, through Fleet Task lamp-order, session lamp-chat";
+    const kept_by = "owner, through Fleet Task lamps, through winter, session lamp-chat";
     keepVersion(at.world.store, "lantern", { version: 3, kept_by, was: 5 });
     await open(LAPTOP, "type=2d&asset=lantern&version=3", `${isShown(3)} && ${TOLD}`);
     assert.match(
       await browser.evaluate<string>(`${TOLD}.textContent`),
-      /kept by you on [^.]+, through Fleet Task lamp-order, session lamp-chat\./,
+      /kept by you on [^.]+, through Fleet Task lamps, through winter, session lamp-chat\./,
     );
   });
 
