@@ -316,15 +316,19 @@ function modelAPersonApproved(reading: Reading, own: VersionStep[]) {
   return { review, later: own.slice(own.indexOf(model) + 1) };
 }
 
+const endOf = ({ record: { stop, run } }: VersionStep) => stop?.at ?? run?.ended_at ?? run?.started_at;
+
 function stateSinceAPersonApprovedTheModel(reading: Reading, own: VersionStep[]): VersionState | undefined {
   const approved = modelAPersonApproved(reading, own);
   if (!approved || own.some(({ record }) => ["running", "queued"].includes(record.state))) return undefined;
   const { review, later } = approved;
-  if (later.some((step) => reading.asked.asks.some(isSameStep(step)))) return undefined;
-  const isAfterTheApproval = (at: string | undefined) => at !== undefined && Date.parse(at) >= Date.parse(review.at);
-  const isStillOpen = (step: VersionStep) =>
-    later.includes(step) ||
-    isAfterTheApproval(step.record.state === "redo" ? lastReviewOf(reading, step)?.at : step.record.run?.started_at);
+  const { asks, asksNothing } = reading.asked;
+  if (own.some((step) => asks.some(isSameStep(step)))) return undefined;
+  if (later.some((step) => asksNothing.some(isSameStep(step)))) return undefined;
+  const isStillOpen = (step: VersionStep) => {
+    const at = step.record.state === "redo" ? lastReviewOf(reading, step)?.at : endOf(step);
+    return later.includes(step) || (at !== undefined && Date.parse(at) >= Date.parse(review.at));
+  };
   const open = [...lastOfEachStage(own).values()].filter(
     (step) => IN_TROUBLE.has(step.record.state) && isStillOpen(step),
   );

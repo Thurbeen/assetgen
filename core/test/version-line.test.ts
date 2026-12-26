@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
 import type { Manifest, Review, StageRecord } from "../src/documents.ts";
-import { whatReviewAsks } from "../src/review-asks.ts";
+import { type ReviewAsks, whatReviewAsks } from "../src/review-asks.ts";
 import { currentModel, type LineEntry, versionLine } from "../src/version-line.ts";
 import { versionsOf } from "../src/versions.ts";
 
@@ -252,6 +252,48 @@ describe("the versions of an asset as one line", () => {
         approvedIn3d: [],
       });
       assert.equal(versionLine(manifest, [approval(3)], asked).versions[0]?.state, "checked");
+    });
+
+    test("does not hide a step that waits for the person before the model, or one that Review does not ask about", () => {
+      const manifest = manifestOf({
+        r1: { day: 1, steps: { picture: picture(1), shape, turntable: { files: ["still.png"], ...usesTheModel } } },
+      });
+      const { asks } = whatReviewAsks("lantern", versionsOf(manifest), {
+        waiting: [{ round: "r1", stage: "picture" }],
+        settled: [],
+        approvedIn3d: [],
+      });
+      const at = { asset: "lantern", round: "r1", version: 1, group: "3d" as const };
+      const stateIf = (asked: ReviewAsks) => versionLine(manifest, [approval(3)], asked).versions[0]?.state;
+      assert.equal(asks.length, 1);
+      assert.deepEqual(
+        [
+          stateIf({ asks, asksNothing: [] }),
+          stateIf({ asks: [], asksNothing: [{ ...at, stage: "turntable", why: "file missing" }] }),
+          stateIf({ asks: [], asksNothing: [{ ...at, stage: "picture", why: "file missing" }] }),
+        ],
+        ["checked", "file missing", "approved"],
+      );
+    });
+
+    test("says that a step ended badly after the approval, although it started before", () => {
+      const ran = (from: number, to?: number): Partial<Step> =>
+        ({ run: { started_at: on(from), ...(to ? { ended_at: on(to) } : {}) } }) as Partial<Step>;
+      const stoppedOn = (day: number): Step => ({ ...stopped, ...ran(2), stop: { at: on(day), reason: "too slow" } });
+      const stateAfter = (badge: Step) => stateWith({ badge, shape: { ...shape, ...ran(3, 3) } }, [approval(4)]);
+      assert.deepEqual(
+        [{ ...failed, ...ran(2, 6) }, { ...failed, ...ran(2, 3) }, stoppedOn(6), stoppedOn(3)].map(stateAfter),
+        ["failed", "approved", "stopped", "approved"],
+      );
+    });
+
+    test("reads only the last run of a step: a redo of the run that it replaced does not count", () => {
+      const rounds = {
+        r1: { day: 1, version: 1, steps: { picture: redone } },
+        r2: { day: 2, version: 1, steps: { picture: picture(2), shape } },
+      };
+      const { versions } = lineOf(rounds, [{ ...approval(3), round: "r2" }, redoOn(4)]);
+      assert.equal(only(versions, 1).state, "approved");
     });
 
     test("an agent's choice does not hide the redo of the person or a failed step, and neither does an approval that no longer counts", () => {
