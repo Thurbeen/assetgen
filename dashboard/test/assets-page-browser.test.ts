@@ -351,6 +351,32 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     assert.equal(await browser.evaluate(`${rounds}.open`), true);
   });
 
+  test("a filter pressed while the page redraws is applied", async () => {
+    const done = `document.querySelector('[data-filter="state"][data-value="done"]')`;
+    const anotherFilter = `document.querySelector('[data-filter="state"][data-value="queued"]')`;
+    await browser.viewport(DESKTOP);
+    await browser.open(page, TILE);
+    const point = await browser.evaluate<{ x: number; y: number }>(
+      `(() => { const box = ${done}.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`,
+    );
+    const mouse = (type: string) =>
+      browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+    await mouse("mousePressed");
+    await browser.evaluate(`${anotherFilter}.click()`);
+    await mouse("mouseReleased");
+    await browser.until(`${done}.getAttribute("aria-pressed") === "true"`, "the pressed filter");
+  });
+
+  test("Provenance opened just before the page redraws stays open", async () => {
+    const provenance = `document.querySelector('.asset-step[data-step="concept"] .provenance')`;
+    const done = `document.querySelector('[data-filter="state"][data-value="done"]')`;
+    await browser.viewport(DESKTOP);
+    await browser.open(`${page}?asset=${ASSETS[4]}&stage=concept`, `${provenance} && ${done}`);
+    await browser.evaluate(`${provenance}.querySelector("summary").click(); ${done}.click()`);
+    await browser.until(`${done}.getAttribute("aria-pressed") === "true" && ${provenance}`, "the page to redraw");
+    assert.equal(await browser.evaluate(`${provenance}.open`), true);
+  });
+
   test("a project with no asset shows only New asset and the drawn empty state", async () => {
     const config = join(tempDir("dashboard-assets-empty"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "bare", name: "Bare", store: makeWorld().store }] }));
