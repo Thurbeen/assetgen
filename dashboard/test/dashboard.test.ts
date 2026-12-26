@@ -391,7 +391,10 @@ describe("thurcast dashboard", () => {
       const body = { asset: "vase", round: "v1+v1-top", ...said };
       const refused = await post(body, { "x-thurcast-task": "lamp-task" });
       assert.equal(refused.status, 409);
-      assert.match(((await refused.json()) as { error: string }).error, /--session NAME and --words.*nothing changed/);
+      assert.match(
+        ((await refused.json()) as { error: string }).error,
+        /only the person decides.*Review page; nothing changed/,
+      );
     }
     assert.equal(recorded(), before);
   });

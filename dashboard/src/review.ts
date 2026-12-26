@@ -18,7 +18,7 @@ import { type DrawnAs, drawnAs } from "../../core/src/references/create.ts";
 import { type ProjectConfig, type ViewChecklist, viewChecklist, viewsOf } from "../../core/src/project/index.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { keptSteps, keptVersion } from "../../core/src/current-version.ts";
-import { inThePersonsName } from "../../core/src/said.ts";
+import { isAFleetTask } from "../../core/src/said.ts";
 import { readingManifestsOnce, readManifestDocument } from "../../core/src/store.ts";
 import type { Config, Notify } from "./config.ts";
 import { coverageRows, readJson, records, rigPoseViewOfFile, strings, VIEW_ORDER, viewOfFile } from "./monitor.ts";
@@ -654,11 +654,8 @@ export const recordDecision = (config: Config, body: unknown, agentTask?: string
   });
 
 function refuseAFleetTask(agentTask: string | undefined) {
-  try {
-    inThePersonsName(undefined, agentTask);
-  } catch (error) {
-    throw new Refused(409, (error as Error).message);
-  }
+  if (isAFleetTask(agentTask))
+    throw new Refused(409, "only the person decides on these images, on the Review page; nothing changed");
 }
 
 function validRequest(body: unknown): DecisionRequest {
