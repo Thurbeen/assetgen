@@ -440,6 +440,7 @@ const shownKey = ({ shown, attached }: RowView) => attached?.origin ?? String(sh
 
 const furthest = ({ results }: MadeEntry): Result | undefined => results.at(-1);
 const tryCount = (entry: MadeEntry) => furthest(entry)?.try_count ?? 0;
+const tryCountText = (entry: MadeEntry) => (tryCount(entry) > 1 ? ` · ${tryCount(entry)} tries` : "");
 
 function triesText(entry: LineEntry, { shownFile, links }: RowView): string {
   const result = furthest(entry);
@@ -599,15 +600,14 @@ function attachedMarkup(entry: AttachedEntry, view: RowView, isVisible: boolean)
   const key = keyOf(entry);
   const preview = made ? previewOf(made) : `<span class="version-preview"><i>not read</i></span>`;
   const day = dayFormat.format(new Date(made?.at ?? entry.attached_at));
-  return `<li class="version-entry is-attached" data-key="${esc(key)}" data-origin="${esc(key)}"${isBeside(key, view)}${isVisible ? "" : " hidden"}><a id="attached-${esc(key)}"${entryLink(key, view.links.attached(key), view)} title="${esc(from)}">${preview}<span class="version-node"></span><b>Attached</b><small>${day}${made ? clipCountText(made) : ""}</small>${made ? plainChip(made.state) : ""}<small>${esc(from)}</small>${made ? previewSays(tryToPreview(made)) : ""}${sideOf(key, view)}</a></li>`;
+  return `<li class="version-entry is-attached" data-key="${esc(key)}" data-origin="${esc(key)}"${isBeside(key, view)}${isVisible ? "" : " hidden"}><a id="attached-${esc(key)}"${entryLink(key, view.links.attached(key), view)} title="${esc(from)}">${preview}<span class="version-node"></span><b>Attached</b><small>${day}${made ? `${tryCountText(made)}${clipCountText(made)}` : ""}</small>${made ? plainChip(made.state) : ""}<small>${esc(from)}</small>${made ? previewSays(tryToPreview(made)) : ""}${sideOf(key, view)}</a></li>`;
 }
 
 function entryMarkup(entry: LineEntry, view: RowView, { month, isVisible }: { month: string; isVisible: boolean }) {
   const { version, state, current } = entry;
   const words = esc(lineWords(entry, entry === view.line.versions[0]));
-  const tries = tryCount(entry) > 1 ? ` · ${tryCount(entry)} tries` : "";
   const key = String(version);
-  return `<li class="version-entry${current ? " is-current" : ""}" data-key="${key}" data-version="${version}"${isBeside(key, view)}${isVisible ? "" : " hidden"}><a id="version-${version}"${entryLink(key, view.links.version(version), view)} title="${words}">${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}${clipCountText(entry)}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}${sideOf(key, view)}</a></li>`;
+  return `<li class="version-entry${current ? " is-current" : ""}" data-key="${key}" data-version="${version}"${isBeside(key, view)}${isVisible ? "" : " hidden"}><a id="version-${version}"${entryLink(key, view.links.version(version), view)} title="${words}">${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tryCountText(entry)}${clipCountText(entry)}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}${sideOf(key, view)}</a></li>`;
 }
 
 function monthMarks(entries: LineEntry[]): Map<LineEntry, string> {

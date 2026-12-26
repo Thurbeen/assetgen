@@ -8,13 +8,24 @@ import { SECRET, withAPerson } from "./asset-current-support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { type Side, snapshot } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { addStyleTest, storeOfVersions, STYLE_TEST } from "./version-store.ts";
+import {
+  addStyleTest,
+  addTallAsset,
+  addTriedAsset,
+  storeOfVersions,
+  STYLE_TEST,
+  TALL,
+  TEXTURED,
+  TRIED,
+  TWO_TRIES,
+} from "./version-store.ts";
 
 const chromium = findChromium();
 const viewportOf = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
 const LAPTOP = viewportOf("laptop");
 const PHONE = viewportOf("phone-390");
 const LIVE_UPDATE_MS = 20_000;
+const VERSIONS_RETRY_MS = 5000;
 const ATTACHED = join("_pipeline", "attached.json");
 const REASON = "the violet glass test that led to the new style";
 const ORIGIN = `${STYLE_TEST}@1`;
@@ -58,6 +69,8 @@ describe("Assets: a result made under another name on the line of an asset", {
   before(async () => {
     at = withAPerson(await storeOfVersions());
     await addStyleTest(at.world);
+    await addTallAsset(at.world);
+    await addTriedAsset(at.world);
     dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
     assets = `${dashboard.base}/p/demo/assets`;
     browser = await Browser.launch(chromium as string, { webgl: true });
@@ -234,6 +247,47 @@ describe("Assets: a result made under another name on the line of an asset", {
     await browser.until(alert, "the notice", LIVE_UPDATE_MS);
     await browser.evaluate("window.isBack = true");
     await browser.until(`!${alert}`, "the notice to go", LIVE_UPDATE_MS);
+  });
+
+  test("while the page is hidden nothing is read again", async () => {
+    await open(
+      LAPTOP,
+      `type=2d&asset=lantern&compare=${encodeURIComponent(`2-${ORIGIN}`)}`,
+      "document.querySelector('#compare-b')",
+    );
+    await browser.evaluate(`(() => {
+      const send = window.fetch;
+      window.reads = 0;
+      window.fetch = async (address, options) => {
+        if (!String(address?.url ?? address).includes('/api/asset-compare')) return send(address, options);
+        window.reads += 1;
+        throw new TypeError('Failed to fetch');
+      };
+    })()`);
+    saveAttached(at.world.store, "lantern", [link, { ...link, from: "anvil" }]);
+    await browser.until("window.reads > 0", "the lost read", LIVE_UPDATE_MS);
+    await browser.evaluate(
+      "Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); window.reads = 0",
+    );
+    await new Promise((resolve) => setTimeout(resolve, VERSIONS_RETRY_MS * 2));
+    assert.equal(await browser.evaluate("window.reads"), 0);
+  });
+
+  test("an attached model without a picture says so in 2D, and leads to its 3D view", async () => {
+    const key = `${TALL}@${TEXTURED}`;
+    saveAttached(at.world.store, "lantern", [{ ...link, from: TALL, version: TEXTURED }]);
+    await open(LAPTOP, `type=2d&asset=lantern&attached=${encodeURIComponent(key)}`, `${READING}?.includes('Origin')`);
+    assert.match(await browser.evaluate(`${HERO}.textContent`), /Version 3 has a 3D model and no picture of its own/);
+    await press("Show the 3D model");
+    await browser.until(`${VIEWS}[0]?.dataset.loaded === 'true'`, "the model");
+    assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('attached')"), key);
+  });
+
+  test("an attached result with two tries says so", async () => {
+    saveAttached(at.world.store, "lantern", [{ ...link, from: TRIED, version: TWO_TRIES }]);
+    const said = "document.querySelector('.version-entry.is-attached small')?.textContent";
+    await open(LAPTOP, "type=2d&asset=lantern", said);
+    assert.equal(await browser.evaluate(said), "2 Dec · 2 tries · 2 to 3 clips");
   });
 
   test("a damaged document is named in an open comparison", async () => {

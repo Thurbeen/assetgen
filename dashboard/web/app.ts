@@ -974,7 +974,9 @@ let versionsRetry: number | undefined;
 function readUnansweredVersionsSoon() {
   clearTimeout(versionsRetry);
   if (isLineUnanswered() || isComparisonUnanswered())
-    versionsRetry = setTimeout(() => void loadAssetVersions(true), VERSIONS_RETRY_MS);
+    versionsRetry = setTimeout(() => {
+      if (!document.hidden) void loadAssetVersions(true);
+    }, VERSIONS_RETRY_MS);
 }
 
 async function loadAssetVersions(force: boolean) {
@@ -2742,11 +2744,19 @@ function attachedHero(asset: string, entry: AttachedEntry): string {
   const path = made ? (pictureIn(made, null) ?? made.preview) : null;
   const says = `${asset}, attached: ${entry.from}, Version ${entry.version}`;
   lightboxGroups.gallery = path === null ? [] : [{ src: img(path), label: says }];
-  const words = made ? noResultText(made) : `This result could not be read: ${not_read}`;
+  const isModelHere = made !== null && modelIn({ versions: [] }, made, []) !== undefined;
+  const words = !made
+    ? `This result could not be read: ${not_read}`
+    : isModelHere
+      ? `Version ${made.version} has a 3D model and no picture of its own.`
+      : noResultText(made);
+  const toModel = isModelHere
+    ? `<p><a class="btn ghost" data-nav href="${esc(hrefHere({ type: "3d" }))}">Show the 3D model</a></p>`
+    : "";
   const stage = model
     ? turntableSlot(fileUrl(model), asset, "turntable-slot", undefined, `${says}, 3D model`)
     : path === null
-      ? `<div class="asset-lit no-result"><p>${esc(words)}</p></div>`
+      ? `<div class="asset-lit no-result"><p>${esc(words)}</p>${toModel}</div>`
       : `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="0" aria-label="${esc(says)}, larger"><img data-keep="hero:${esc(path)}" decoding="async" width="640" height="640" src="${esc(img(path))}" alt=""></button>`;
   return `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(asset)}">${stage}${rowOf(asset, undefined)}</div>`;
 }
