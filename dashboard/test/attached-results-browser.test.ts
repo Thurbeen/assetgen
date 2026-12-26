@@ -137,9 +137,23 @@ describe("Assets: a result made under another name on the line of an asset", {
     await browser.until(IS_ATTACHED_SHOWN, "the attached result alone");
   });
 
-  test("compare with Version 2 opens the two beside each other", async () => {
+  test("a click on it in compare picks it for the right, and N and P pass over it", async () => {
+    const pairIs = (pair: string) => `new URLSearchParams(location.search).get('compare') === '${pair}'`;
+    const entry = `document.querySelector('.version-entry.is-attached a')`;
+    await open(LAPTOP, "type=2d&asset=lantern&compare=3-5", entry);
+    await browser.key("p");
+    await browser.until(pairIs("2-5"), "Version 2 on the left");
+    await browser.evaluate(`${entry}.click()`);
+    await browser.until(pairIs(`2-${ORIGIN}`), "the attached result on the right");
+    await browser.until(`${entry}.getAttribute('aria-current') === 'true'`, "its mark");
+    assert.equal(await browser.evaluate(`${entry}.getAttribute('aria-disabled')`), null);
+    await browser.key("n");
+    await browser.until(pairIs(`3-${ORIGIN}`), "Version 3 on the left");
+  });
+
+  test("C and compare with Version 2 open the two beside each other", async () => {
     await openAttached();
-    await press("compare with Version 2");
+    await browser.key("c");
     await browser.until("document.querySelectorAll('.compare-picture img').length === 2", "the two pictures");
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('compare')"), `2-${ORIGIN}`);
   });

@@ -39,6 +39,7 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `proposals` | `_pipeline/proposals.json`: the [assets proposed](direction.md#the-asset-list) from the ready ideas, and the [links](direction.md#links-from-existing-assets) from existing assets to ideas | the dashboard and the command line |
 | `regenerate-requests` | `_pipeline/regenerate-requests.json`: what a person asked to [regenerate](regenerate.md) | the dashboard and the command line |
 | `current` | `_pipeline/current.json`: the version a person keeps as the [current one](pipeline.md#the-current-version) of an asset | the dashboard and the command line |
+| `attached` | `_pipeline/attached.json`: the [results made under another asset name](pipeline.md#attached-results) that an asset shows, each with its reason | the dashboard and the command line |
 | `palette-proposals` | `_pipeline/palette-proposals.json` | the review dashboard |
 | `batch-manifest` | `_pipeline/manifests/<name>.json` | the store's own scripts |
 | `manifest` | `<asset>/manifest.json`, version 2 | the [runner](runner.md) |

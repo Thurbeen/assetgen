@@ -656,9 +656,10 @@ export function versionNow(line: AssetLine, shown: number): string {
 
 const rowOnPage = () => document.querySelector<HTMLElement>(".version-row");
 const listIn = (row: HTMLElement) => row.querySelector<HTMLElement>(".version-list");
-const visibleIn = (row: HTMLElement) => [
-  ...row.querySelectorAll<HTMLElement>(".version-entry:not([hidden], [data-beside]):has(a[href])"),
-];
+const visibleIn = (row: HTMLElement) => {
+  const passedOver = row.closest(".asset-compare") ? "[hidden], [data-beside], .is-attached" : "[hidden]";
+  return [...row.querySelectorAll<HTMLElement>(`.version-entry:not(${passedOver}):has(a[href])`)];
+};
 const open = (entry: HTMLElement | null | undefined) => entry?.querySelector("a")?.click();
 
 function step(way: 1 | -1) {

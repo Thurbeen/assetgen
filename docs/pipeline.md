@@ -105,6 +105,8 @@ An asset is the steps that were really run for it, read from its manifest alone:
 | `made_with` | The program or model, its short revision, the place and the GPU, with the time and the cost of the version's own steps. A fact that is not recorded is `null`. |
 | `current` | Whether it is the [current version](#the-current-version). `kept_version` beside `versions` holds the record of a kept one. |
 
+Beside `versions`, `attached` lists the [attached results](#attached-results) and `shown_on` the assets that show a version of this one.
+
 A batch that is queued shows as a version as soon as it would start one, dated when it was queued but never before a recorded run. A step that needs the result of another queued step shows once that one has run. The line trusts the hashes in the manifest and opens no picture. Of a model it reads only the clips, and the server keeps them by the recorded hash with the size and the date of the file; a file it cannot read, or one with more than 128 MiB of animation keys, reads "clips not read" and is tried again at the next request. It hashes no file, so an approval of a file that changed on disk still reads `approved` here, and a queued batch whose pinned file changed still reads `queued`; `asset steps` and `store verify` hash the files. Each preview has the `address` of its 160 px picture and the `tag` the server answers with, so a page asks again only for a preview whose tag changed. The route compresses its answer for a client that accepts gzip, as a browser does.
 
 ### What differs in the settings
@@ -161,11 +163,11 @@ An approval of a 3D result starts none of the steps and batches that still wait 
 
 ### The words of the person
 
-A Fleet Task records a decision of the person only with `--session NAME`, the chat, and `--words "..."`, what the person said there. That holds for `review approve`, `review redo`, `gate pick`, `gate repick`, `gate restore`, `approve`, `approve undo`, `asset go-on` and `asset current`, and in the core command line for `gate-2 approve` and `winner approve`. Without both the command is refused and nothing changes. The record reads `owner, through Fleet Task NAME, session NAME`, with the words. A post to the page's routes that names a Fleet Task is refused too, since it carries no words; the Task's own choice stays possible. `core/src/said.ts` holds both checks: `saidByThePerson` for the commands and `inThePersonsName` for the routes.
+A Fleet Task records a decision of the person only with `--session NAME`, the chat, and `--words "..."`, what the person said there. That holds for `review approve`, `review redo`, `gate pick`, `gate repick`, `gate restore`, `approve`, `approve undo`, `asset go-on`, `asset current`, `asset attach` and `asset detach`, and in the core command line for `gate-2 approve` and `winner approve`. Without both the command is refused and nothing changes. The record reads `owner, through Fleet Task NAME, session NAME`, with the words. A post to the page's routes that names a Fleet Task is refused too, since it carries no words; the Task's own choice stays possible. `core/src/said.ts` holds both checks: `saidByThePerson` for the commands and `inThePersonsName` for the routes.
 
 A step that asks nobody can stay the Task's own choice: `thurcast review approve ... --comment "WHY"` without `--words` records it under the Task's name. With `--words` it is the person's.
 
-The words of a review or a pick are in `_pipeline/review-notes.json`, those of `asset current` and `approve undo` in `_pipeline/stated-decisions.jsonl`. `run list` gives them as `said` on each decision, and the Pipeline page shows them. A decision that an agent recorded without words stays valid and reads `words not recorded`.
+The words of a review or a pick are in `_pipeline/review-notes.json`, those of `asset current`, `asset attach`, `asset detach` and `approve undo` in `_pipeline/stated-decisions.jsonl`. `run list` gives them as `said` on each decision, and the Pipeline page shows them. A decision that an agent recorded without words stays valid and reads `words not recorded`.
 
 A pick, a seed or a try whose batch cannot be queued is recorded once: the same command again only queues the batch. The same approval or QA pass sent again, from a second tab or after a restart, is recorded once too: when the newest decision on the step is the same in every word, and for the same files, it is the answer. It is recorded again when a redo was asked on the asset since, or a step of it failed, was stopped or did not pass its check since: then it says that the result is still good. A redo sent again is an entry of its own, because a redo whose run failed can be asked again.
 
@@ -184,6 +186,18 @@ The current version of an asset is the newest one that has a result and no step 
 - It is a person's decision: typed in a terminal, or recorded by an agent with `--session NAME` once the person said so. The asset page marks the current version in its row of versions, opens on it, compares the others with it, and has a [control](dashboard.md#an-opened-asset) that changes it. The route `POST /p/<project>/api/asset-current` is there for a person's call, and refuses an agent's. Inside a Fleet Task the command needs `--session NAME` and `--words "..."`, as [the other decisions of the person](#the-words-of-the-person) do.
 
 `_pipeline/current.json` holds one entry for each kept version ([store contract](store-contract.md)), and each change adds a `thurcast.asset.current` event to `_pipeline/events.jsonl`. An earlier Thurcast ignores the file. `core/src/current-version.ts` is the one place that reads it.
+
+### Attached results
+
+A result that was made under another asset name, such as a style test, can stand on the line of an asset. `thurcast asset attach ASSET FROM-ASSET [VERSION] --reason TEXT` records a link with the reason, and `thurcast asset detach ASSET FROM-ASSET [VERSION]` takes it away. Without `VERSION`, `attach` links every version that has a result and `detach` every one that is attached. Nothing is copied, moved or approved.
+
+- An attached result has no version number of the asset. `attached` in the line lists each with `from`, `version`, `reason`, `attached_at` and `attached_by`; `after` is the version it follows by the date it was made, or `null` before the first; and `made` holds the same fields as a version, read under its own name. When its asset cannot be read, `made` is `null` and `not_read` says why; it can still be detached.
+- It is never the current version and never an approval of the asset, and no regenerate starts from it. The lists, Review and the next steps do not read it.
+- `thurcast asset compare ASSET N FROM-ASSET@VERSION` puts it beside Version N. The two previews are shown, and their steps are not compared.
+- Refused: the asset itself, an unknown asset or version, a version with no result, and a missing reason. A version that is attached already stays as it was recorded.
+- It is a person's decision, as the [current version](#the-current-version) is. The page only detaches, over `POST /p/<project>/api/asset-detach`, which refuses an agent's call.
+
+`_pipeline/attached.json` holds the links ([store contract](store-contract.md)). An earlier Thurcast ignores the file. `core/src/attached.ts` is the one place that reads it.
 
 ### Batch titles
 

@@ -24,7 +24,7 @@ export function attachedReading(asset: string, entry: AttachedEntry, { origin, c
   const by = attached_by.startsWith("owner") ? `you${saidThrough(attached_by)}` : attached_by;
   const madeOn = made ? `, on ${dayOf(made.at)}` : "";
   const beside = compare
-    ? ` · <a class="version-link" data-nav href="${esc(compare.href)}">compare with Version ${compare.version}</a>`
+    ? ` · <a class="version-link compare-versions" data-nav href="${esc(compare.href)}">compare with Version ${compare.version}</a>`
     : "";
   const rows = [
     [

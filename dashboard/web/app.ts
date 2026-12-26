@@ -2955,7 +2955,7 @@ function rowToPick(asset: string, left: number, right: string): string {
     links: {
       version: (version) => ifRecorded(version, pairHref(version, String(version) === right ? left : right)),
       made: () => "",
-      attached: () => undefined,
+      attached: (origin) => pairHref(left, origin),
     },
     beside: {
       key: right,
