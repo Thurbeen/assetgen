@@ -173,7 +173,7 @@ type Problem = {
   reason?: string;
   failure?: { asset: string; step: string; kind: "stage" | "gate"; ran?: string; error: string; others: number };
   replaced_by?: string;
-  redone_by?: string;
+  redone_by?: string[];
   rents?: Rents;
 };
 type Track = {
@@ -573,7 +573,7 @@ type StepsReport = {
   rentals: Rentals;
   waits?: RentalWait[];
   batches?: BatchStanding[];
-  nextRuns?: Record<string, { replaced_by?: string; redone_by?: string; rents?: string[] }>;
+  nextRuns?: Record<string, { replaced_by?: string; redone_by?: string[]; rents?: string[] }>;
 };
 type WorkflowGraph = {
   nodes: { stage?: string; estimate?: RunEstimate; assets: { asset: string; picture?: string }[] }[];

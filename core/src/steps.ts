@@ -70,6 +70,7 @@ export type Step = {
   gate?: Gate;
   needs?: string[];
   state: StepState;
+  refused?: true;
   notAsked?: NotAsked;
   detail: string;
   round?: string;
@@ -260,6 +261,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
       round,
       job_key: record.job_key,
       ...timesOf(context.events, record.job_key),
+      ...(record.state === "redo" ? { refused: true as const } : {}),
       outputs: Object.entries(record.outputs).map(([path, sha256]) => fileAt(plan.asset, path, sha256)),
       metrics: record.metrics,
       ...runOf(record),

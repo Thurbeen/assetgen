@@ -1,7 +1,7 @@
 import { esc } from "./labels.ts";
 
 export type Rents = { cost: number | null; steps: string[] };
-type FailedBatch = { name: string; standing?: string; rents?: Rents; replaced_by?: string; redone_by?: string };
+type FailedBatch = { name: string; standing?: string; rents?: Rents; replaced_by?: string; redone_by?: string[] };
 type FailedStep = { kind: "stage" | "gate"; stage: string; state: string; ran?: string };
 
 const RETRIED_BY_THE_NEXT_RUN = ["failed", "ready to start", "running", "done"];
@@ -28,14 +28,18 @@ const rentedRun = (rents: Rents | undefined, batch: string, step: FailedStep) =>
     ? `. <b>${costSaid(rents)}.</b>${movedToARentedMachine(step, rents)} The dry run shows the estimate first and rents nothing: <code class="mono">${esc(`thurcast batch run ${batch} --dry-run`)}</code>`
     : "";
 
-const newerResults = ({ name, redone_by: newer }: FailedBatch) =>
-  newer
-    ? `What failed in ${esc(name)} has newer results of the same kind, for example in batch ${esc(newer)}: run the old one only if you still need it. `
-    : "";
+const NAMED_BATCHES = 3;
+
+function batchesNamed(names: string[]): string {
+  const more = names.length - NAMED_BATCHES;
+  return `${names.slice(0, NAMED_BATCHES).map(esc).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
 
 function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: FailedStep[]) {
-  const { name: batch, standing, rents, replaced_by: replacement } = failed;
+  const { name: batch, standing, rents, replaced_by: replacement, redone_by: newer } = failed;
   if (replacement) return `Batch ${esc(replacement)} replaced it, so the old one is not offered again.`;
+  if (newer)
+    return `All that ${esc(batch)} has left has a newer result, in ${newer.length === 1 ? "batch" : "batches"} ${batchesNamed(newer)}: there is nothing to run again.`;
   if (isFailedCheck(step, steps))
     return `A new run does not repeat a check that did not pass. Rerun ${esc(step.stage)} with other settings. ${inTheChat(`thurcast batch rerun ${asset} ${step.stage} --set KEY=VALUE`)}${rents ? `. <b>${rentsFor(rents)} when the new batch runs.</b>` : ""}`;
   if (standing && !RETRIED_BY_THE_NEXT_RUN.includes(standing))
@@ -45,6 +49,6 @@ function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: Fa
 
 export function failedStepNext(asset: string, batch: FailedBatch, step: FailedStep, steps: FailedStep[]): string {
   return step.state === "failed"
-    ? `<p class="failed-next" data-failed-next>${newerResults(batch)}${nextFor(asset, batch, step, steps)}</p>`
+    ? `<p class="failed-next" data-failed-next>${nextFor(asset, batch, step, steps)}</p>`
     : "";
 }

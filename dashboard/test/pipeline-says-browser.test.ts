@@ -200,7 +200,10 @@ describe("what the Pipeline page says is true of the store", {
     const takenOver = await nextOnActivity("kiln", "lid|lids-1");
     assert.match(takenOver, /rents a machine for seal and costs money/, "a later batch has the same step queued");
     assert.match(await nextOnActivity("demo", "pot|pots-1"), /Batch bowls-2 replaced it/);
-    assert.match(await nextOnActivity("demo", "bowl|bowls-1"), /for example in batch bowls-2.*batch run bowls-1/);
+    assert.match(
+      await nextOnActivity("demo", "bowl|bowls-1"),
+      /newer result, in batch bowls-2: there is nothing to run again/,
+    );
   });
 
   test("the count of the blocked says that it counts assets", async () => {
@@ -208,13 +211,17 @@ describe("what the Pipeline page says is true of the store", {
     assert.match(await browser.evaluate<string>(textOf(panel("Blocked"))), /^Blocked 2 assets/);
   });
 
-  test("a batch stopped for a newer one is not offered again, and one that was only redone still is", async () => {
+  test("a batch stopped for a newer one is not offered again, nor is one whose work has newer results", async () => {
     await open();
     const replaced = await browser.evaluate<string>(textOf(problem("pots-1")));
     assert.match(replaced, /Batch bowls-2 replaced it/);
     assert.doesNotMatch(replaced, /thurcast batch run/);
     const redone = await browser.evaluate<string>(textOf(problem("bowls-1")));
-    assert.match(redone, /for example in batch bowls-2.*thurcast batch run bowls-1/);
+    assert.match(
+      redone,
+      /All that bowls-1 has left has a newer result, in batch bowls-2: there is nothing to run again/,
+    );
+    assert.doesNotMatch(redone, /thurcast batch run/);
   });
 
   test("a long error is one line until it is opened, and stays open through an update", async () => {

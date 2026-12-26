@@ -65,7 +65,7 @@ export type PathBatch = {
   started_by?: Starter;
   redone?: number;
   replaced_by?: string;
-  redone_by?: string;
+  redone_by?: string[];
   failure?: PathFailure;
 };
 
@@ -322,7 +322,7 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   const stageRows = rows.filter(({ step }) => isStage(step));
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);
   const failed = rows.filter((row) => isFailed(rows, row));
-  const successors = successorsOf(shown);
+  const successors = successorsOf(shown, report.store);
   const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now, successors }));
   const seen: Seen = {
     lines: new Map(lines.map((line) => [line.name, line])),

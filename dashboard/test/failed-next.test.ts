@@ -78,14 +78,16 @@ test("a step that ran here says why its next run rents", () => {
   assert.doesNotMatch(next("local", ["bake"]), /last ran/);
 });
 
-test("a batch that was only redone is still offered, with the newer batch and the cost named", () => {
-  const rents = { cost: 0.3, steps: ["shape"] };
-  const redone = { name: "lamps-1", standing: "failed", rents, redone_by: "lamps-2" };
-  const said = failedStepNext("lamp", redone, torn, [torn]);
-  assert.match(
-    said,
-    /What failed in lamps-1 has newer results of the same kind, for example in batch lamps-2: run the old one only if/,
-  );
-  assert.match(said, /thurcast batch run lamps-1<\/code>.*costs money, about \$0\.30/);
-  assert.match(failedStepNext("lamp", redone, check, [made, check]), /in batch lamps-2: .*batch rerun lamp shape/);
+test("a batch whose work has newer results names their batches, with no command and no cost", () => {
+  const failed = { name: "lamps-1", standing: "failed", rents: { cost: 0.3, steps: ["shape"] } };
+  for (const step of [torn, check]) {
+    const saidOf = (redone_by: string[]) => failedStepNext("lamp", { ...failed, redone_by }, step, [made, step]);
+    const said = saidOf(["lamps-2"]);
+    assert.match(
+      said,
+      /All that lamps-1 has left has a newer result, in batch lamps-2: there is nothing to run again\./,
+    );
+    assert.doesNotMatch(said, /<code|rents|\$/);
+    assert.match(saidOf(["a", "b", "c", "d", "e"]), /in batches a, b, c and 2 more:/);
+  }
 });
