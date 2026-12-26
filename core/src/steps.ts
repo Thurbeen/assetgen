@@ -25,6 +25,8 @@ import { isAnAgentsChoice, saidAs } from "./decided-by.ts";
 import type { NotedReview } from "./runner/review-log.ts";
 import { modelsOnlyChecked, undecidedIn } from "./asked-steps.ts";
 import {
+  type DecidedToo,
+  decidedToo,
   isSameStep,
   type NotAsked,
   type StepOfRound,
@@ -87,6 +89,7 @@ export type Step = {
   asks_redo?: true;
   notAsked?: NotAsked;
   askedAsKept?: true;
+  decidesToo?: DecidedToo[];
   detail: string;
   round?: string;
   job_key?: string;
@@ -507,6 +510,7 @@ function markWhatReviewAsks(
     const isForQa = waiting.gate === "qa";
     const notAsked = asksNothing.find((item) => isIt(item) && (item.gate === "qa") === isForQa);
     const inReview = isForQa ? undefined : asks.find((item) => item.group === "3d" && isIt(item));
+    const others = inReview ? decidedToo(inReview) : [];
     const checksBefore = inReview ? checksOfTheStepsBetween(versions, waiting) : [];
     const gates = runs
       .flatMap(({ steps }) => steps)
@@ -516,6 +520,7 @@ function markWhatReviewAsks(
       if ((step.gate === "qa") !== isForQa && (isForQa || hasAGateOfItsOwn)) continue;
       if (!isForQa && (step.gate !== "owner" || step.state === "done")) Object.assign(step, ASKS_A_PERSON);
       if (!isForQa && asks.some((item) => item.asKept && isIt(item))) step.askedAsKept = true;
+      if (others.length) step.decidesToo = others;
       step.checks = [...checksBefore, ...step.checks];
       if (inReview?.picture?.void) step.detail = `${step.detail}; its picture: ${inReview.picture.void}`;
       if (!notAsked) continue;

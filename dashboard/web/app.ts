@@ -110,6 +110,7 @@ import {
 import { NEXT_ON_OTHERS } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
+import { type DecidedToo, tooInFull, tooInShort, tooInTotal, tooOnATile } from "./decides-too.ts";
 import { isTyping } from "./typing.ts";
 import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
@@ -360,20 +361,20 @@ type Review = {
   waitingQa: ReviewItem[];
   error?: string;
 };
-type InboxItem = Partial<Pick<ReplacedImage, "version" | "why">> & {
-  asset: string;
-  kind: string;
-  type: ResultType;
-  batch: string;
-  round: string;
-  stage: string;
-  gate: string;
-  at: string | null;
-  width: number | null;
-  height: number | null;
-  earlier?: { round: string; note: string; pictures: string[] };
-  subject?: { picture: string } | { text: string };
-} & Modelled;
+type InboxItem = { decidesToo?: DecidedToo[] } & Partial<Pick<ReplacedImage, "version" | "why">> & {
+    asset: string;
+    kind: string;
+    type: ResultType;
+    batch: string;
+    round: string;
+    stage: string;
+    gate: string;
+    at: string | null;
+    width: number | null;
+    height: number | null;
+    earlier?: { round: string; note: string; pictures: string[] };
+    subject?: { picture: string } | { text: string };
+  } & Modelled;
 type InboxGroup = {
   stage: string;
   label: string;
@@ -445,6 +446,7 @@ type Step = {
   ahead?: number;
   startsIn?: number;
   notAsked?: { why: string };
+  decidesToo?: DecidedToo[];
   detail: string;
   round?: string;
   worker?: string;
@@ -3327,7 +3329,9 @@ function heldText(images: HeldImage[]): string {
   const [first] = images;
   const what = images.length === 1 ? namedImage(first.item) : imageCount(images.length);
   if (first.decision === "redo") return `Redo asked for ${what}`;
-  return images.every(({ decision }) => decision === "qa-passed") ? `QA passed for ${what}` : `Approved ${what}`;
+  if (images.every(({ decision }) => decision === "qa-passed")) return `QA passed for ${what}`;
+  const too = images.flatMap(({ item }) => item.decidesToo ?? []);
+  return `Approved ${what}${tooInShort(too, images.length === 1)}`;
 }
 
 function bulkBody(images: HeldImage[], comment: string): string {
@@ -5309,6 +5313,25 @@ const decideInReview = (asset: string, run: Run, step: Step) =>
 const stepDecision = (asset: string, run: Run, step: Step) =>
   canBeReviewed(run.steps, step) ? decideInReview(asset, run, step) : stepActions(asset, run, step);
 
+function decidesTooLine(asset: string, others: DecidedToo[] = []): string {
+  if (!others.length) return "";
+  const made = (state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [])
+    .flatMap(({ steps }) => steps)
+    .filter(({ kind }) => kind === "stage");
+  return `<div class="decides-too">${others
+    .map((other) => {
+      const file = made
+        .filter(({ round, stage }) => round === other.round && stage === other.stage)
+        .flatMap(({ outputs }) => outputs)
+        .find(({ media, url }) => media === "image" && url);
+      const picture = file
+        ? `<img loading="lazy" src="${esc(versioned(thumbnailOf(file.path), file.sha256))}" alt="${esc(`${other.stage} of ${asset}, round ${other.round}`)}">`
+        : "";
+      return `<p>${picture}<span>${esc(tooInFull(other))}</span></p>`;
+    })
+    .join("")}</div>`;
+}
+
 function stepActions(
   asset: string,
   run: Run,
@@ -5328,7 +5351,7 @@ function stepActions(
     ${seedPicker(key, asset, seeds)}
     ${tryPicker(key, asset, run, step)}
     ${around(
-      `<textarea id="step-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>`,
+      `${decidesTooLine(asset, step.decidesToo)}<textarea id="step-note-${esc(key)}" data-step-note="${esc(key)}" rows="2" aria-label="What to change on ${esc(step.stage)} of ${esc(asset)}" placeholder="What to change, for a redo">${esc(state.stepNotes[key] ?? "")}</textarea>`,
       `<button class="btn approve" data-action="${step.gate === "qa" ? "step-qa" : "step-approve"}" ${busy || waitsForSeed ? "disabled" : ""}>${icon("approve", "sm")} ${step.gate === "qa" ? "Pass QA" : "Approve"}</button>
     <button class="btn reject" data-action="step-redo" ${busy ? "disabled" : ""}>${icon("comment", "sm")} Ask for a redo</button>`,
     )}</div>`;
@@ -6371,7 +6394,11 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
     const item = items.get(key);
     if (!item || seen.join() !== shasToDecide(item).join()) state.gridSelected.delete(key);
   }
-  const pictureOf = (key: string) => tilePicture(items.get(key) as InboxItem);
+  const pictureOf = (key: string) => {
+    const item = items.get(key) as InboxItem;
+    const picture = tilePicture(item);
+    return picture && item.decidesToo ? { ...picture, decidesToo: tooOnATile(item.decidesToo) } : picture;
+  };
   dockGrid(
     slot,
     queue.map((item) => ({ key: tileKey(item), asset: item.asset, when: clock(item.at ?? undefined) })),
@@ -6382,6 +6409,13 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   patch(gridBar, gridBarHtml(queue));
 }
 
+function tooInTheGrid(queue: InboxItem[]): string {
+  const too = queue
+    .filter((item) => state.gridSelected.has(tileKey(item)))
+    .flatMap(({ decidesToo = [] }) => decidesToo);
+  return too.length ? `<p class="decides-too">${esc(tooInTotal(too))}</p>` : "";
+}
+
 function gridBarHtml(queue: InboxItem[]): string {
   const n = state.gridSelected.size;
   const runnerAway = state.steps?.runner === false && queue.some((item) => item.stage !== IMAGE_REVIEW_STAGE);
@@ -6390,7 +6424,7 @@ function gridBarHtml(queue: InboxItem[]): string {
     state.gridNote === undefined
       ? ""
       : `<textarea id="grid-note" rows="2" aria-label="What to change on the selected images" placeholder="What to change, for a redo">${esc(state.gridNote)}</textarea>`;
-  return `<div class="rv-bar-select"><b class="rv-picked" role="status">${n} selected</b><button type="button" class="btn ghost" data-action="grid-all">Select all ${queue.length}</button>${n ? `<button type="button" class="btn ghost" data-action="grid-clear">Clear</button>` : ""}</div>${note}
+  return `<div class="rv-bar-select"><b class="rv-picked" role="status">${n} selected</b><button type="button" class="btn ghost" data-action="grid-all">Select all ${queue.length}</button>${n ? `<button type="button" class="btn ghost" data-action="grid-clear">Clear</button>` : ""}</div>${note}${tooInTheGrid(queue)}
     <div class="rv-bar-decide"><button type="button" class="btn approve main-action" data-action="grid-approve" ${off}>${icon("approve", "sm")} Approve${n ? ` ${n}` : ""}</button><button type="button" class="btn reject" data-action="grid-redo" ${off}>${icon("comment", "sm")} Ask for a redo${n ? ` of ${n}` : ""}</button></div>
     ${runnerAway ? `<p class="note rv-bar-why">${RUNNER_AWAY}</p>` : ""}`;
 }

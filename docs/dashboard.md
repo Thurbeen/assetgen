@@ -284,6 +284,8 @@ A person decides at most two things about an asset: its picture, and its 3D resu
 
 Going on without the picture, one item for a picture and its model, and approvals from a chat are in [what Review asks for](pipeline.md#what-review-asks-for).
 
+When the approval of a model also decides a picture, the page says so before the button: `This also approves the picture.` with the picture beside it, or `This also settles STAGE of ROUND without approving it.` for a choice that is still open. In the grid the tile says it under the name, and the bar counts them for the selection. The message with Undo names the picture too. `GET /api/inbox` lists these pictures as `decidesToo` on the item, and `GET /api/steps` on the step.
+
 The newest round comes first; the images of one round keep the order of their batch. A new result joins an open page by itself: a newer version takes the place of the older one in the list, any other goes to the end of its step until you open Review again. The image you look at and the note you type stay, also when a newer version replaces that image: the page then says so, and a decision counts for the image shown. A hidden tab asks for nothing and catches up when you come back to it.
 
 There are three lists, each with the count of the chosen group or step:

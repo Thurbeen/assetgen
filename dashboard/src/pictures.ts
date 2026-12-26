@@ -123,6 +123,11 @@ type WaitingAsset = Waiting & { asset: string };
 
 const isAtAStep = (waiting: Waiting): waiting is WaitingAsset => waiting.asset !== undefined;
 
+function decidedWithIt(assets: AssetSteps[], { asset, batch, stage }: WaitingAsset) {
+  const run = assets.find(({ id }) => id === asset)?.runs.find((candidate) => candidate.batch === batch);
+  return run?.steps.find((step) => step.kind === "gate" && step.stage === stage && step.decidesToo)?.decidesToo ?? [];
+}
+
 function picturesWaiting(config: Config, assets: AssetSteps[], { asset, batch, stage }: WaitingAsset) {
   const run = assets.find(({ id }) => id === asset)?.runs.find((candidate) => candidate.batch === batch);
   const step = run?.steps.find((candidate) => candidate.kind === "stage" && candidate.stage === stage);
@@ -143,7 +148,11 @@ export function gatesWaiting(config: Config, { waiting }: Pick<Status, "waiting"
     id: stage,
     label: labels.get(stage) ?? stage,
     stages: [stage],
-    waiting: decisions.map((each) => ({ ...each, pictures: picturesWaiting(config, assets, each) })),
+    waiting: decisions.map((each) => ({
+      ...each,
+      pictures: picturesWaiting(config, assets, each),
+      decides_too: decidedWithIt(assets, each),
+    })),
   }));
 }
 
@@ -151,8 +160,12 @@ export const gateLines = (gates: ReturnType<typeof gatesWaiting>): string =>
   gates
     .flatMap(({ id, waiting }) => [
       `${id}: ${waiting.map(({ asset }) => asset).join(", ")}`,
-      ...waiting.flatMap(({ asset, pictures }) =>
-        pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
-      ),
+      ...waiting.flatMap(({ asset, pictures, decides_too }) => [
+        ...pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
+        ...decides_too.map(
+          ({ approves, stage, round, void: why }) =>
+            `  ${asset}  approving ${id} also ${approves ? "approves" : "settles"} ${stage} of ${round}${why ? ` (${why})` : ""}`,
+        ),
+      ]),
     ])
     .join("\n") || "no step waits for a decision";

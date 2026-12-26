@@ -24,6 +24,7 @@ export type NotAsked = {
 export type Continuation = { next: string } | { because: string };
 export const isNotContinued = ({ why }: Pick<NotAsked, "why">) => why === NOT_CONTINUED;
 export type PictureDecidedToo = StepOfRound & { void?: string };
+export type DecidedToo = PictureDecidedToo & { approves: boolean };
 export type ReviewItem = StepOfRound & {
   version: number | null;
   group: ResultType;
@@ -32,6 +33,10 @@ export type ReviewItem = StepOfRound & {
   picture?: PictureDecidedToo;
   settles?: PictureDecidedToo[];
 };
+export const decidedToo = ({ picture, settles = [] }: ReviewItem): DecidedToo[] => [
+  ...(picture ? [{ ...picture, approves: true }] : []),
+  ...settles.map((step) => ({ ...step, approves: false })),
+];
 export type ReviewAsks = { asks: ReviewItem[]; asksNothing: (ReviewItem & NotAsked)[] };
 
 const filesOf = (names: string[]) => names.map((name) => ({ media: mediaOf(name) }));

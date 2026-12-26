@@ -5,6 +5,7 @@ export type TilePicture = {
   sizes: { large: string; inGame: string } | null;
   shows?: ModelPreview["shows"];
   says?: string | null;
+  decidesToo?: string;
 };
 
 const MARKS = { model: "", picture: "picture", nothing: "no preview" };
@@ -64,6 +65,12 @@ function makeTile({ key, asset, when }: Tile, picture: TilePicture | undefined):
   date.className = "rv-tile-date note";
   date.textContent = when;
   el.append(pictures, name, date);
+  if (picture?.decidesToo) {
+    const too = document.createElement("span");
+    too.className = "rv-tile-too";
+    too.textContent = picture.decidesToo;
+    name.after(too);
+  }
   return el;
 }
 

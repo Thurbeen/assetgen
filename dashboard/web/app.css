@@ -3938,6 +3938,28 @@ div.stage-col {
   display: grid;
   gap: 8px;
 }
+.decides-too {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.decides-too p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.decides-too img {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 9px;
+  background: radial-gradient(95% 75% at 50% 26%, #fbfaf8 0, #e0dcd6 52%, #b7b2ab 100%);
+  object-fit: contain;
+}
 .rv-others {
   display: flex;
   flex-direction: column;
@@ -4082,6 +4104,17 @@ div.stage-col {
   background: var(--g0);
   color: var(--text);
   font: 600 11px var(--sans);
+}
+.rv-tile-too {
+  overflow: hidden;
+  padding: 0 10px 4px;
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-tile[aria-pressed="true"] .rv-tile-too {
+  color: inherit;
 }
 .rv-in-game {
   position: absolute;
@@ -7663,6 +7696,16 @@ a.line-step:hover b {
   }
   body:has(.rv-dock textarea:is(:focus, :not(:placeholder-shown))) .toasts {
     bottom: calc(220px + var(--safe-bottom));
+  }
+  .rv-dock .decides-too img {
+    width: 40px;
+    height: 40px;
+  }
+  .main:has(.rv-dock .decides-too) {
+    padding-bottom: calc(208px + var(--safe-bottom));
+  }
+  body:has(.rv-dock .decides-too) .toasts {
+    bottom: calc(196px + var(--safe-bottom));
   }
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {

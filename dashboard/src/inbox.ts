@@ -16,7 +16,7 @@ import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./rev
 import { missingFileOf } from "./missing-files.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
-import type { NotAsked } from "../../core/src/review-asks.ts";
+import { type DecidedToo, isSameStep, type NotAsked } from "../../core/src/review-asks.ts";
 import { isLeftOut, waitsForAPerson, waitsInReview } from "../../core/src/undecided.ts";
 
 export type Modelled = { model?: string; preview?: ModelPreview };
@@ -31,6 +31,7 @@ export type InboxItem = {
   at: string | null;
   width: number | null;
   height: number | null;
+  decidesToo?: (DecidedToo & { picture: string | null })[];
 } & Modelled &
   DrawnFrom;
 export type ReplacedItem = InboxItem & Pick<NotAsked, "version" | "why"> & { missing?: string };
@@ -261,6 +262,20 @@ const failedImage = ({ asset, run, step }: Placed, modelled: ModelledFrom): Fail
   ...modelled(outputsOf(run.steps, step.stage)),
 });
 
+function withItsPictures(
+  { runs }: Report["assets"][number],
+  { decidesToo }: ReportStep,
+): Pick<InboxItem, "decidesToo"> {
+  if (!decidesToo) return {};
+  const made = runs.flatMap(({ steps: all }) => all).filter(({ kind }) => kind === "stage");
+  const pictureOfStep = (step: DecidedToo) =>
+    made
+      .filter(({ round, stage }) => round !== undefined && isSameStep(step)({ round, stage }))
+      .flatMap(({ outputs }) => outputs)
+      .find(({ media }) => media === "image")?.path ?? null;
+  return { decidesToo: decidesToo.map((step) => ({ ...step, picture: pictureOfStep(step) })) };
+}
+
 type Inbox = { total: number; replaced: ReplacedItem[]; groups: InboxGroup[]; labels: Record<string, string> };
 
 export const inbox = (config: Config): Inbox => readingManifestsOnce(() => readInbox(config));
@@ -294,6 +309,7 @@ function readInbox(config: Config): Inbox {
     ...widestOf(config, imagesOf(run.steps, gate.stage)),
     ...modelled(outputsOf(run.steps, gate.stage)),
     ...drawnFromOf(asset.id, run, gate),
+    ...withItsPictures(asset, gate),
   });
   const missingIn = (asset: string, round: string, { notAsked, stage }: ReportStep): { missing?: string } => {
     const missing = notAsked?.why === "file missing" ? missingFileOf(config.store, asset, round, stage) : undefined;
