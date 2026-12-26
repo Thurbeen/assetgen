@@ -169,6 +169,33 @@ describe("the Direction tab", {
     await browser.clickAt(`.direction-card[data-version="1"] ${button("ask").replace("main ", "")}`);
     await browser.until("window.copied", "the copy");
     assert.equal(await browser.evaluate("window.copied"), CHANGE);
+    await browser.until("/put your own change in place of the example/.test(document.body.textContent)", "the hint");
+  });
+
+  test("a project name that is read late replaces the project's id in the sentence", async () => {
+    await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        window.EventSource = class extends EventTarget { close() {} };
+        const ask = window.fetch;
+        window.fetch = (...asked) =>
+          String(asked[0]).endsWith("/api/projects") && !window.namesAnswer
+            ? Promise.resolve(Response.json({ error: "busy" }, { status: 503 }))
+            : ask(...asked);
+      })()`,
+    });
+    try {
+      const says = (name: string) =>
+        `document.querySelector(".direction-how")?.textContent.includes("of project ${name}:")`;
+      await openTab(says("orchard"));
+      await new Promise((settled) => setTimeout(settled, 1000));
+      assert.equal(await browser.evaluate(says("orchard")), true);
+      await browser.evaluate("window.namesAnswer = true");
+      await browser.until(says("Orchard"), "the name", 15_000);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
   });
 
   test("direction propose sets every part, and the page shows it within the refresh", async () => {

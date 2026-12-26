@@ -34,8 +34,8 @@ export async function loadProjectName(): Promise<boolean> {
 const sentenceOf = ({ short, title }: Idea) => `Idea ${short} "${title}" in project ${projectName ?? projectId()}: `;
 const sentenceOfAsset = (asset: string, { short }: Idea) => `Asset ${asset} (from idea ${short}): `;
 
-async function copy(sentence: string) {
-  if (await copyText(sentence)) notify("Copied: paste it in the chat and finish the sentence");
+async function copy(sentence: string, next = "finish the sentence") {
+  if (await copyText(sentence)) notify(`Copied: paste it in the chat and ${next}`);
   else notify("The browser refused the copy", "error");
 }
 
@@ -43,7 +43,8 @@ export const copyToAddIdeas = () => void copy(`Add ideas to project ${projectNam
 
 export const directionChangeExample = () =>
   `Change the direction of project ${projectName ?? projectId()}: warmer palette, no outlines`;
-export const copyDirectionChange = () => void copy(directionChangeExample());
+export const copyDirectionChange = () =>
+  void copy(directionChangeExample(), "put your own change in place of the example");
 
 export const copyAboutDirection = (version: number) =>
   void copy(`Direction ${version} in project ${projectName ?? projectId()}: `);
