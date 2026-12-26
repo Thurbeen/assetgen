@@ -10,6 +10,8 @@ import { approveGate2, type BatchBTemplate } from "../../core/src/gate-2.ts";
 import { GATE_2_STAGE, SHAPE_STAGE, WINNER_STAGE } from "../../core/src/seeds.ts";
 import { approveWinner, type TryScores } from "../../core/src/shape-tries.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
+import { loadManifest } from "../../core/src/runner/plan.ts";
+import { designFile, PREVIEW_STAGE } from "../../core/src/designs.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { queueRerun, queueStageOnly, rerunSource, resumeWithForecast } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
@@ -46,7 +48,7 @@ import {
 } from "../../core/src/workflow-graph.ts";
 import { batchStandings, heldIn } from "./standing.ts";
 import type { Config } from "./config.ts";
-import { newestPicture, Refused } from "./review.ts";
+import { newestPicture, refuseUnseen, Refused } from "./review.ts";
 
 const FILE_TYPES: Record<string, string> = {
   ".png": "image/png",
@@ -397,6 +399,8 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
   const round = text(request.round, "round");
   const stage = text(request.stage, "stage");
   try {
+    const outputs = loadManifest(config.store, asset)?.rounds[round]?.stages?.[stage]?.outputs;
+    if (outputs) refuseUnseen(asset, request.seen, Object.values(outputs));
     if (stage === GATE_2_STAGE && decision === "approved" && config.batchB)
       return reviewed(
         approveGate2(config.store, {
@@ -451,12 +455,17 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
   if (typeof design !== "number" || !Number.isInteger(design) || design < 1)
     throw new Refused(400, "design must be a whole number from 1");
   try {
+    const asset = text(request.asset, "asset");
+    const round = text(request.round, "round");
+    const designs = loadManifest(config.store, asset)?.rounds[round]?.stages?.[PREVIEW_STAGE]?.outputs ?? {};
+    const shown = Object.entries(designs).find(([path]) => path.endsWith(`/${designFile(design)}`));
+    if (shown) refuseUnseen(asset, request.seen, [shown[1]]);
     const picked = pickDesign(config.store, {
-      asset: text(request.asset, "asset"),
-      round: text(request.round, "round"),
+      asset,
+      round,
       design,
       by: decidedBy(agentTask),
-      profile: pickProject(config, text(request.asset, "asset")),
+      profile: pickProject(config, asset),
       replace: request.replace === true,
       restore: request.restore === true,
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),

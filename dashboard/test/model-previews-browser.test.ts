@@ -106,7 +106,9 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
       const shown = await browser.evaluate<string>(source(tile(DENSE)));
       const film = `document.querySelector('.rv-film .inbox-item[data-asset="${DENSE}"]')`;
       await browser.open(`${page}/review?type=3d&asset=${DENSE}`, film);
-      assert.equal(await browser.evaluate(source(film)), shown);
+      const [withoutVersion, version] = (await browser.evaluate<string>(source(film))).split("&v=");
+      assert.equal(withoutVersion, shown);
+      assert.ok(version, "the film names the files a decision counts for");
       const broken = `document.querySelector('.rv-film .inbox-item[data-asset="${BROKEN}"]')`;
       assert.match(
         await browser.evaluate(`${broken}.getAttribute('aria-label')`),

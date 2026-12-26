@@ -303,7 +303,7 @@ type ReviewItem = {
   role?: "rig-pose";
   kind?: string;
   round: string;
-  views: Record<string, { round: string; path: string; new?: boolean; approved?: boolean }>;
+  views: Record<string, { round: string; path: string; sha: string; new?: boolean; approved?: boolean }>;
   newest: number;
   last?: Decision;
   history: Decision[];
@@ -589,6 +589,7 @@ type HeldImage = {
   decision: "approved" | "redo" | "qa-passed";
   seed?: number;
   try?: number;
+  seen?: string[];
 };
 type Held = {
   note?: string;
@@ -684,7 +685,7 @@ const state = {
   held: undefined as Held | undefined,
   writing: new Set<Held>(),
   asking: false,
-  gridSelected: new Set<string>(),
+  gridSelected: new Map<string, string[]>(),
   gridAnchor: undefined as string | undefined,
   gridNote: undefined as string | undefined,
   redoOf: undefined as string | undefined,
@@ -719,6 +720,9 @@ const smallIn = (base: string, path: string, width: 160 | 320 | 640) =>
 const small = (path: string, width: 160 | 320 | 640) => smallIn(BASE, path, width);
 const fileUrl = (path: string) => `${BASE}/file/${path.split("/").map(encodeURIComponent).join("/")}`;
 const img = (path: string) => `${BASE}/img/${path.split("/").map(encodeURIComponent).join("/")}`;
+const seenSha = (sha: string) => sha.slice(0, 12);
+const withVersion = (url: string, version: string) => `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
+const versioned = (url: string, sha: string) => withVersion(url, seenSha(sha));
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const ago = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -1612,6 +1616,7 @@ function render() {
   if (r === "ideas") showSentence();
   if (r === "workflow") applyView();
   showHash();
+  rememberWhatIsShown();
   refreshAgo();
   if (reviewing()) updateTagHints();
   document.title = `${titleCounts()}${[routeLabel(r), project?.name ?? "", (state.summary ?? state.names)?.title ?? "thurcast"].filter(Boolean).join(" · ")}`;
@@ -2163,14 +2168,14 @@ function reviewView(): string {
   const settled = rigPose ? item.last?.decision === "approved" : asset?.status === "approved";
   const conceptFirst = rigPose && !(state.review?.approved ?? []).some((i) => i.asset === item.asset);
   lightboxGroups.review = views.map((v) => ({
-    src: img(item.views[v].path),
+    src: versioned(img(item.views[v].path), item.views[v].sha),
     label: `${item.asset} · ${v} · ${item.views[v].round}`,
   }));
   return `${header}${banner}
   <div class="review">
     <div>
       <div class="stage" data-swipe>
-        <img src="${img(shown.path)}" alt="${esc(item.asset)} ${esc(state.reviewView)}" data-lightbox="review" data-index="${views.indexOf(state.reviewView)}">
+        <img src="${versioned(img(shown.path), shown.sha)}" alt="${esc(item.asset)} ${esc(state.reviewView)}" data-lightbox="review" data-index="${views.indexOf(state.reviewView)}">
         <span class="where">${esc(state.reviewView)} · ${views.indexOf(state.reviewView) + 1}/${views.length}</span>
         <button class="nav-btn prev" data-action="prev-view" aria-label="Previous view">${icon("prev")}</button>
         <button class="nav-btn next" data-action="next-view" aria-label="Next view">${icon("next")}</button>
@@ -2179,7 +2184,7 @@ function reviewView(): string {
       <div class="views" role="group" aria-label="Views">${views
         .map(
           (v, n) =>
-            `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`,
+            `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${versioned(img(item.views[v].path), item.views[v].sha)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`,
         )
         .join("")}</div>
     </div>
@@ -2942,13 +2947,45 @@ function flushPending() {
   void commit(pending);
 }
 
+let onScreen: { decides?: string; seen: Map<string, string[]> } = { seen: new Map() };
+
+function rememberWhatIsShown() {
+  const seen = new Map<string, string[]>();
+  onScreen = { seen };
+  if (route() === "inbox") {
+    const listed = listedInInbox();
+    onScreen.decides = listed && tileKey(listed.item);
+    for (const { items, decided } of state.inbox?.groups ?? []) {
+      for (const item of items) seen.set(tileKey(item), shasToDecide(item));
+      for (const image of decided) seen.set(tileKey(image), shasOfRound(image));
+    }
+  } else if (reviewing()) {
+    const item = currentItem();
+    if (!item) return;
+    onScreen.decides = reviewKey(item);
+    seen.set(reviewKey(item), shasOfViews(item));
+  }
+}
+
+function refuseWhatIsNotShown() {
+  const shown = onScreen.decides?.split("|")[0] ?? "this image";
+  toast(`Not recorded: the page had moved on from ${shown}. Look again, then decide.`, "error");
+  render();
+}
+
 function decide(kind: "approve" | "comment") {
   const item = currentItem();
+  if (onScreen.decides !== (item && reviewKey(item))) return refuseWhatIsNotShown();
   if (!item) return;
   const settled = (state.review?.approved ?? []).some((i) => i.asset === item.asset && i.round === item.round);
   if (kind === "approve" && (settled || (state.pending?.asset === item.asset && state.pending.round === item.round)))
     return;
-  const body: Record<string, unknown> = { asset: item.asset, round: item.round, decision: kind };
+  const body: Record<string, unknown> = {
+    asset: item.asset,
+    round: item.round,
+    decision: kind,
+    seen: onScreen.seen.get(reviewKey(item)),
+  };
   if (kind === "comment") {
     const text = draft().text.trim();
     const unknown = viewTags(text).filter((t) => !Object.keys(item.views).includes(t));
@@ -3074,8 +3111,8 @@ function heldText(images: HeldImage[]): string {
 }
 
 function bulkBody(images: HeldImage[], comment: string): string {
-  const groups = new Map<string, object & { assets: string[] }>();
-  for (const { item, decision, seed, try: picked } of images) {
+  const groups = new Map<string, object & { assets: string[]; seen: Record<string, string[] | undefined> }>();
+  for (const { item, decision, seed, try: picked, seen } of images) {
     const shared = {
       decision,
       round: item.round,
@@ -3084,8 +3121,9 @@ function bulkBody(images: HeldImage[], comment: string): string {
       ...(picked === undefined ? {} : { try: picked }),
     };
     const key = JSON.stringify(shared);
-    const group = groups.get(key) ?? { ...shared, assets: [] };
+    const group = groups.get(key) ?? { ...shared, assets: [], seen: {} };
     group.assets.push(item.asset);
+    group.seen[item.asset] = seen;
     groups.set(key, group);
   }
   return JSON.stringify({ groups: [...groups.values()], comment });
@@ -3099,7 +3137,11 @@ function survivesLeaving(): boolean {
   return sending.reduce((sum, bytes) => sum + bytes, 0) <= MOST_BYTES_SENT_ON_LEAVING;
 }
 
-function hold(images: HeldImage[], comment: string, from: Held["from"], search: string): boolean {
+function hold(decided: HeldImage[], comment: string, from: Held["from"], search: string): boolean {
+  const images = decided.map((image) => ({
+    ...image,
+    seen: image.seen ?? onScreen.seen.get(tileKey(image.item)) ?? [],
+  }));
   if (bytesOf(images, comment) > MOST_BYTES_SENT_ON_LEAVING) {
     toast("This decision is too large to send at once: select fewer images or shorten the note.", "error");
     return false;
@@ -3124,7 +3166,7 @@ function undoHeld() {
 }
 
 function selectAgain(held: Held, images: HeldImage[]) {
-  state.gridSelected = new Set(images.map(({ item }) => tileKey(item)));
+  state.gridSelected = new Map(images.map(({ item, seen = [] }) => [tileKey(item), seen]));
   state.gridNote = held.note;
   document.getElementById("grid-note")?.blur();
 }
@@ -3251,8 +3293,10 @@ function decideShown(image: Omit<HeldImage, "label">, comment = "") {
 
 async function decideStep(holder: HTMLElement, action: string) {
   const listed = listedInInbox();
-  if (!listed || state.asking || holder.dataset.asset !== listed.item.asset) return;
+  if (state.asking) return;
+  if (!listed || holder.dataset.asset !== listed.item.asset) return refuseWhatIsNotShown();
   const key = holder.dataset.step ?? "";
+  const seen = onScreen.seen.get(tileKey(listed.item));
   const item = { ...listed.item, round: holder.dataset.round ?? "", stage: holder.dataset.stage ?? "" };
   const comment = (state.stepNotes[key] ?? "").trim();
   if (action !== "step-redo") {
@@ -3271,7 +3315,7 @@ async function decideStep(holder: HTMLElement, action: string) {
     ),
   );
   if (!confirmed) return;
-  if (listedInInbox()?.item.asset === item.asset) return decideShown({ item, decision: "redo" }, comment);
+  if (listedInInbox()?.item.asset === item.asset) return decideShown({ item, decision: "redo", seen }, comment);
   toast(`Not recorded: ${item.asset} no longer waits here.`, "error");
 }
 
@@ -3292,11 +3336,17 @@ function selectedInGrid(): Listed[] {
   return waitingItems().filter(({ item, label }) => label === listed?.label && state.gridSelected.has(tileKey(item)));
 }
 
-function decideSelected(decision: "approved" | "redo", comment = "") {
-  const images = selectedInGrid().map(
+function decideSelected(
+  decision: "approved" | "redo",
+  comment = "",
+  selected = selectedInGrid(),
+  seen = state.gridSelected,
+) {
+  const images = selected.map(
     ({ item, label }): HeldImage => ({
       item,
       label,
+      seen: seen.get(tileKey(item)),
       decision: decision === "approved" && item.gate === "qa" ? "qa-passed" : decision,
     }),
   );
@@ -3317,7 +3367,15 @@ async function redoSelected() {
     render();
     return document.getElementById("grid-note")?.focus();
   }
-  if (await askOnce(() => confirmRedo(selectedInGrid(), comment))) decideSelected("redo", comment);
+  const seen = new Map(state.gridSelected);
+  const selected = selectedInGrid();
+  if (!(await askOnce(() => confirmRedo(selected, comment)))) return;
+  const waiting = new Set(waitingItems().map(({ item }) => tileKey(item)));
+  const stillWaits = ({ item }: Listed) => waiting.has(tileKey(item));
+  const gone = selected.filter((image) => !stillWaits(image)).map(({ item }) => item.asset);
+  if (gone.length)
+    toast(`Not recorded: ${gone.join(", ")} no longer ${gone.length === 1 ? "waits" : "wait"} here.`, "error");
+  decideSelected("redo", comment, selected.filter(stillWaits), seen);
 }
 
 async function confirmRedo(images: Listed[], comment: string): Promise<boolean> {
@@ -3335,13 +3393,14 @@ async function confirmRedo(images: Listed[], comment: string): Promise<boolean> 
   return Boolean(await choose(question, "Ask for a redo"));
 }
 
+const selectShown = (key: string) => state.gridSelected.set(key, onScreen.seen.get(key) ?? []);
+
 function toggleTile(key: string, extend: boolean) {
   const keys = waitingInList().map(tileKey);
   const from = keys.indexOf(state.gridAnchor ?? "");
   const to = keys.indexOf(key);
-  if (extend && from >= 0)
-    for (const each of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) state.gridSelected.add(each);
-  else if (!state.gridSelected.delete(key)) state.gridSelected.add(key);
+  if (extend && from >= 0) for (const each of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) selectShown(each);
+  else if (!state.gridSelected.delete(key)) selectShown(key);
   state.gridAnchor = key;
   render();
 }
@@ -3367,6 +3426,8 @@ async function redoDecided(key: string) {
     .find((each) => tileKey(each) === key);
   if (!image || state.asking) return;
   const { asset, round, stage } = image;
+  const shown = onScreen.seen.get(key);
+  const seen = shown?.length ? shown : undefined;
   const comment = (state.stepNotes[key] ?? "").trim();
   if (state.redoOf !== key || !comment) {
     state.redoOf = key;
@@ -3381,7 +3442,7 @@ async function redoDecided(key: string) {
     const res = await fetch(`${BASE}/api/stage-reviews`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ asset, round, stage, decision: "redo", comment }),
+      body: JSON.stringify({ asset, round, stage, decision: "redo", comment, seen }),
     });
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
@@ -3588,6 +3649,7 @@ document.addEventListener("click", (event) => {
     case "inbox-approve-images":
     case "inbox-redo-images": {
       const listed = listedInInbox();
+      if (onScreen.decides !== (listed && tileKey(listed.item))) return refuseWhatIsNotShown();
       const item = listed && imageItem(listed);
       if (!item) return toast("These views are not in the review list yet. Reload the page.", "error");
       if (action === "inbox-approve-images")
@@ -3680,7 +3742,7 @@ document.addEventListener("click", (event) => {
     case "grid-tile":
       return toggleTile(target.closest<HTMLElement>("[data-key]")?.dataset.key ?? "", event.shiftKey);
     case "grid-all":
-      for (const item of waitingInList()) state.gridSelected.add(tileKey(item));
+      for (const item of waitingInList()) selectShown(tileKey(item));
       return render();
     case "grid-clear":
       return clearSelection();
@@ -4869,7 +4931,8 @@ function tryPicker(key: string, asset: string, run: Run, step: Step): string {
   const picked = state.stepTries[key] ?? automatic;
   const choices = tries
     .map((entry) => {
-      const silhouette = winner.outputs.find((file) => file.name === `try-${entry.try}-front.png`)?.url;
+      const front = winner.outputs.find((file) => file.name === `try-${entry.try}-front.png`);
+      const silhouette = front?.url && versioned(front.url, front.sha256);
       return `<label class="seed-choice try-choice"><input type="radio" name="try-${esc(key)}" value="${entry.try}" data-step-try="${esc(key)}" ${picked === entry.try ? "checked" : ""}>${silhouette ? `<img src="${esc(silhouette)}" alt="Front silhouette of try ${entry.try}" width="44" height="44">` : ""} Try ${entry.try} · ${Math.round(entry.score * 100)} % match${entry.try === automatic ? " · automatic" : ""}</label>`;
     })
     .join("");
@@ -4880,7 +4943,7 @@ const PREVIEW_STAGE = "preview";
 const SHAPE_STAGE = "shape";
 const DESIGN_FILE = /^design-(\d+)\.png$/;
 
-type Design = { design: string; url: string };
+type Design = { design: string; url: string; seen: string };
 type PreviewRound = { round: string; designs: StepFile[] };
 type DesignRound = { round: string; designs: Design[] };
 type PastPick = { round: string; design: number; current: boolean; started: string[] };
@@ -4888,7 +4951,7 @@ type PastPick = { round: string; design: number; current: boolean; started: stri
 const designsIn = (files: StepFile[]): Design[] =>
   files.flatMap((file) => {
     const design = DESIGN_FILE.exec(file.name)?.[1];
-    return design && file.url ? [{ design, url: file.url }] : [];
+    return design && file.url ? [{ design, url: versioned(file.url, file.sha256), seen: seenSha(file.sha256) }] : [];
   });
 
 function designRoundsOf(asset: string, run: Run, step: Step): DesignRound[] {
@@ -4929,8 +4992,8 @@ function designPicks(
   const picks = state.steps?.assets.find((a) => a.id === asset)?.picks ?? [];
   const pick =
     (round: string) =>
-    ({ design, url }: Design) =>
-      `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}, round ${esc(round)}"><button class="btn approve" data-action="step-pick" data-round="${esc(round)}" data-design="${esc(design)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
+    ({ design, url, seen }: Design) =>
+      `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}, round ${esc(round)}"><button class="btn approve" data-action="step-pick" data-round="${esc(round)}" data-design="${esc(design)}" data-seen="${esc(seen)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
   const several = rounds.length > 1;
   const groups = rounds
     .map(
@@ -5708,7 +5771,7 @@ const caughtUp = (sentence = "Nothing waits for you: a decision lands here when 
 
 const IMAGE_REVIEW_STAGE = "image review";
 
-type Picture = { view: string; url: string; path: string };
+type Picture = { view: string; url: string; path: string; sha: string };
 type Source = "earlier" | "subject";
 type Listed = { item: InboxItem; label: string };
 
@@ -5717,6 +5780,26 @@ function outputsToDecide(item: InboxItem): StepFile[] {
   return run?.steps.find((s) => s.kind === "stage" && s.stage === item.stage)?.outputs ?? [];
 }
 
+const shasOfViews = ({ views }: ReviewItem) => Object.values(views).map(({ sha }) => seenSha(sha));
+
+function shasToDecide(item: InboxItem): string[] {
+  if (item.stage !== IMAGE_REVIEW_STAGE) return outputsToDecide(item).map(({ sha256 }) => seenSha(sha256));
+  const drawn = viewsToDecide(item);
+  return drawn ? shasOfViews(drawn) : [];
+}
+
+const shasOfRound = ({ asset, round, stage }: DecidedImage) =>
+  (state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [])
+    .flatMap(({ steps }) => steps)
+    .filter((step) => step.kind === "stage" && step.stage === stage && step.round === round)
+    .slice(-1)
+    .flatMap(({ outputs }) => outputs.map(({ sha256 }) => seenSha(sha256)));
+
+const viewsToDecide = (item: InboxItem) =>
+  [...(state.review?.toReview ?? []), ...(state.review?.rigPose ?? [])].find(
+    (i) => i.asset === item.asset && i.round === item.round,
+  );
+
 const modelToDecide = (item: InboxItem) => outputsToDecide(item).findLast(isShownModel);
 
 const turntableSlot = (url: string, asset: string, className: string) =>
@@ -5724,14 +5807,21 @@ const turntableSlot = (url: string, asset: string, className: string) =>
 
 function inboxPictures(item: InboxItem): Picture[] {
   if (item.stage === IMAGE_REVIEW_STAGE) {
-    const drawn = [...(state.review?.toReview ?? []), ...(state.review?.rigPose ?? [])].find(
-      (i) => i.asset === item.asset && i.round === item.round,
-    );
-    return Object.entries(drawn?.views ?? {}).map(([view, file]) => ({ view, url: img(file.path), path: file.path }));
+    return Object.entries(viewsToDecide(item)?.views ?? {}).map(([view, { path, sha }]) => ({
+      view,
+      url: versioned(img(path), sha),
+      path,
+      sha,
+    }));
   }
   return outputsToDecide(item)
     .filter((file) => file.media === "image" && file.url)
-    .map((file) => ({ view: file.name.replace(/\.[^.]+$/, ""), url: file.url, path: file.path }));
+    .map((file) => ({
+      view: file.name.replace(/\.[^.]+$/, ""),
+      url: versioned(file.url, file.sha256),
+      path: file.path,
+      sha: file.sha256,
+    }));
 }
 
 function reviewType(): ResultType | undefined {
@@ -5872,16 +5962,22 @@ const sizeSwitch = () =>
 
 const GRID_KEYS = `<p class="rv-keys note">Click to select · <kbd>Shift</kbd> click for a range · <kbd>Enter</kbd> opens one · <kbd>A</kbd> approve · <kbd>R</kbd> ask for a redo · <kbd>Z</kbd> undo · <kbd>Esc</kbd> clear · <kbd>G</kbd> one by one</p>`;
 
-function tilePicture(item: InboxItem): TilePicture | undefined {
+function previewToDecide(item: InboxItem): ModelPreview | undefined {
   const { preview } = item;
+  if (!preview?.address) return preview;
+  return { ...preview, address: withVersion(preview.address, shasToDecide(item).join(".")) };
+}
+
+function tilePicture(item: InboxItem): TilePicture | undefined {
+  const preview = previewToDecide(item);
   if (preview?.shows === "model" && preview.address)
     return { large: preview.address.replace("w=160", "w=320"), inGame: preview.address };
   const picture = inboxPictures(item)[0];
   if (!picture) return undefined;
   const hasThumbnail = picture.path.endsWith(".png");
   return {
-    large: hasThumbnail ? small(picture.path, 320) : picture.url,
-    inGame: hasThumbnail ? small(picture.path, 160) : picture.url,
+    large: hasThumbnail ? versioned(small(picture.path, 320), picture.sha) : picture.url,
+    inGame: hasThumbnail ? versioned(small(picture.path, 160), picture.sha) : picture.url,
   };
 }
 
@@ -5890,7 +5986,10 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   if (!slot) return;
   const queue = waitingInList();
   const items = new Map(queue.map((item) => [tileKey(item), item]));
-  for (const key of state.gridSelected) if (!items.has(key)) state.gridSelected.delete(key);
+  for (const [key, seen] of state.gridSelected) {
+    const item = items.get(key);
+    if (!item || seen.join() !== shasToDecide(item).join()) state.gridSelected.delete(key);
+  }
   const pictureOf = (key: string) => tilePicture(items.get(key) as InboxItem);
   dockGrid(
     slot,
@@ -6082,7 +6181,7 @@ function inboxStage(item: InboxItem, pictures: Picture[]): string {
       ? `<button type="button" class="btn rv-model" data-action="inbox-model">${icon("prop", "sm")} Turn the 3D model</button>`
       : "";
   if (model)
-    return `<div class="rv-stage rv-turns">${turntableSlot(model.url, item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div></div>
+    return `<div class="rv-stage rv-turns">${turntableSlot(versioned(model.url, model.sha256), item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div></div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
   return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div>${modelButton}</div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
@@ -6117,12 +6216,12 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
     .map((item) => {
       const [picture] = inboxPictures(item);
-      const { preview } = item;
+      const preview = previewToDecide(item);
       const says = preview?.says ? `: ${preview.says}` : "";
       const inside = preview
         ? `${modelPicture(preview, icon("prop"))}${preview.shows === "picture" ? `<span class="film-says" aria-hidden="true">picture</span>` : ""}`
         : picture
-          ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">`
+          ? `<img loading="lazy" src="${esc(versioned(thumbnailOf(picture.path), picture.sha))}" alt="">`
           : icon("review");
       return `<button type="button" class="inbox-item" data-keep="film:${esc(tileKey(item))}" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(`${item.asset}${says}`)}">${inside}</button>`;
     })
@@ -6385,6 +6484,7 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
         asset,
         round,
         design,
+        seen: clicked?.dataset.seen ? [clicked.dataset.seen] : undefined,
         replace: Boolean(holder.querySelector("[data-pick-warning]")),
         restore: Boolean(clicked?.closest("[data-pick-history]")),
       }),

@@ -28,7 +28,7 @@ const CORAL = `(() => {
   return coral.filter((e) => !coral.some((outer) => outer !== e && outer.contains(e))).map((e) => e.dataset.action ?? e.tagName);
 })()`;
 
-const SHOWN = "document.querySelector('.rv-stage img')?.getAttribute('src') ?? ''";
+const SHOWN = `(document.querySelector('.rv-stage img')?.getAttribute('src') ?? '').split("?v=")[0]`;
 
 describe("Review shows one decision at a time on a lit stage", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",

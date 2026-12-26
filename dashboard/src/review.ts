@@ -469,7 +469,20 @@ export class Refused extends Error {
   }
 }
 
+const SEEN_LENGTH = 12;
+
+export function refuseUnseen(asset: string, seen: unknown, current: string[]) {
+  if (seen === undefined) return;
+  if (!Array.isArray(seen) || !seen.every((sha) => typeof sha === "string"))
+    throw new Refused(400, `seen must list the first ${SEEN_LENGTH} characters of the sha256 of each file on screen`);
+  const now = new Set(current.map((sha) => sha.slice(0, SEEN_LENGTH)));
+  const shown = new Set(seen);
+  if (shown.size !== now.size || !seen.every((sha) => now.has(sha)))
+    throw new Refused(409, `${asset} was drawn again since it was shown`);
+}
+
 export type DecisionRequest = {
+  seen?: string[];
   asset?: string;
   round?: string;
   decision?: string;
@@ -640,6 +653,11 @@ async function decide(config: Config, body: unknown): Promise<Decision> {
       409,
       `${request.round} is not the current round of ${request.asset}: it changed, or the asset has no drawn view`,
     );
+  refuseUnseen(
+    item.asset,
+    request.seen,
+    Object.values(item.views).map(({ sha }) => sha),
+  );
   const approvedAlready = item.role === "rig-pose" ? item.last?.decision === "approved" : state.approved.includes(item);
   if (request.decision === "approve" && item.role === "rig-pose" && !state.approved.some((i) => i.asset === item.asset))
     throw new Refused(409, `approve the concept of ${item.asset} first: a rig-pose image is redrawn from it`);
