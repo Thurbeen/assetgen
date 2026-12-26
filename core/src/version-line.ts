@@ -1,3 +1,4 @@
+import { PREVIEW_STAGE } from "./designs.ts";
 import { isAnAgentsChoice } from "./decided-by.ts";
 import type { Manifest, ManifestV1, Review, StageRecord } from "./documents.ts";
 import { RENDER, isFavouriteRender } from "./result-type.ts";
@@ -9,6 +10,7 @@ import { mediaOf } from "./steps.ts";
 import { isSameStep, type NotAsked, type ReviewAsks, type ReviewItem } from "./review-asks.ts";
 import { clipped } from "./setting-differences.ts";
 import { type Changes, changesBetween, modelReported, SHORT_REVISION } from "./version-changes.ts";
+import { isAPicture } from "./two-decisions.ts";
 import { type AssetVersion, lastOfEachStage, totalsOf, type VersionStep, versionsOf } from "./versions.ts";
 
 export const NOT_A_VIEW = /^turntable_\d+\.|\.matte\.png$/;
@@ -309,13 +311,18 @@ const lastReviewOf = ({ asset, reviews }: Reading, step: VersionStep | undefined
 
 const IN_TROUBLE = new Set<StageRecord["state"]>(["failed", "produced", "stopped", "redo"]);
 
+const hasAModel = (step: VersionStep) => filesOf(step).models.length > 0;
+const isAPictureMade = (step: VersionStep) => filesOf(step).images.length > 0 && isAPicture(step.stage, step.record);
+
 function resultAPersonApproved(reading: Reading, own: VersionStep[]) {
-  const isMadeOf = (kind: "images" | "models") => (step: VersionStep) => filesOf(step)[kind].length > 0;
-  const isResult = isMadeOf(own.some(isMadeOf("models")) ? "models" : "images");
-  const result = own.findLast((step) => isResult(step) && lastReviewOf(reading, step));
+  const isAModel = own.some(hasAModel);
+  const result = isAModel
+    ? own.findLast((step) => hasAModel(step) && lastReviewOf(reading, step))
+    : own.findLast(isAPictureMade);
   const review = lastReviewOf(reading, result);
   if (!result || !review || result.record.state !== "approved" || isAnAgentsChoice(review)) return undefined;
-  return { review, later: own.slice(own.indexOf(result) + 1) };
+  const settles = (step: VersionStep) => isAModel || step.stage === PREVIEW_STAGE || isAPictureMade(step);
+  return { review, later: own.slice(own.indexOf(result) + 1), settles };
 }
 
 const endOf = ({ record: { stop, run } }: VersionStep) => stop?.at ?? run?.ended_at ?? run?.started_at;
@@ -323,13 +330,14 @@ const endOf = ({ record: { stop, run } }: VersionStep) => stop?.at ?? run?.ended
 function stateSinceAPersonApproved(reading: Reading, own: VersionStep[]): VersionState | undefined {
   const approved = resultAPersonApproved(reading, own);
   if (!approved || own.some(({ record }) => ["running", "queued"].includes(record.state))) return undefined;
-  const { review, later } = approved;
+  const { review, later, settles } = approved;
   const { asks, asksNothing } = reading.asked;
   if (own.some((step) => asks.some(isSameStep(step)))) return undefined;
   if (later.some((step) => asksNothing.some(isSameStep(step)))) return undefined;
   const isStillOpen = (step: VersionStep) => {
     const at = step.record.state === "redo" ? lastReviewOf(reading, step)?.at : endOf(step);
-    return later.includes(step) || (at !== undefined && Date.parse(at) >= Date.parse(review.at));
+    const isSinceTheApproval = at !== undefined && Date.parse(at) >= Date.parse(review.at);
+    return later.includes(step) || !settles(step) || isSinceTheApproval;
   };
   const open = [...lastOfEachStage(own).values()].filter(
     (step) => IN_TROUBLE.has(step.record.state) && isStillOpen(step),

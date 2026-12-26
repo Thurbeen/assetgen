@@ -334,15 +334,45 @@ describe("the versions of an asset as one line", () => {
     const stateWith = (steps: Record<string, Step>, ...reviews: Review[]) =>
       lineOf({ r1: { day: 1, steps } }, reviews).versions[0];
 
+    const redoOf = (stage: string): Review => ({ ...redo("r1", "taller"), stage });
+
     test("is approved, although its preview failed, was stopped or was asked again", () => {
       const previews: Step[] = [failed, { state: "stopped" }, { ...picture(1), state: "redo" }];
       for (const preview of previews) {
-        const version = stateWith({ preview, final: approved }, redo("r1", "taller"), approval("final"));
+        const version = stateWith({ preview, final: approved }, redoOf("preview"), approval("final"));
         assert.equal(version?.state, "approved", preview.state);
       }
       assert.equal(
         stateWith({ preview: failed, final: approved }, approval("final"))?.fault?.said,
         "out of GPU memory",
+      );
+    });
+
+    test("still shows what the approval of a picture does not decide", () => {
+      const on = (day: number) => `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`;
+      const earlier = { ...failed, run: { started_at: on(1), ended_at: on(2) } } as Step;
+      const cases: [string, Record<string, Step>, Review[]][] = [
+        [
+          "checked",
+          { concept: approved, final: { ...picture(3), from: ["concept/r1/front.png"] } },
+          [approval("concept")],
+        ],
+        ["failed", { shape: earlier, final: approved }, [approval("final")]],
+        ["failed", { "dense-shape": earlier, final: approved }, [approval("final")]],
+        [
+          "redo asked",
+          { final: { ...picture(1), state: "redo" }, views: approved },
+          [redoOf("final"), approval("views")],
+        ],
+        [
+          "redo asked",
+          { clip: { files: ["walk.mp4"], state: "redo" }, final: approved },
+          [redoOf("clip"), approval("final")],
+        ],
+      ];
+      assert.deepEqual(
+        cases.map(([, steps, reviews]) => stateWith(steps, ...reviews)?.state),
+        cases.map(([state]) => state),
       );
     });
 

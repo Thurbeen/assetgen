@@ -23,7 +23,7 @@ const hasResult = ({ record }: VersionStep) => Object.keys(record.outputs).lengt
 
 const followsThePicture = (stage: string) => VIEW_STAGES.has(stage) || CHOICES.has(stage) || MASK.test(stage);
 
-const isAPicture = (stage: string, record: StageRecord) => !followsThePicture(stage) && !isIn3d(record);
+export const isAPicture = (stage: string, record: StageRecord) => !followsThePicture(stage) && !isIn3d(record);
 
 export const willMakeAModel = (stage: string) => MAKES_A_MODEL.has(stage);
 
