@@ -253,7 +253,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     kind: "stage" as const,
     label: plan.stage,
     worker,
-    ...(plan.kind === "runnable" && plan.redo ? { asks_redo: true as const } : {}),
+    ...((plan.kind === "runnable" || plan.kind === "waiting") && plan.redo ? { asks_redo: true as const } : {}),
   };
   const empty = { inputs: inputsOf(plan, plans), outputs: [], checks: [], findings: [], decisions: [] };
   if (plan.kind === "waiting") return { ...base, ...empty, state: "queued", detail: plan.reason };

@@ -51,11 +51,11 @@ The line of a batch covers its own jobs, also those that a later batch has too, 
 
 `shown` of a step names its first three assets, the ones that need attention first, `percent` is how far its running jobs are, `blocked` gives the reasons of its blocked jobs, and `silent_since` is when a rented machine last answered, once that is too long ago. `where` is the place its jobs ran, from the record of each run (the place asked for, when an old record has none), and the place asked for while none ran; `ran` says whether any did. `failure` of a batch names its first failed job, the error and how many others failed. `replaced_by` names the batch that took its place, when its stop reason does (`replaced by rugs-2: ...`) and that batch exists. `redone_by` names the batches that made what it has left. It is there only when every asset with unfinished work, whether its job failed, is queued or was tried again elsewhere, has one later batch that:
 
-- finished all its steps for that asset after the last try here, with nothing failed or refused (waiting for review is fine);
+- was not stopped, and finished all its steps for that asset after the last try here, with nothing failed or refused (waiting for review is fine);
 - has all its files in the store, and shares none of them with another batch;
 - made the same steps, or, when only steps that make 3D models are missing, at least as many 3D models.
 
-It does not recognise a picture made under another step name, work split over several later batches for one asset, or a model that another batch uses too. Such a batch, and any the store tells too little about, is offered for a rerun with the words about its cost. A later 3D model made for another purpose does count, so the page names the batches it took.
+A step makes 3D models when every result of that name in the project has one. The rule does not recognise a picture made under another step name, work split over several later batches for one asset, a model that another batch uses too, or a batch in which a job waits to be made again after a send-back or a Regenerate. Such a batch, one whose job failed before it started, and any the store tells too little about, is offered for a rerun with the words about its cost. A later 3D model made for another purpose, or passed over for an older version, does count, so the page names the batches it took.
 
 `answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, how many assets are blocked, how many finished (done at every last step they have, one per branch of the path), the first batch that waits, and the spend against the ceiling. The dashboard's answer also has a picture of each asset it names.
 

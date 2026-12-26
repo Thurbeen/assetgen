@@ -1,5 +1,4 @@
 import { placeOf } from "./bulk.ts";
-import { modelSteps } from "./result-type.ts";
 import type { StandingReport } from "./standing.ts";
 import type { Step } from "./steps.ts";
 
@@ -8,17 +7,27 @@ type Run = StandingReport["assets"][number]["runs"][number];
 const NAMED_IN_A_STOP = /^replaced by (\S+?)[,:;.]?(?:\s|$)/i;
 
 const stagesOf = ({ steps }: Run) => steps.filter(({ kind }) => kind === "stage");
+const isModel = ({ outputs }: Step) => outputs.some(({ media }) => media === "model");
 const lastTried = (steps: Step[]) =>
   steps
     .flatMap(({ ended_at, started_at }) => ended_at ?? started_at ?? [])
     .toSorted()
     .at(-1);
 
+const endedAtAnUnknownTime = ({ state, started_at, ended_at }: Step) =>
+  (state === "failed" || state === "stopped") && !started_at && !ended_at;
+
 const isAccepted = (run: Run, { stage, state, outputs, refused }: Step) =>
   state === "done" &&
   outputs.length > 0 &&
   !refused &&
   !run.steps.some((step) => step.kind === "gate" && step.stage === stage && step.state === "failed");
+
+function stepsThatMakeOnlyModels(runs: Run[]): Set<string> {
+  const made = runs.flatMap(stagesOf).filter(({ outputs }) => outputs.length > 0);
+  const others = new Set(made.filter((step) => !isModel(step)).map(({ stage }) => stage));
+  return new Set(made.map(({ stage }) => stage).filter((stage) => !others.has(stage)));
+}
 
 const pathsOfRun = (run: Run) => stagesOf(run).flatMap(({ outputs }) => outputs.map(({ path }) => path));
 
@@ -34,7 +43,7 @@ function finishedAlone(run: Run, runs: Run[], since: string, store: string): boo
 
 function covers(run: Run, left: Step[], makesModels: Set<string>): boolean {
   const made = stagesOf(run);
-  const models = made.filter(({ outputs }) => outputs.some(({ media }) => media === "model")).length;
+  const models = made.filter(isModel).length;
   return (
     left.every(({ stage }) => made.some((step) => step.stage === stage)) ||
     (left.every(({ stage }) => makesModels.has(stage)) && models >= left.length)
@@ -50,7 +59,7 @@ export function successorsOf({ assets }: StandingReport, store: string): Map<str
   const failed = new Set(
     runs.filter(({ steps }) => steps.some(({ state }) => state === "failed")).map(({ batch }) => batch),
   );
-  const makesModels = modelSteps(assets);
+  const makesModels = stepsThatMakeOnlyModels(runs);
   for (const batch of failed) {
     const works = assets.flatMap(({ runs }) =>
       runs
@@ -61,9 +70,10 @@ export function successorsOf({ assets }: StandingReport, store: string): Map<str
     const batchTried = lastTried(works.flatMap(({ left }) => left));
     const makers = works.map(({ runs, left }) => {
       const since = lastTried(left) ?? batchTried;
-      if (since === undefined || left.some(({ asks_redo }) => asks_redo)) return undefined;
+      if (since === undefined || left.some((step) => step.asks_redo || endedAtAnUnknownTime(step))) return undefined;
       return runs.findLast(
-        (run) => run.batch !== batch && finishedAlone(run, runs, since, store) && covers(run, left, makesModels),
+        (run) =>
+          run.batch !== batch && !run.stop && finishedAlone(run, runs, since, store) && covers(run, left, makesModels),
       )?.batch;
     });
     if (makers.length && makers.every((maker) => maker !== undefined))
