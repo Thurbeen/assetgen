@@ -1,6 +1,6 @@
 import type { Pipeline } from "./pipeline.ts";
 import type { Starter } from "./rental/allowance.ts";
-import { replacedBatches } from "./replaced-batches.ts";
+import { type Successor, successorsOf } from "./replaced-batches.ts";
 import type { Gate } from "./runner/schema.ts";
 import {
   decisionsInEveryRun,
@@ -65,6 +65,7 @@ export type PathBatch = {
   started_by?: Starter;
   redone?: number;
   replaced_by?: string;
+  redone_by?: string;
   failure?: PathFailure;
 };
 
@@ -242,11 +243,10 @@ function lineOf(
     report,
     failed,
     now,
-    replaced,
-  }: { report: StandingReport; failed: Row[]; now: RunnerNow; replaced: Map<string, string> },
+    successors,
+  }: { report: StandingReport; failed: Row[]; now: RunnerNow; successors: Map<string, Successor> },
 ): PathBatch[] {
   const { name, runs, jobs } = batch;
-  const replacement = replaced.get(name);
   const alone = { ...report, assets: jobs.map(({ asset, run }) => ({ id: asset, runs: [run] })) };
   const [row] = everyBatch(alone, now.runnerWorks, now.held);
   if (!row) return [];
@@ -268,7 +268,7 @@ function lineOf(
       cost: runs[0]?.batch_cost ?? 0,
       ...(startedBy ? { started_by: startedBy } : {}),
       ...(redone > 0 ? { redone } : {}),
-      ...(replacement === undefined ? {} : { replaced_by: replacement }),
+      ...successors.get(name),
       ...failureOf(failedHere),
     },
   ];
@@ -322,8 +322,8 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   const stageRows = rows.filter(({ step }) => isStage(step));
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);
   const failed = rows.filter((row) => isFailed(rows, row));
-  const replaced = replacedBatches(shown);
-  const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now, replaced }));
+  const successors = successorsOf(shown);
+  const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now, successors }));
   const seen: Seen = {
     lines: new Map(lines.map((line) => [line.name, line])),
     rowsAtStep: Map.groupBy(stageRows, ({ step }) => step.stage),

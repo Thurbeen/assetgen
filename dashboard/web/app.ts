@@ -173,6 +173,7 @@ type Problem = {
   reason?: string;
   failure?: { asset: string; step: string; kind: "stage" | "gate"; ran?: string; error: string; others: number };
   replaced_by?: string;
+  redone_by?: string;
   rents?: Rents;
 };
 type Track = {
@@ -572,7 +573,7 @@ type StepsReport = {
   rentals: Rentals;
   waits?: RentalWait[];
   batches?: BatchStanding[];
-  nextRuns?: Record<string, { replaced_by?: string; rents?: string[] }>;
+  nextRuns?: Record<string, { replaced_by?: string; redone_by?: string; rents?: string[] }>;
 };
 type WorkflowGraph = {
   nodes: { stage?: string; estimate?: RunEstimate; assets: { asset: string; picture?: string }[] }[];
@@ -2477,10 +2478,10 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
 function nextForFailed(asset: string, run: Run, step: Step): string {
   if (!state.steps?.runner) return "";
   const standing = state.steps.batches?.find(({ name }) => name === run.batch)?.standing;
-  const { replaced_by, rents } = state.steps.nextRuns?.[run.batch] ?? {};
+  const { rents, ...successor } = state.steps.nextRuns?.[run.batch] ?? {};
   const checked = run.steps.find(({ kind, stage }) => kind === "stage" && stage === step.stage);
   const steps = step.kind === "stage" ? rents : checked?.placement === "rented" ? [step.stage] : undefined;
-  const next = { name: run.batch, standing, replaced_by, ...(steps ? { rents: { cost: null, steps } } : {}) };
+  const next = { name: run.batch, standing, ...successor, ...(steps ? { rents: { cost: null, steps } } : {}) };
   return failedStepNext(asset, next, step, run.steps);
 }
 

@@ -38,13 +38,15 @@ function replacementOf({ asset, run, step }: Row, assets: Assets, kinds: Map<str
 
 const hasWorkLeft = (run: Row["run"]) => stagesOf(run).some(({ state }) => state !== "done");
 
-export function replacedBatches(report: StandingReport): Map<string, string> {
+export type Successor = { replaced_by?: string; redone_by?: string };
+
+export function successorsOf(report: StandingReport): Map<string, Successor> {
   const assets: Assets = new Map(report.assets.map(({ id, runs }) => [id, runs]));
   const runs = [...assets.values()].flat();
   const names = new Set(runs.map(({ batch }) => batch));
   const kinds = kindsOf(runs);
   const rows = rowsOf(report);
-  const replaced = new Map<string, string>();
+  const successors = new Map<string, Successor>();
   for (const [batch, failed] of Map.groupBy(
     rows.filter((row) => isFailed(rows, row)),
     ({ run }) => run.batch,
@@ -55,11 +57,12 @@ export function replacedBatches(report: StandingReport): Map<string, string> {
     );
     if (isUnfinished) continue;
     const replacements = failed.map((row) => replacementOf(row, assets, kinds));
-    if (replacements[0] !== undefined && replacements.every(Boolean)) replaced.set(batch, replacements[0]);
+    if (replacements[0] !== undefined && replacements.every(Boolean))
+      successors.set(batch, { redone_by: replacements[0] });
   }
   for (const { batch, stop = "" } of runs) {
     const named = NAMED_IN_A_STOP.exec(stop)?.[1];
-    if (named !== undefined && named !== batch && names.has(named)) replaced.set(batch, named);
+    if (named !== undefined && named !== batch && names.has(named)) successors.set(batch, { replaced_by: named });
   }
-  return replaced;
+  return successors;
 }

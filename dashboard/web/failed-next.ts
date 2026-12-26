@@ -1,7 +1,7 @@
 import { esc } from "./labels.ts";
 
 export type Rents = { cost: number | null; steps: string[] };
-type FailedBatch = { name: string; standing?: string; rents?: Rents; replaced_by?: string };
+type FailedBatch = { name: string; standing?: string; rents?: Rents; replaced_by?: string; redone_by?: string };
 type FailedStep = { kind: "stage" | "gate"; stage: string; state: string; ran?: string };
 
 const RETRIED_BY_THE_NEXT_RUN = ["failed", "ready to start", "running", "done"];
@@ -28,6 +28,11 @@ const rentedRun = (rents: Rents | undefined, batch: string, step: FailedStep) =>
     ? `. <b>${costSaid(rents)}.</b>${movedToARentedMachine(step, rents)} The dry run shows the estimate first and rents nothing: <code class="mono">${esc(`thurcast batch run ${batch} --dry-run`)}</code>`
     : "";
 
+const sinceMade = (asset: string, { redone_by: newer }: FailedBatch) =>
+  newer
+    ? `Batch ${esc(newer)} has since made a result of the same kind for ${esc(asset)}: run the old one only if you still need it. `
+    : "";
+
 function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: FailedStep[]) {
   const { name: batch, standing, rents, replaced_by: replacement } = failed;
   if (replacement) return `Batch ${esc(replacement)} replaced it, so the old one is not offered again.`;
@@ -40,6 +45,6 @@ function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: Fa
 
 export function failedStepNext(asset: string, batch: FailedBatch, step: FailedStep, steps: FailedStep[]): string {
   return step.state === "failed"
-    ? `<p class="failed-next" data-failed-next>${nextFor(asset, batch, step, steps)}</p>`
+    ? `<p class="failed-next" data-failed-next>${sinceMade(asset, batch)}${nextFor(asset, batch, step, steps)}</p>`
     : "";
 }

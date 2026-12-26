@@ -29,7 +29,7 @@ export type Track = {
   firstProblems: Problem[];
 };
 type Rents = { cost: number | null; steps: string[] };
-type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure" | "replaced_by"> & {
+type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure" | "replaced_by" | "redone_by"> & {
   rents?: Rents;
 };
 export type ProblemText = { reason?: string; error?: string };
@@ -43,13 +43,23 @@ export const countRefused = (batches: Pick<PathBatch, "standing">[]) =>
 
 const isProblem = ({ failure, standing }: PathBatch) => failure !== undefined || standing === "refused";
 
-export const problemOf = ({ name, title, standing, reason, failure, replaced_by, rents }: Problem): Problem => ({
+export const problemOf = ({
+  name,
+  title,
+  standing,
+  reason,
+  failure,
+  replaced_by,
+  redone_by,
+  rents,
+}: Problem): Problem => ({
   name,
   title,
   standing,
   ...(reason === undefined ? {} : { reason: firstLine(reason) }),
   ...(failure ? { failure: { ...failure, error: firstLine(failure.error) } } : {}),
   ...(replaced_by === undefined ? {} : { replaced_by }),
+  ...(redone_by === undefined ? {} : { redone_by }),
   ...(rents ? { rents } : {}),
 });
 

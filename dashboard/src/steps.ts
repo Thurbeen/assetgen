@@ -46,7 +46,7 @@ import {
   noStates,
   stepChip,
 } from "../../core/src/workflow-graph.ts";
-import { replacedBatches } from "../../core/src/replaced-batches.ts";
+import { type Successor, successorsOf } from "../../core/src/replaced-batches.ts";
 import { batchStandings, heldIn, rentedStepsLeft, type StandingReport } from "./standing.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, refuseUnseen, Refused } from "./review.ts";
@@ -174,19 +174,18 @@ function stepsOf(config: Config, report: StepsReport) {
   };
 }
 
-type NextRun = { replaced_by?: string; rents?: string[] };
+type NextRun = Successor & { rents?: string[] };
 
 function nextRunsOfFailed(shown: StandingReport): Record<string, NextRun> {
-  const replaced = replacedBatches(shown);
+  const successors = successorsOf(shown);
   const runs = shown.assets.flatMap((asset) => asset.runs);
   const failed = new Set(
     runs.filter(({ steps }) => steps.some(({ state }) => state === "failed")).map(({ batch }) => batch),
   );
   return Object.fromEntries(
     [...failed].map((batch) => {
-      const replacement = replaced.get(batch);
       const rents = rentedStepsLeft(shown, batch);
-      const next = { ...(replacement ? { replaced_by: replacement } : {}), ...(rents.length ? { rents } : {}) };
+      const next = { ...successors.get(batch), ...(rents.length ? { rents } : {}) };
       return [batch, next];
     }),
   );

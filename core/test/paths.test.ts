@@ -214,7 +214,7 @@ describe("a gate that nobody is asked about, because a newer version replaced it
   });
 });
 
-describe("a batch that a newer one replaced", () => {
+describe("a batch that a newer one redid or replaced", () => {
   const PICTURE = { files: ["a.png"] };
   const MODEL = { files: ["a.glb"] };
   const FAILS = { fail: "out of ink" };
@@ -222,6 +222,7 @@ describe("a batch that a newer one replaced", () => {
     pathsOf(stepsReport(world.store))
       .paths.flatMap(({ batches }) => batches)
       .find((line) => line.name === name);
+  const redoneIn = (world: World, name: string) => lineIn(world, name)?.redone_by;
   const replacementIn = (world: World, name: string) => lineIn(world, name)?.replaced_by;
   const asset = (id: string, params: Record<string, Record<string, unknown>>) => ({ id, kind: "prop", params });
   const queue = (world: World, name: string, assets: Parameters<typeof batch>[2], stages: string[]) => {
@@ -230,63 +231,64 @@ describe("a batch that a newer one replaced", () => {
   };
   const run = (world: World, name: string) => cli(world, "run", "--batch", name);
 
-  test("is one whose failed jobs all have a later result of the same kind", () => {
+  test("is redone when its failed jobs all have a later result of the same kind", () => {
     const world = makeWorld();
     const drawn = asset("fan", { sketch: PICTURE });
     queue(world, "old", [asset("mug", { sketch: FAILS }), asset("jug", { sketch: FAILS }), drawn], ["sketch"]);
     run(world, "old");
     queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
     run(world, "newer");
-    assert.equal(replacementIn(world, "old"), undefined, "jug has no later result");
+    assert.equal(redoneIn(world, "old"), undefined, "jug has no later result");
     queue(world, "newest", [asset("jug", { paint: PICTURE })], ["paint"]);
-    assert.equal(replacementIn(world, "old"), undefined, "a queued job replaces nothing yet");
+    assert.equal(redoneIn(world, "old"), undefined, "a queued job replaces nothing yet");
     run(world, "newest");
-    assert.match(replacementIn(world, "old") ?? "", /^newe(r|st)$/);
-    assert.equal(replacementIn(world, "newer"), undefined);
+    assert.match(redoneIn(world, "old") ?? "", /^newe(r|st)$/);
+    assert.equal(redoneIn(world, "newer"), undefined);
+    assert.equal(replacementIn(world, "old"), undefined, "nobody said that it was replaced");
   });
 
-  test("is not one whose step never showed what it makes", () => {
+  test("is not redone when it is one whose step never showed what it makes", () => {
     const world = makeWorld();
     queue(world, "sculpts", [asset("mug", { sculpt: FAILS })], ["sculpt"]);
     run(world, "sculpts");
     queue(world, "sketches", [asset("mug", { sketch: PICTURE })], ["sketch"]);
     run(world, "sketches");
-    assert.equal(replacementIn(world, "sculpts"), undefined);
+    assert.equal(redoneIn(world, "sculpts"), undefined);
   });
 
-  test("is not one that failed after the other batch made its result", () => {
+  test("is not redone when it is one that failed after the other batch made its result", () => {
     const world = makeWorld();
     queue(world, "old", [asset("mug", { sketch: FAILS }), asset("fan", { sketch: PICTURE })], ["sketch"]);
     queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
     run(world, "newer");
     run(world, "old");
-    assert.equal(replacementIn(world, "old"), undefined);
+    assert.equal(redoneIn(world, "old"), undefined);
   });
 
-  test("is not one with a step left that nothing has made since", () => {
+  test("is not redone when it is one with a step left that nothing has made since", () => {
     const world = makeWorld();
     const whole = asset("fan", { sketch: PICTURE, sculpt: MODEL });
     queue(world, "old", [asset("mug", { sketch: FAILS, sculpt: MODEL }), whole], ["sketch", "sculpt"]);
     run(world, "old");
     queue(world, "icons", [asset("mug", { icon: PICTURE })], ["icon"]);
     run(world, "icons");
-    assert.equal(replacementIn(world, "old"), undefined, "its model was never made");
+    assert.equal(redoneIn(world, "old"), undefined, "its model was never made");
     queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
     run(world, "meshes");
-    assert.equal(replacementIn(world, "old"), "icons", "both of its results were made since");
+    assert.equal(redoneIn(world, "old"), "icons", "both of its results were made since");
   });
 
-  test("is not one with more steps missing than results made since", () => {
+  test("is not redone when it is one with more steps missing than results made since", () => {
     const world = makeWorld();
     const whole = asset("fan", { sculpt: MODEL, rig: MODEL });
     queue(world, "old", [asset("mug", { sculpt: { fail: "no clay" } }), whole], ["sculpt", "rig"]);
     run(world, "old");
     queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
     run(world, "meshes");
-    assert.equal(replacementIn(world, "old"), undefined, "one model does not stand for two steps");
+    assert.equal(redoneIn(world, "old"), undefined, "one model does not stand for two steps");
   });
 
-  test("is not one whose check failed before a step that nothing has made since", () => {
+  test("is not redone when it is one whose check failed before a step that nothing has made since", () => {
     const world = makeWorld();
     const whole = { sculpt: MODEL, rig: MODEL };
     queue(world, "old", [asset("mug", whole), asset("fan", whole)], ["sculpt", "rig"]);
@@ -303,10 +305,10 @@ describe("a batch that a newer one replaced", () => {
       .paths.flatMap(({ batches }) => batches)
       .find(({ name }) => name === "old");
     assert.equal(line?.failed, 1);
-    assert.equal(line?.replaced_by, undefined, "one mesh does not stand for the model and its rig");
+    assert.equal(line?.redone_by, undefined, "one mesh does not stand for the model and its rig");
   });
 
-  test("is not one with a job of another asset still to run", () => {
+  test("is not redone when it is one with a job of another asset still to run", () => {
     const world = makeWorld();
     const fan = asset("fan", { sketch: PICTURE });
     queue(world, "old", [asset("mug", { sketch: FAILS }), asset("jug", { sketch: PICTURE }), fan], ["sketch"]);
@@ -321,10 +323,10 @@ describe("a batch that a newer one replaced", () => {
     const old = pathsOf(report)
       .paths.flatMap(({ batches }) => batches)
       .find(({ name }) => name === "old");
-    assert.equal(old?.replaced_by, undefined);
+    assert.equal(old?.redone_by, undefined);
   });
 
-  test("is one that a person stopped for a batch that exists", () => {
+  test("is replaced when a person stopped it for a batch that exists", () => {
     const world = makeWorld();
     for (const name of ["first", "second", "third"]) queue(world, name, [asset(name, { sketch: FAILS })], ["sketch"]);
     cli(world, "run");

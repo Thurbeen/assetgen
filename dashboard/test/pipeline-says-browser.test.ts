@@ -75,7 +75,9 @@ describe("what the Pipeline page says is true of the store", {
     const bowl = { id: "bowl", kind: "prop", params: { throw: { fail: "the wheel stopped" } } };
     add(at, "bowls-1", [bowl, plate], [stage("throw")]);
     add(at, "bowls-2", ["bowl"], [stage("cast", { params: { files: ["a.png"] } })], "r2");
-    for (const name of ["bowls-1", "bowls-2"]) thurcast(at, "batch", "run", name);
+    add(at, "pots-1", ["pot"], [stage("turn", { params: { fail: "the clay was dry" } })]);
+    for (const name of ["bowls-1", "bowls-2", "pots-1"]) thurcast(at, "batch", "run", name);
+    answer(at, "batch", "stop", "pots-1", "--reason", "replaced by bowls-2");
 
     kiln = emptyProject();
     const cold = { params: { fail: "the kiln is cold" } };
@@ -197,7 +199,8 @@ describe("what the Pipeline page says is true of the store", {
     assert.match(await nextOnActivity("kiln", "cup|cups-1"), /rents a machine for paint and costs money; cost: see/);
     const takenOver = await nextOnActivity("kiln", "lid|lids-1");
     assert.match(takenOver, /rents a machine for seal and costs money/, "a later batch has the same step queued");
-    assert.match(await nextOnActivity("demo", "bowl|bowls-1"), /Batch bowls-2 replaced it/);
+    assert.match(await nextOnActivity("demo", "pot|pots-1"), /Batch bowls-2 replaced it/);
+    assert.match(await nextOnActivity("demo", "bowl|bowls-1"), /Batch bowls-2 has since made.*batch run bowls-1/);
   });
 
   test("the count of the blocked says that it counts assets", async () => {
@@ -205,11 +208,13 @@ describe("what the Pipeline page says is true of the store", {
     assert.match(await browser.evaluate<string>(textOf(panel("Blocked"))), /^Blocked 2 assets/);
   });
 
-  test("a batch that a newer one replaced is not offered again", async () => {
+  test("a batch stopped for a newer one is not offered again, and one that was only redone still is", async () => {
     await open();
-    const said = await browser.evaluate<string>(textOf(problem("bowls-1")));
-    assert.match(said, /Batch bowls-2 replaced it/);
-    assert.doesNotMatch(said, /thurcast batch run/);
+    const replaced = await browser.evaluate<string>(textOf(problem("pots-1")));
+    assert.match(replaced, /Batch bowls-2 replaced it/);
+    assert.doesNotMatch(replaced, /thurcast batch run/);
+    const redone = await browser.evaluate<string>(textOf(problem("bowls-1")));
+    assert.match(redone, /Batch bowls-2 has since made a result of the same kind for bowl.*thurcast batch run bowls-1/);
   });
 
   test("a long error is one line until it is opened, and stays open through an update", async () => {
