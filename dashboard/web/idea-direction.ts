@@ -1,7 +1,12 @@
 import { choose } from "./ask.ts";
 import { emptyState } from "./empty-state.ts";
 import { blockedBy, changesSoFar, type Idea, ideaOf, redraw, write } from "./idea-library.ts";
-import { copyAboutDirection, copyForTheChat, copyToAskForDirection } from "./idea-panel-assets.ts";
+import {
+  copyAboutDirection,
+  copyDirectionChange,
+  copyForTheChat,
+  directionChangeExample,
+} from "./idea-panel-assets.ts";
 import { esc } from "./labels.ts";
 import { readShared } from "./requests.ts";
 
@@ -93,7 +98,7 @@ export function handleDirectionAction(action: string | undefined, target: HTMLEl
     "direction-confirm": () => void confirm(version),
     "direction-dismiss": () => void decide(version, "dismissed"),
     "direction-copy": () => copyAboutDirection(version),
-    "direction-ask": copyToAskForDirection,
+    "direction-ask": copyDirectionChange,
   };
   const act = action === undefined ? undefined : actions[action];
   act?.();
@@ -145,6 +150,9 @@ const contentOf = ({ rules, references }: Version, part: Part) => {
   return JSON.stringify(part === "palette" ? rules.palette.map(({ name, hex }) => [name, hex]) : rules[part]);
 };
 
+const howToChange = () =>
+  `<p class="direction-how">To change the direction, tell your agent, for example: <q>${esc(directionChangeExample())}</q></p>`;
+
 function card(shown: Version, page: string): string {
   const { version, rules, references } = shown;
   const waits = shown === found?.waiting;
@@ -160,7 +168,7 @@ function card(shown: Version, page: string): string {
     ${part("style", "Style", `<p>${esc(rules.style)}</p>`)}${part("palette", "Palette", swatches(rules.palette))}
     <div class="direction-two">${part("do", "Do", list(rules.do))}${part("dont", "Do not", list(rules.dont))}</div>
     ${part("references", "Leading ideas", leads(references, page))}
-    ${copyForTheChat("direction-copy", version)}</section>`;
+    ${waits ? copyForTheChat("direction-copy", version) : `${howToChange()}${copyForTheChat("direction-ask")}`}</section>`;
 }
 
 const projectStyle = () =>
@@ -188,7 +196,7 @@ const noDirection = () =>
     "No direction yet",
     "New images follow the project's own style text until you confirm one.",
     { label: "Copy for the chat", action: "direction-ask" },
-    `<p>An agent proposes one with:</p><pre class="direction-commands mono">thurcast direction draft\nthurcast direction propose FILE</pre>`,
+    `${howToChange()}<p>An agent proposes one with:</p><pre class="direction-commands mono">thurcast direction draft\nthurcast direction propose FILE</pre>`,
   );
 
 export function directionTab(page: string, loading: string): string {

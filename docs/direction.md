@@ -63,7 +63,11 @@ One style is in force at a time. The newest confirmed direction replaces `style.
 
 The tab (`/ideas?tab=direction`) shows a direction as text to read: its version, who proposed it and when, the style, the palette with the value of each colour, do and do not, and the leading ideas, each a link to the idea. A proposal that waits comes first, and marks each part that differs from the direction in force, which follows in full. History lists every version with its state.
 
-A person confirms or dismisses the proposal there. Confirm asks first. It is off when the ideas that lead changed since the proposal, and the tab says so. Copy for the chat copies `Direction VERSION in project NAME: `, to say in a chat what should change. With no direction and no proposal, the tab gives the two commands that propose one.
+A person confirms or dismisses the proposal there. Confirm asks first. It is off when the ideas that lead changed since the proposal, and the tab says so. On a proposal, Copy for the chat copies `Direction VERSION in project NAME: `.
+
+To change the direction, tell your agent. The direction in force and the empty tab show an example, which Copy for the chat copies: `Change the direction of project NAME: warmer palette, no outlines`.
+
+With no direction and no proposal, the tab gives the two commands that propose one.
 
 The tab has no field and no control for what an agent does with a command:
 

@@ -40,6 +40,8 @@ const WEARS_CORAL = `(() => {
   probe.remove();
   return getComputedStyle(document.querySelector("main .btn.approve")).backgroundColor === coral;
 })()`;
+const CHANGE = "Change the direction of project Orchard: warmer palette, no outlines";
+const HOW_TO_CHANGE = `document.querySelector(".direction-how")?.textContent === ${JSON.stringify(`To change the direction, tell your agent, for example: ${CHANGE}`)}`;
 const button = (action: string) => `main [data-action="direction-${action}"]`;
 
 describe("the Direction tab", {
@@ -107,12 +109,10 @@ describe("the Direction tab", {
     assert.match(await browser.evaluate<string>(TAB), /none/);
     assert.deepEqual(await browser.evaluate(CORAL), ["Copy for the chat"]);
     await browser.evaluate("navigator.clipboard.writeText = async (text) => { window.copied = text; }");
+    await browser.until(HOW_TO_CHANGE, "how to change it, with the project's name");
     await browser.clickAt(button("ask"));
     await browser.until("window.copied", "the copy");
-    assert.equal(
-      await browser.evaluate("window.copied"),
-      "Propose a direction for project Orchard (thurcast direction draft, then thurcast direction propose FILE): ",
-    );
+    assert.equal(await browser.evaluate("window.copied"), CHANGE);
   });
 
   test("a proposal is text to read, first, with the direction in force after it and what differs marked", async () => {
@@ -159,6 +159,16 @@ describe("the Direction tab", {
     await browser.clickAt(`.direction-card[data-version="2"] [data-action="direction-copy"]`);
     await browser.until("window.copied", "the copy");
     assert.equal(await browser.evaluate("window.copied"), "Direction 2 in project Orchard: ");
+  });
+
+  test("the direction in force says how to change it, with a sentence to copy", async () => {
+    await lead("Lagoon", "#19827d");
+    await confirm(RULES);
+    await openTab(HOW_TO_CHANGE);
+    await browser.evaluate("navigator.clipboard.writeText = async (text) => { window.copied = text; }");
+    await browser.clickAt(`.direction-card[data-version="1"] ${button("ask").replace("main ", "")}`);
+    await browser.until("window.copied", "the copy");
+    assert.equal(await browser.evaluate("window.copied"), CHANGE);
   });
 
   test("direction propose sets every part, and the page shows it within the refresh", async () => {

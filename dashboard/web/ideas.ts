@@ -101,7 +101,10 @@ function putFullIdInAddress() {
 
 async function loadIdeasAndTabs(): Promise<boolean> {
   const drawn = Promise.allSettled([loadIdeas(), loadDirection(), loadList()]);
-  void loadProjectName().catch(() => undefined);
+  void loadProjectName().then(
+    (isNamed) => isNamed && tabNow() === "direction" && redraw(),
+    () => undefined,
+  );
   const loads = await drawn;
   putFullIdInAddress();
   if (loads.some((load) => load.status === "fulfilled" && load.value)) return true;

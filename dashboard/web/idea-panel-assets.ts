@@ -28,7 +28,7 @@ export async function loadProjectName(): Promise<boolean> {
   if (!res.ok) return false;
   const { projects } = (await res.json()) as { projects: { id: string; name: string }[] };
   projectName = projects.find(({ id }) => id === projectId())?.name;
-  return false;
+  return projectName !== undefined;
 }
 
 const sentenceOf = ({ short, title }: Idea) => `Idea ${short} "${title}" in project ${projectName ?? projectId()}: `;
@@ -41,10 +41,9 @@ async function copy(sentence: string) {
 
 export const copyToAddIdeas = () => void copy(`Add ideas to project ${projectName ?? projectId()}: `);
 
-export const copyToAskForDirection = () =>
-  void copy(
-    `Propose a direction for project ${projectName ?? projectId()} (thurcast direction draft, then thurcast direction propose FILE): `,
-  );
+export const directionChangeExample = () =>
+  `Change the direction of project ${projectName ?? projectId()}: warmer palette, no outlines`;
+export const copyDirectionChange = () => void copy(directionChangeExample());
 
 export const copyAboutDirection = (version: number) =>
   void copy(`Direction ${version} in project ${projectName ?? projectId()}: `);

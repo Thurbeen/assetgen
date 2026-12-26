@@ -7691,6 +7691,9 @@ a.line-step:hover b {
   font: 12px / 16px var(--mono);
   user-select: all;
 }
+.direction-how q {
+  color: var(--text);
+}
 .direction-commands {
   margin: 0;
   text-align: left;
