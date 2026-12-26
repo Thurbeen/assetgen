@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sha256Of } from "../../core/src/references/library.ts";
 import { writeRiggedModel } from "../../core/test/mesh/rigged.ts";
@@ -232,4 +232,37 @@ export async function storeOfVersions(otherAssets = 0): Promise<{ world: World; 
   const config = join(tempDir("versions-config"), "dashboard.json");
   writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store }] }));
   return { world, config };
+}
+export const TALL = "street-lamp";
+export const TEXTURED = 3;
+export const WITHOUT_ITS_MODEL = 4;
+
+export async function addTallAsset(world: World) {
+  const folder = scratchFolder();
+  const tall = (name: string, level: number) =>
+    writePng(folder, name, 400, 1200, (x, y) => [level, (x * 7) % 256, (y * 5) % 256, 255]);
+  const texture = writePng(folder, "texture", 512, 512, (x, y) => [(x * y) % 256, x % 256, y % 256, 255]);
+  const model = await writeGlb(folder, "lamp", [cube()]);
+  const at = (date: number) => new Date(Date.UTC(2026, 11, date, 12)).toISOString();
+  const picture = (seed: number, file: string): Made => ({ stage: "picture", seed, files: { "front.png": file } });
+  writeAsset(world.store, TALL, {
+    r1: { version: 1, at: at(1), steps: [picture(1, tall("tall-1", 60))] },
+    r2: { version: 2, at: at(2), redoOf: "r1", steps: [picture(2, tall("tall-2", 160))] },
+    "r2-1": {
+      version: TEXTURED,
+      at: at(3),
+      steps: [
+        { stage: "shape", from: ["picture/r2/front.png"], files: { "base_color.png": texture, "model.glb": model } },
+      ],
+    },
+    "r2-2": {
+      version: WITHOUT_ITS_MODEL,
+      at: at(4),
+      steps: [
+        { stage: "shape", from: ["picture/r2/front.png"], files: { "base_color.png": texture, "model.glb": model } },
+      ],
+    },
+  });
+  rmSync(join(world.store, TALL, "shape", "r2-2", "model.glb"));
+  listAssets(world, [TALL]);
 }

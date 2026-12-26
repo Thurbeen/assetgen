@@ -6,7 +6,7 @@ import { after, before, describe, test } from "node:test";
 import { batch, stage, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { storeOfVersions } from "./version-store.ts";
+import { addTallAsset, storeOfVersions, TALL, TEXTURED, WITHOUT_ITS_MODEL } from "./version-store.ts";
 
 const chromium = findChromium();
 const viewportOf = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
@@ -57,6 +57,7 @@ describe("Assets: two versions beside each other with one camera", {
     const made = await storeOfVersions();
     const { config } = made;
     world = made.world;
+    await addTallAsset(world);
     dashboard = await startDashboard(["--config", config], { env: world.env });
     assets = `${dashboard.base}/p/demo/assets`;
     browser = await Browser.launch(chromium as string, { webgl: true });
@@ -212,14 +213,58 @@ describe("Assets: two versions beside each other with one camera", {
     await browser.until(`${pairIs("3-5")} && ${BOTH_LOADED}`, "back to the models");
   });
 
+  for (const viewport of [LAPTOP, PHONE])
+    test(`two tall pictures stay in their place, and no texture stands for a version, at ${viewport.name}`, async () => {
+      const pictures = "[...document.querySelectorAll('.compare-picture img')]";
+      await browser.viewport(viewport);
+      await browser.open(
+        `${assets}?type=3d&asset=${TALL}&compare=2-${TEXTURED}`,
+        `${pictures}.length === 2 && ${pictures}.every((e) => e.complete && e.naturalHeight > 0)`,
+      );
+      const places = await browser.evaluate<{ picture: number; place: number; below: number }[]>(
+        `${pictures}.map((e) => {
+          const place = e.closest('.compare-picture');
+          return {
+            picture: e.getBoundingClientRect().bottom,
+            place: place.getBoundingClientRect().bottom,
+            below: place.nextElementSibling.getBoundingClientRect().top,
+          };
+        })`,
+      );
+      for (const { picture, place, below } of places) {
+        assert.ok(picture <= place + 1, `the picture ends at ${picture}, its place at ${place}`);
+        assert.ok(place <= below, `its place ends at ${place}, the text starts at ${below}`);
+      }
+      const shown = await browser.evaluate<string[]>(`${pictures}.map((e) => decodeURIComponent(e.src))`);
+      assert.deepEqual(
+        shown.map((src) => /picture\/r2\/front\.png/.test(src)),
+        [true, true],
+        shown.join(" "),
+      );
+    });
+
+  test("no texture stands for a version whose model is not on this computer", async () => {
+    const sources = "[...document.querySelectorAll('.compare-picture img')].map((e) => decodeURIComponent(e.src))";
+    for (const type of ["2d", "3d"]) {
+      await browser.open(
+        `${assets}?type=${type}&asset=${TALL}&compare=1-${WITHOUT_ITS_MODEL}`,
+        `${sources}.length === 2`,
+      );
+      assert.match((await browser.evaluate<string[]>(sources))[1] ?? "", /picture\/r2\/front\.png/, type);
+    }
+  });
+
   test("a picture and a model, and two pictures, compare as stills and load no model", async () => {
     const STILLS = "document.querySelectorAll('.compare-picture img').length === 2";
-    for (const [pair, type] of [
-      ["1-2", "3d"],
-      ["2-3", "3d"],
-      ["3-5", "2d"],
+    const FILES =
+      "[...document.querySelectorAll('.compare-picture img')].map((e) => decodeURIComponent(new URL(e.src).pathname).split('/').slice(-3).join('/'))";
+    for (const [pair, type, files] of [
+      ["1-2", "3d", ["picture/r1/front.png", "picture/r2/front.png"]],
+      ["2-3", "3d", ["picture/r2/front.png", "shape/r2-2/still.png"]],
+      ["3-5", "2d", ["shape/r2-2/still.png", "game/final-5/still.png"]],
     ] as const) {
       await compare(LAPTOP, pair, STILLS, type);
+      assert.deepEqual(await browser.evaluate(FILES), files, pair);
       assert.equal(await browser.evaluate(`${VIEWS}.length`), 0, pair);
       const asked = "performance.getEntriesByType('resource').filter(({ name }) => name.includes('.glb')).length";
       assert.equal(await browser.evaluate(asked), 0, pair);
