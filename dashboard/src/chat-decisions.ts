@@ -59,8 +59,16 @@ const refusedAs409 = (error: unknown) => {
   throw error instanceof Refusal ? new Refused(409, error.message) : error;
 };
 
-type StillWaiting = { still_wait: number };
-const stillWaiting = ({ scope }: Call): StillWaiting => ({ still_wait: status(scope().config).waiting.length });
+type StillWaiting = { still_wait: number | null; still_wait_unknown?: string };
+function stillWaiting({ scope }: Call): StillWaiting {
+  try {
+    return { still_wait: status(scope().config).waiting.length };
+  } catch (error) {
+    return { still_wait: null, still_wait_unknown: (error as Error).message };
+  }
+}
+const waitNow = ({ still_wait: count, still_wait_unknown: why }: StillWaiting) =>
+  why === undefined ? `${count} still wait` : `how many still wait is not known: ${why}`;
 
 const WHAT = ["picture", "model"] as const;
 
@@ -127,10 +135,11 @@ export const CHAT_DECISIONS: Record<string, Command> = {
             ...result.approved.map((item) => `${named(item)}  approved`),
             ...leftOutLines(result.left_out),
             ...notRecordedLines(result.not_recorded),
+            ...(result.rounds_not_queued ? [`no adapter round was queued: ${result.rounds_not_queued}`] : []),
             ...result.not_copied.map(
               ({ asset, reason }) => `approved, but not copied into the project folder: ${asset}: ${reason}`,
             ),
-            `${result.approved.length} approved, ${result.left_out.length} left out, ${result.still_wait} still wait.${result.approved.length ? ` To take it back: ${NAME} approve undo ${result.call}` : ""}`,
+            `${result.approved.length} approved, ${result.left_out.length} left out, ${waitNow(result)}.${result.approved.length ? ` To take it back: ${NAME} approve undo ${result.call}` : ""}`,
           ]
       ).join("\n"),
     failed: (result: ApproveList | Approved) => "not_recorded" in result && result.not_recorded.length > 0,
@@ -142,12 +151,12 @@ export const CHAT_DECISIONS: Record<string, Command> = {
       ...undoApprovals(storeOf(call.scope()), call.args[0] ?? "", decidedInTheChat(call, "approve undo")),
       ...stillWaiting(call),
     }),
-    line: ({ withdrawn, kept, not_recorded, still_wait }: Undone & StillWaiting) =>
+    line: ({ withdrawn, kept, not_recorded, ...left }: Undone & StillWaiting) =>
       [
         ...withdrawn.map(({ asset }) => `${asset}  approval withdrawn`),
         ...kept.map(({ asset, reason }) => `${asset}  still approved: ${reason}`),
         ...notRecordedLines(not_recorded),
-        `${still_wait} wait now`,
+        waitNow(left),
       ].join("\n"),
     failed: ({ withdrawn, not_recorded }: Undone) => withdrawn.length === 0 || not_recorded.length > 0,
   },

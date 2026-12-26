@@ -18,7 +18,7 @@ import {
   withdrawReviews,
 } from "./runner/review-log.ts";
 import { Refusal } from "./runner/queue.ts";
-import { copyItsImages, judgedReview, keepReviews } from "./runner/reviews.ts";
+import { copyItsImages, judgedReview, keepReviews, type NotQueued } from "./runner/reviews.ts";
 import { fileIn, imagesToKeep } from "./bulk.ts";
 import { hashesOnDisk, whyNotToJudge } from "./files-as-made.ts";
 import { needsAPick } from "./needs-a-pick.ts";
@@ -178,7 +178,7 @@ export type Approved = {
   left_out: LeftOut[];
   not_copied: LeftOut[];
   not_recorded: LeftOut[];
-};
+} & NotQueued;
 
 export function approveListed(store: string, asked: Selection, listed: string, said: Said, tell: Progress): Approved {
   const list = keptList(store, listed, asked);
@@ -206,7 +206,7 @@ function recordTheList(
   list: KeptList,
   { before, checked: { toApprove: waiting, unreadable } }: Checked,
   said: Said & { call: string },
-): Pick<Approved, "approved" | "left_out" | "not_recorded"> {
+): Pick<Approved, "approved" | "left_out" | "not_recorded" | "rounds_not_queued"> {
   const now = askedNow(store, list.selection);
   const at = new Date();
   const isOfTheSame = (a: ToApprove) => (b: ToApprove) => a.asset === b.asset && a.what === b.what;
@@ -236,13 +236,18 @@ function recordTheList(
       left_out.push({ asset, reason: error.message });
     }
   }
-  const { lost } = keepReviews(store, entries);
+  const { lost, ...notQueued } = keepReviews(store, entries);
   const isLost = ({ asset, round, stage }: ToApprove) =>
     lost.some((entry) => entry.asset === asset && entry.round === round && entry.stage === stage);
   for (const item of waiting)
     if (!list.approves.some(isOfTheSame(item))) left_out.push({ asset: item.asset, reason: "made after the list" });
   left_out.push(...unreadable.filter(({ asset }) => !left_out.some((left) => left.asset === asset)));
-  return { approved: approved.filter((item) => !isLost(item)), left_out, not_recorded: overwritten(lost) };
+  return {
+    approved: approved.filter((item) => !isLost(item)),
+    left_out,
+    not_recorded: overwritten(lost),
+    ...notQueued,
+  };
 }
 
 function madeFrom(store: string, { asset, round, stage, outputs, at }: NotedReview): string | undefined {

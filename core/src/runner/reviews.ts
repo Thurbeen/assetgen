@@ -17,6 +17,7 @@ export type ReviewRequest = Pick<
 >;
 
 export type NotCopied = { not_copied?: string };
+export type NotQueued = { rounds_not_queued?: string };
 
 export function copyItsImages(store: string, { asset, outputs }: Pick<NotedReview, "asset" | "outputs">): NotCopied {
   try {
@@ -27,20 +28,20 @@ export function copyItsImages(store: string, { asset, outputs }: Pick<NotedRevie
   }
 }
 
-export const recordReview = (...given: Parameters<typeof judgedReview>): NotedReview & NotCopied => {
+export const recordReview = (...given: Parameters<typeof judgedReview>): NotedReview & NotCopied & NotQueued => {
   const [store] = given;
-  const entry = withReviewsLocked(store, () => {
+  const { entry, ...notQueued } = withReviewsLocked(store, () => {
     const judged = judgedReview(...given);
-    const { lost } = keepReviews(store, [judged]);
+    const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("reviews.json")}`);
-    return judged;
+    return { entry: judged, ...kept };
   });
-  return { ...entry, ...(isAnApproval(entry) ? copyItsImages(store, entry) : {}) };
+  return { ...entry, ...notQueued, ...(isAnApproval(entry) ? copyItsImages(store, entry) : {}) };
 };
 
 const isAnApproval = (entry: NotedReview) => entry.decision === "approved" && !isAnAgentsChoice(entry);
 
-export function keepReviews(store: string, entries: NotedReview[]): { lost: NotedReview[] } {
+export function keepReviews(store: string, entries: NotedReview[]): { lost: NotedReview[] } & NotQueued {
   if (entries.length === 0) return { lost: [] };
   const withItsCopies = (entry: NotedReview): NotedReview =>
     entry.call && isAnApproval(entry)
@@ -48,8 +49,12 @@ export function keepReviews(store: string, entries: NotedReview[]): { lost: Note
       : entry;
   const { lost } = appendReviews(store, entries.map(withItsCopies));
   const last = entries.findLast((entry) => isAnApproval(entry) && !lost.some(isTheSameEntry(entry)));
-  if (last) queueDueRounds(store, new Date(last.at));
-  return { lost };
+  try {
+    if (last) queueDueRounds(store, new Date(last.at));
+    return { lost };
+  } catch (error) {
+    return { lost, rounds_not_queued: (error as Error).message };
+  }
 }
 
 type HowToRecord = {

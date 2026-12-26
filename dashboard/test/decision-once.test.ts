@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
@@ -61,7 +61,7 @@ describe("a decision is recorded once for each click", () => {
 
   before(async () => {
     world = makeWorld();
-    const assets = ["tin_cup", "tin_bowl", "tin_jug", "tin_plate"];
+    const assets = ["tin_cup", "tin_bowl", "tin_jug", "tin_plate", "tin_kettle"];
     assert.equal(addBatch(world, batch(world, "r1", assets, [stage("concept")])).code, 0);
     assert.equal(cli(world, "run").code, 0);
     const folder = tempDir("dashboard-once");
@@ -90,6 +90,20 @@ describe("a decision is recorded once for each click", () => {
   });
 
   after(() => dashboard?.server.kill());
+
+  test("a stored review answers as stored when the current version cannot be read, and a repeat records nothing", async () => {
+    const current = join(world.store, "_pipeline", "current.json");
+    writeFileSync(current, "not a document");
+    const { decision: _redo, ...asked } = redo("tin_kettle");
+    const approve = () =>
+      send("stage-reviews", "click-with-a-broken-current", { ...asked, decision: "approved", comment: "" });
+    const first = await approve();
+    const again = await approve();
+    rmSync(current);
+    assert.deepEqual([first.status, again.status], [200, 200]);
+    assert.match(first.body.current_version_unknown, /current\.json/);
+    assert.equal(entriesOf("reviews.json", "tin_kettle").length, 1);
+  });
 
   test("the same click sent twice records one comment, tells the drawing agent once, and gets one answer", async () => {
     const [first, repeat] = await Promise.all([

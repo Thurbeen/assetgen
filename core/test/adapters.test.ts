@@ -5,6 +5,7 @@ import { describe, test } from "node:test";
 import { adapterReport } from "../src/adapters.ts";
 import { readQueue } from "../src/runner/queue.ts";
 import { recordReview } from "../src/runner/reviews.ts";
+import { readReviews } from "../src/runner/review-log.ts";
 import { workflowReport } from "../src/workflow.ts";
 import {
   addBatch,
@@ -262,4 +263,15 @@ describe("adapter loop", () => {
       [{ loop: "turn", states: ["drop", "keep", "drop"] }],
     );
   });
+});
+
+test("an approval answers as stored when the adapter rounds cannot be read, with the reason", () => {
+  const world = makeWorld();
+  drawnConcepts(world, 1);
+  writeFileSync(join(world.store, "_pipeline", "adapters.json"), "not a document");
+  assert.match(approve(world, "prop-1").rounds_not_queued ?? "", /adapters\.json/);
+  assert.deepEqual(
+    readReviews(world.store).map(({ asset }) => asset),
+    ["prop-1"],
+  );
 });

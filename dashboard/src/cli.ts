@@ -298,13 +298,17 @@ type Decided = {
   still_stopped?: string;
   current_version?: number | null;
   not_copied?: string;
+  rounds_not_queued?: string;
+  current_version_unknown?: string;
 };
 const decided = withForecast(
-  ({ asset, decision, still_stopped: batch, current_version: current, not_copied: why }: Decided) =>
+  ({ asset, decision, still_stopped: batch, current_version: current, not_copied: why, ...after }: Decided) =>
     [
       batch ? `${decision}; batch ${batch} is still stopped: ${NAME} batch resume ${batch}` : decision,
       ...(current ? [`Version ${current} is the current version of ${asset}: this review does not change that`] : []),
       ...(why ? [`its picture was not copied into the project folder: ${why}`] : []),
+      ...(after.rounds_not_queued ? [`no adapter round was queued: ${after.rounds_not_queued}`] : []),
+      ...(after.current_version_unknown ? [`the current version is not known: ${after.current_version_unknown}`] : []),
     ].join("\n"),
 );
 
