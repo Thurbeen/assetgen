@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
-import { answer, type Side } from "./command-support.ts";
+import { answer, emptyProject, type Side } from "./command-support.ts";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 import {
   ADDED,
@@ -68,8 +69,6 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
       blender.hold();
       await browser.open(`${page}/assets?type=3d`, isDrawn(tile(DENSE)));
       assert.equal(await browser.evaluate(says(tile(DENSE))), NOT_YET);
-      assert.equal(await browser.evaluate(says(tile(RENDERED))), "");
-      assert.match(await browser.evaluate(source(tile(RENDERED))), /still\.png/);
       assert.equal(
         await browser.evaluate(says(tile(LOST))),
         "The picture, not the model: the model file is not on this computer",
@@ -81,11 +80,37 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
       await browser.until(IS_QUIET, "the page to have loaded all it needs");
       const asked = await browser.evaluate<number>(boardsAsked);
       blender.release();
-      for (const asset of [DENSE, SECOND]) {
+      for (const asset of [DENSE, SECOND, RENDERED]) {
+        await browser.evaluate(`${tile(asset)}.scrollIntoView({ block: "center" })`);
         await browser.until(`${source(tile(asset))}?.includes('&still=')`, `the still of ${asset}`, 20_000);
         assert.equal(await browser.evaluate(says(tile(asset))), "");
       }
       assert.equal(await browser.evaluate(boardsAsked), asked, "the list was not asked for again");
+    });
+
+    test("a model that brought a still and one that did not have the same ground, in light and in dark", async () => {
+      const ground = (place: string) => `(() => {
+        const style = getComputedStyle(${place}.querySelector('img').parentElement);
+        return style.backgroundColor + ' ' + style.backgroundImage;
+      })()`;
+      const film = (asset: string) => `document.querySelector('.rv-film .inbox-item[data-asset="${asset}"]')`;
+      const seen = new Set<string>();
+      for (const theme of ["light", "dark"]) {
+        await browser.send("Emulation.setEmulatedMedia", {
+          features: [{ name: "prefers-color-scheme", value: theme }],
+        });
+        for (const [address, place] of [
+          [`${page}/assets?type=3d`, tile],
+          [`${page}/review?type=3d`, film],
+        ] as const) {
+          await browser.open(address, `${isDrawn(place(DENSE))} && Boolean(${place(RENDERED)}?.querySelector('img'))`);
+          for (const asset of [DENSE, RENDERED]) seen.add(await browser.evaluate<string>(ground(place(asset))));
+        }
+      }
+      await browser.send("Emulation.setEmulatedMedia", { features: [] });
+      assert.equal(seen.size, 1, [...seen].join("\n"));
+      assert.match([...seen][0] ?? "", /radial-gradient/);
+      await browser.open(`${page}/assets?type=3d`, isDrawn(tile(DENSE)));
     });
 
     test("every card says something: a still, or a picture or a placeholder with its reason", async () => {
@@ -128,3 +153,63 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
       await shoot("ideas");
     });
   });
+
+describe("a 3D model in the grid of Review", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  const WITH_PICTURE = "brass-gong";
+  const WITHOUT_PICTURE = "iron-hinge";
+  const gridTile = (asset: string) => `document.querySelector('.rv-tile[data-asset="${asset}"]')`;
+  const mark = (asset: string) => `(${gridTile(asset)}?.querySelector('.rv-tile-says')?.textContent ?? "")`;
+  let blender: StandInBlender;
+  let browser: Browser;
+  let dashboard: RunningDashboard;
+  let store: string;
+
+  before(async () => {
+    blender = standInBlender();
+    blender.hold();
+    const at = emptyProject();
+    Object.assign(at.world.env, blender.env);
+    store = at.world.store;
+    const outside = scratchFolder();
+    const model = await writeGlb(outside, "model", [cube()]);
+    const drawing = writePng(outside, "drawing", 48, 48, () => [90, 140, 60, 255]);
+    const still = writePng(outside, "still", 48, 48, () => [250, 250, 250, 255]);
+    const recorded = ["--still", still, "--kind", "prop"];
+    answer(at, "asset", "add-model", WITH_PICTURE, model, ...recorded, "--picture", drawing);
+    answer(at, "asset", "add-model", WITHOUT_PICTURE, model, ...recorded);
+    dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
+    browser = await Browser.launch(chromium as string);
+    await browser.viewport(sized("laptop"));
+    const review = `${dashboard.base}/p/demo/review?type=3d`;
+    await browser.open(review, "document.querySelector('.rv-stage, .rv-tile')");
+    await browser.evaluate(`localStorage.setItem("review-mode:demo", "grid")`);
+    await browser.open(review, gridTile(WITH_PICTURE));
+  });
+  after(async () => {
+    blender.release();
+    await browser?.close();
+    dashboard?.server.kill();
+  });
+
+  test("a tile says when it does not show the model", async () => {
+    await browser.until(`${mark(WITH_PICTURE)} === "picture"`, "the mark of the picture");
+    assert.equal(await browser.evaluate(`${gridTile(WITH_PICTURE)}.title`), `${WITH_PICTURE}: ${NOT_YET}`);
+    assert.equal(await browser.evaluate(mark(WITHOUT_PICTURE)), "no preview");
+  });
+
+  test("a tile keeps no still of the model that was there before", async () => {
+    blender.release();
+    for (const asset of [WITH_PICTURE, WITHOUT_PICTURE])
+      await browser.until(`${source(gridTile(asset))}?.includes('&still=')`, `the still of ${asset}`, 20_000);
+    assert.equal(await browser.evaluate(mark(WITH_PICTURE)), "");
+    const file = join(store, WITHOUT_PICTURE, "manifest.json");
+    const manifest = readFileSync(file, "utf8");
+    const [, path = "", sha = ""] = /"([^"]+\/[^"]+\.glb)": "([0-9a-f]{64})"/.exec(manifest) ?? [];
+    rmSync(join(store, WITHOUT_PICTURE, path));
+    writeFileSync(file, manifest.replaceAll(sha, "0".repeat(64)));
+    await browser.until(`${mark(WITHOUT_PICTURE)} === "no preview"`, "the tile to say so", 20_000);
+    assert.equal(await browser.evaluate(`${gridTile(WITHOUT_PICTURE)}.querySelector('img')`), null);
+  });
+});

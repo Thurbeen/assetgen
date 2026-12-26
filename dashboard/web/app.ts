@@ -6062,15 +6062,16 @@ function previewToDecide(item: InboxItem): ModelPreview | undefined {
 
 function tilePicture(item: InboxItem): TilePicture | undefined {
   const preview = previewToDecide(item);
-  if (preview?.shows === "model" && preview.address)
-    return { large: preview.address.replace("w=160", "w=320"), inGame: preview.address };
+  if (preview) {
+    const { address, shows, says } = preview;
+    const sizes = address ? { large: address.replace("w=160", "w=320"), inGame: address } : null;
+    return { sizes, shows, says };
+  }
   const picture = inboxPictures(item)[0];
   if (!picture) return undefined;
   const hasThumbnail = picture.path.endsWith(".png");
-  return {
-    large: hasThumbnail ? versioned(small(picture.path, 320), picture.sha) : picture.url,
-    inGame: hasThumbnail ? versioned(small(picture.path, 160), picture.sha) : picture.url,
-  };
+  const at = (width: 160 | 320) => (hasThumbnail ? versioned(small(picture.path, width), picture.sha) : picture.url);
+  return { sizes: { large: at(320), inGame: at(160) } };
 }
 
 function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {

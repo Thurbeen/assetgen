@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { batch, stage, tempDir } from "../../core/test/runner/support.ts";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
-import { answer, emptyProject, fileOf, type Side } from "./command-support.ts";
+import { answer, emptyProject, fileOf, type Side, thurcast } from "./command-support.ts";
 
 export const DENSE = "lantern";
 export const SECOND = "oil-lamp";
@@ -10,6 +10,7 @@ export const RENDERED = "anvil";
 export const ADDED = "tin-bell";
 export const BROKEN = "bent-key";
 export const LOST = "clay-cup";
+export const REMADE = "copper-kettle";
 
 const BAD_MODEL = "not a model";
 
@@ -43,7 +44,7 @@ say("start " + os().getPriority() + " " + process.env.LIBGL_ALWAYS_SOFTWARE + " 
 function os() { return require("node:os"); }
 const finish = () => {
   const bad = fs.readFileSync(path.join(dir, "inputs/model.glb"), "latin1").startsWith(${JSON.stringify(BAD_MODEL)});
-  if (!bad) fs.copyFileSync(${JSON.stringify(still)}, path.join(dir, job.output_dir, "view_front.png"));
+  if (!bad) fs.copyFileSync(${JSON.stringify(still)}, path.join(dir, job.output_dir, "still.png"));
   const outcome = bad ? { status: "failed", error: "the file holds no mesh" } : { status: "ok" };
   fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify({ version: 2, job_key: job.job_key, outputs: {}, metrics: {}, model_revision: null, tool_versions: {}, ...outcome }));
   say("end");
@@ -96,4 +97,32 @@ export async function storeOfModels(blender: StandInBlender): Promise<Side> {
   answer(at, "asset", "add-model", RENDERED, model, "--still", still, "--kind", "prop", "--picture", picture);
   rmSync(join(at.world.store, LOST, "dense", "r1", "mesh.glb"));
   return at;
+}
+
+type Added = { round: string };
+
+export async function addRemadeAsset(at: Side): Promise<{ older: string; newer: string }> {
+  const outside = scratchFolder();
+  const copied = async (name: string, shade: number, more = {}) => {
+    const picture = writePng(outside, `${name}-drawing`, 48, 48, (x, y) => [x * 4, y * 4, shade, 255]);
+    const mesh = await writeGlb(outside, name, [cube(), cube()], { translation: [shade, 0, 0] });
+    return {
+      id: REMADE,
+      kind: "prop",
+      params: { concept: { copies: { "concept.png": picture } }, dense: { copies: { "mesh.glb": mesh } }, ...more },
+    };
+  };
+  const run = (name: string, asset: Awaited<ReturnType<typeof copied>>, gate: "checks" | "owner") => {
+    const stages = [stage("concept"), stage("dense", { needs: ["concept"], gate })];
+    answer(at, "batch", "add", fileOf(`${name}.json`, batch(at.world, name, [asset], stages, { round: name })));
+    thurcast(at, "batch", "run", name);
+  };
+  run("remade-1", await copied("first", 1), "checks");
+  const game = await writeGlb(outside, "game", [cube()], { translation: [9, 0, 0] });
+  const still = writePng(outside, "game-render", 48, 48, () => [250, 250, 250, 255]);
+  const { round } = answer<Added>(at, "asset", "add-model", REMADE, game, "--still", still);
+  answer(at, "review", "approve", REMADE, round, "game");
+  run("remade-2", await copied("second", 2), "owner");
+  run("remade-3", await copied("third", 3, { dense: { fail: "out of memory" } }), "owner");
+  return { older: `${REMADE}/game/${round}/model.glb`, newer: `${REMADE}/dense/remade-2/mesh.glb` };
 }

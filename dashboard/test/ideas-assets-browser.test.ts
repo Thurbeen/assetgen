@@ -7,6 +7,7 @@ import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { answer, emptyProject, fileOf, type Side } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 import { BIG, bigIdeasStore, drawnByHand } from "./ideas-store.ts";
+import { standInBlender } from "./model-store.ts";
 
 const chromium = findChromium();
 const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
@@ -54,6 +55,7 @@ describe("the Ideas board shows which assets come from an idea", {
 
   before(async () => {
     at = emptyProject();
+    Object.assign(at.world.env, standInBlender().env);
     const picture = writePng(scratchFolder(), "drawing", 48, 48, (x, y) => [x * 4, y * 4, 140, 255]);
     const drawn = [{ id: "lantern", kind: "prop", params: { concept: { copies: { "concept.png": picture } } } }];
     answer(
@@ -86,7 +88,7 @@ describe("the Ideas board shows which assets come from an idea", {
       { name: "heron", family: "Birds" },
       { name: "net" },
     ]);
-    const dashboard = await startDashboard(["--config", at.config]);
+    const dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
     server = dashboard.server;
     ideas = `${dashboard.base}/p/demo/ideas`;
     browser = await Browser.launch(chromium as string);
@@ -131,11 +133,14 @@ describe("the Ideas board shows which assets come from an idea", {
     await browser.until(`${row}.getBoundingClientRect().top < innerHeight`, "the row on the screen");
   });
 
-  test("an asset with a model shows its still and opens on its 3D side", async () => {
+  test("an asset with a model shows the preview of its model and opens on its 3D side", async () => {
     await openBoard();
     const bollard = tile("bollard");
     assert.equal(await browser.evaluate(`${bollard}.querySelector('.idea-type').textContent`), "3D");
-    assert.match(await browser.evaluate<string>(`${bollard}.querySelector('img').src`), /still/);
+    assert.match(
+      await browser.evaluate<string>(`${bollard}.querySelector('img').src`),
+      /\/thumb\/bollard\/game\/[^/]+\/model\.glb\?/,
+    );
     assert.match(await browser.evaluate<string>(`${bollard}.querySelector('a').href`), /type=3d&asset=bollard/);
   });
 

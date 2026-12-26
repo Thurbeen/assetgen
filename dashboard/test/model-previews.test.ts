@@ -12,9 +12,11 @@ import { answer, emptyProject, fileOf, lines, type Side, snapshot } from "./comm
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
 import {
   ADDED,
+  addRemadeAsset,
   BROKEN,
   DENSE,
   LOST,
+  REMADE,
   RENDERED,
   SECOND,
   type StandInBlender,
@@ -25,6 +27,10 @@ import {
 type Board = { assets: { asset: string; model?: { model: string; preview: ModelPreview } }[] };
 type Inbox = { groups: { items: { asset: string; type: string; preview?: ModelPreview }[] }[] };
 type Line = { versions: { results: { kind: string; tries: { small: ModelPreview | null; says?: string }[] }[] }[] };
+type RemadeLine = {
+  current: number | null;
+  versions: { version: number; state: string; results: { kind: string; tries: { path: string }[] }[] }[];
+};
 type Stills = { made: string[]; had_one: number; without: { asset: string; why: string }[] };
 
 const NOT_YET = "The picture, not the model yet";
@@ -65,11 +71,10 @@ describe("every 3D asset has a preview of its model", () => {
     assert.deepEqual(blender.events(), []);
   });
 
-  test("a model with a still of its own keeps it", async () => {
+  test("a model that came with a still waits for the preview all models have", async () => {
     const preview = await previewOf(RENDERED);
-    assert.equal(preview.shows, "model");
-    assert.match(preview.address ?? "", /\/thumb\/anvil\/game\/[^/]+\/still\.png\?w=160$/);
-    assert.equal(preview.says, null);
+    assert.deepEqual([preview.shows, preview.says], ["picture", NOT_YET]);
+    assert.match(preview.address ?? "", /\/thumb\/anvil\/game\/[^/]+\/model\.glb\?w=160&from=/);
   });
 
   test("two models asked at once get their picture at once and are drawn one after the other, on the CPU at the lowest priority", async () => {
@@ -158,8 +163,8 @@ describe("every 3D asset has a preview of its model", () => {
   test("the command makes the stills ahead, and tries a failed one again only when told", () => {
     at.world.env.XDG_CACHE_HOME = tempDir("other-cache");
     const first = answer<Stills>(at, "asset", "stills");
-    assert.deepEqual(first.made.sort(), [DENSE, SECOND, ADDED].sort());
-    assert.equal(first.had_one, 1);
+    assert.deepEqual(first.made.sort(), [DENSE, SECOND, ADDED, RENDERED].sort());
+    assert.equal(first.had_one, 0);
     assert.deepEqual(first.without.map(({ asset }) => asset).sort(), [BROKEN, LOST]);
     const drawn = blender.events().length;
     assert.match(lines(at, "asset", "stills"), /^0 made, 4 had one, 2 without$/m);
@@ -168,6 +173,34 @@ describe("every 3D asset has a preview of its model", () => {
     assert.equal(blender.events().length, drawn + 2);
     assert.deepEqual(snapshot(at.world.store), stored);
   });
+});
+
+test("the card shows the model of the current version, not an older finished one or a newer failed one", async () => {
+  const at = emptyProject();
+  Object.assign(at.world.env, standInBlender().env);
+  const { older, newer } = await addRemadeAsset(at);
+  const { server, base } = await startDashboard(["--config", at.config], { env: at.world.env });
+  const get = async <Body>(path: string) => (await (await fetch(`${base}/p/demo${path}`)).json()) as Body;
+  try {
+    const { current, versions } = await get<RemadeLine>(`/api/asset-versions?asset=${REMADE}`);
+    const modelsOf = (version: number | null) =>
+      versions
+        .filter((entry) => entry.version === version)
+        .flatMap(({ results }) => results.filter(({ kind }) => kind === "model"))
+        .flatMap(({ tries }) => tries.map(({ path }) => path));
+    assert.equal(versions.at(-1)?.state, "failed");
+    assert.ok(versions.some(({ version }) => modelsOf(version).includes(older)));
+    const withModel = versions.findLast(({ version }) => modelsOf(version).length > 0)?.version ?? null;
+    assert.deepEqual(modelsOf(withModel), [newer]);
+    assert.ok((current ?? 0) >= (withModel ?? 0));
+    const row = (await get<Board>("/api/board")).assets.find(({ asset }) => asset === REMADE);
+    assert.equal(row?.model?.model, newer);
+    assert.ok(row?.model?.preview.address?.includes("/dense/remade-2/mesh.glb"));
+    const items = (await get<Inbox>("/api/inbox")).groups.flatMap((group) => group.items);
+    assert.deepEqual(items.find(({ asset, type }) => asset === REMADE && type === "3d")?.preview, row?.model?.preview);
+  } finally {
+    server.kill();
+  }
 });
 
 test(`a list of ${MODELS} models with no still answers without drawing one`, async () => {
@@ -227,10 +260,10 @@ describe("a model in a store of version 1 records", () => {
     return previewsInStore({ id: "demo", name: "Demo", store } as Config, [])(`${asset}/game/first/mesh.glb`);
   };
 
-  test("keeps the render recorded with it", () => {
+  test("waits for the preview all models have when a render was recorded with it", () => {
     const { shows, address, says } = previewOf("lantern", ["mesh.glb", "preview_front.png"]);
-    assert.deepEqual([shows, says], ["model", null]);
-    assert.match(address ?? "", /lantern\/game\/first\/preview_front\.png/);
+    assert.deepEqual([shows, says], ["picture", NOT_YET]);
+    assert.match(address ?? "", /from=lantern%2Fconcept%2Ffirst%2Fconcept\.png$/);
   });
 
   test("shows the picture of its round while it has no render", () => {

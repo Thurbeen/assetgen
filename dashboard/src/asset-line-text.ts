@@ -113,7 +113,7 @@ function entryLines(entry: PlacedEntry): string[] {
 
 export function assetLineText({ asset, current, versions, sheet }: AssetLine & { sheet: string }): string {
   if (!versions.length) return `${asset}: nothing has run for it yet`;
-  const newest = versions.at(-1)?.version === current ? "the newest" : "the newest with a result";
+  const newest = versions.at(-1)?.version === current ? "the newest" : "the newest whose steps ended well";
   return [
     joined(
       asset,

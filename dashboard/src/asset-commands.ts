@@ -18,7 +18,7 @@ import type { Comparison, StepFacts } from "./asset-versions.ts";
 import { assetList, type ListedAsset } from "./asset-list.ts";
 import type { Command } from "./cli.ts";
 import { forgetFailure, makeStill } from "../../core/src/model-still.ts";
-import { drawingOf, NOT_RECORDED, recordedModel, smallOf } from "./model-previews.ts";
+import { drawingOf, NOT_RECORDED, recordedModel } from "./model-previews.ts";
 import type { Config } from "./config.ts";
 import { wrongUsage } from "./input.ts";
 import { absolute, located } from "./pictures.ts";
@@ -180,7 +180,8 @@ const addModel: Command["run"] = async ({ args, values, scope }): Promise<Added>
   const { config, agentTask } = scope();
   const store = storeOf(scope());
   const [asset, model] = args as [string, string];
-  const still = values.still ?? wrongUsage("asset add-model needs --still RENDER.png: the render the lists show");
+  const still =
+    values.still ?? wrongUsage("asset add-model needs --still RENDER.png: a render of the model, kept with it");
   const picture = values.picture ? resolve(values.picture) : pinnedPicture(config, asset);
   const { batch, keepFiles } = await addedModelBatch(store, {
     asset,
@@ -227,7 +228,7 @@ async function fillStills({ config }: Scope, named: string[], isAgain: boolean):
     const recorded = recordedModel(config, path);
     if (recorded && isAgain) await forgetFailure(recorded.sha256);
     const drawing = recorded ? drawingOf(config, path, recorded) : { why: NOT_RECORDED };
-    if ((recorded?.still && smallOf(config, recorded.still)) || "made" in drawing) stills.had_one++;
+    if ("made" in drawing) stills.had_one++;
     else {
       const why = "why" in drawing ? drawing.why : await makeStill(drawing.model);
       if (why === undefined) stills.made.push(asset);
@@ -272,7 +273,7 @@ export const ASSET_COMMANDS: Record<string, Command> = {
   },
   "asset stills": {
     usage: "asset stills [ASSET...]",
-    help: "make the preview of the current 3D model of every asset that has none, or of each ASSET, ahead of the page that asks for them: one at a time, on the processor of this computer and never on its GPU; the previews are kept in the cache and nothing is written in the store; a model that could not be drawn is left alone until its file changes, or tried once more with --again",
+    help: "make the preview of the current 3D model of every asset that has none, or of each ASSET, ahead of the page that asks for them: one at a time, on the processor of this computer and never on its GPU; a model that came with a render gets one too; the previews are kept in the cache and nothing is written in the store; a model that could not be drawn is left alone until its file changes, or tried once more with --again",
     run: ({ args, values, scope }) => {
       storeOf(scope());
       return fillStills(scope(), args, values.again ?? false);
@@ -285,7 +286,7 @@ export const ASSET_COMMANDS: Record<string, Command> = {
   },
   "asset add-model": {
     usage: "asset add-model ASSET MODEL.glb",
-    help: "add a finished .glb made elsewhere as the 3D result of ASSET, to review like any other: --still RENDER.png is the render the lists show, --picture FILE the picture it was made from, by default the newest one the asset has, --kind KIND is needed for an asset that is not in the project yet, and --made-with TEXT and --licence TEXT record what made it and under which licence; the files are copied, and nothing is rented",
+    help: "add a finished .glb made elsewhere as the 3D result of ASSET, to review like any other: --still RENDER.png is a render kept with the model, while the lists show the preview Thurcast draws, --picture FILE the picture it was made from, by default the newest one the asset has, --kind KIND is needed for an asset that is not in the project yet, and --made-with TEXT and --licence TEXT record what made it and under which licence; the files are copied, and nothing is rented",
     run: addModel,
     line: ({ asset, state, next, has_picture }: Added) =>
       `${asset}: the model is added, ${state}${has_picture ? "" : ", with no picture linked"}\nnext: ${next}`,

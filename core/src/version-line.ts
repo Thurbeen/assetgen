@@ -319,10 +319,29 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
   };
 }
 
-export const currentVersion = (entries: Pick<LineEntry, "version" | "results">[]): number | null =>
-  entries.findLast(({ results }) => results.length > 0)?.version ?? null;
-
 const ENDED_WITHOUT_ITS_RESULT = new Set<VersionState>(["failed", "stopped"]);
+const WITHOUT_ITS_END = new Set<VersionState>([...ENDED_WITHOUT_ITS_RESULT, "running"]);
+
+export function currentVersion(entries: Pick<LineEntry, "version" | "state" | "results">[]): number | null {
+  const withResult = entries.filter(({ results }) => results.length > 0);
+  const current = withResult.findLast(({ state }) => !WITHOUT_ITS_END.has(state)) ?? withResult.at(-1);
+  return current?.version ?? null;
+}
+
+export function currentModel(manifest: Manifest, recorded = versionsOf(manifest)): string | null {
+  const versions = recorded.map(({ number, steps }) => {
+    const own = steps.filter(({ kept }) => !kept);
+    return {
+      version: number,
+      state: stateOf(own),
+      results: resultsOf(manifest.id, own).filter(({ kind }) => kind === "model"),
+      models: own.flatMap((step) => filesOf(step).models),
+    };
+  });
+  const current = currentVersion(versions);
+  const model = versions.find(({ version }) => version === current)?.models.at(-1);
+  return model === undefined ? null : `${manifest.id}/${model}`;
+}
 
 export const hasItsResult = (asset: string, step: VersionStep): boolean =>
   !ENDED_WITHOUT_ITS_RESULT.has(stateOf([step])) && resultsOf(asset, [step]).length > 0;
@@ -347,7 +366,7 @@ export function previewOf(results: VersionResult[]): string | null {
   return furthestFirst.find(({ preview }) => preview !== null)?.preview ?? null;
 }
 
-export type RecordedModel = { sha256: string; still: string | null; source: string | null; lighter: string | null };
+export type RecordedModel = { sha256: string; source: string | null; lighter: string | null };
 export type PinnedInputs = Record<string, Record<string, { file: string; sha256: string }>>;
 
 const LIGHTER_MODEL = "coarse.glb";
@@ -373,26 +392,20 @@ function sourcesOf(made: Outputs[], pinned: PinnedInputs[]): (model: Outputs) =>
   return (model) => sourceOf(model, new Set([model]));
 }
 
-export function modelsIn(manifest: Manifest, pinned: PinnedInputs[] = []): Map<string, RecordedModel> {
-  const versions = versionsOf(manifest).map(({ steps }) => steps.filter(({ kept }) => !kept).map(filesOf));
-  const made = versions.flat();
+export function modelsIn(
+  manifest: Manifest,
+  pinned: PinnedInputs[] = [],
+  recorded = versionsOf(manifest),
+): Map<string, RecordedModel> {
+  const made = recorded.flatMap(({ steps }) => steps.filter(({ kept }) => !kept).map(filesOf));
   const sourceOf = sourcesOf(made, pinned);
   const inStore = (path: string | undefined) => (path === undefined ? null : `${manifest.id}/${path}`);
-  const stills = new Map(
-    versions.flatMap((version) =>
-      triesOf(manifest.id, finalModels(version), "model", rendersOfModels(version)).map(
-        ({ path, preview }) => [path, preview] as const,
-      ),
-    ),
-  );
   return new Map(
     made.flatMap((each) => {
       const source = inStore(sourceOf(each));
       const lighter = inStore(each.models.find((path) => fileWithinRound(path) === LIGHTER_MODEL));
       return each.models.map((file): [string, RecordedModel] => {
-        const path = `${manifest.id}/${file}`;
-        const still = stills.get(path) ?? (stills.has(path) ? null : inStore(renderOf(each.images)));
-        return [path, { sha256: each.step.record.outputs[file] ?? "", still, source, lighter }];
+        return [`${manifest.id}/${file}`, { sha256: each.step.record.outputs[file] ?? "", source, lighter }];
       });
     }),
   );
@@ -409,9 +422,9 @@ export function modelsInLiveRecord({ id, rounds }: ManifestV1): Map<string, Reco
       const pictures = made.flatMap(({ models, images }) =>
         models.length ? [] : images.filter((path) => !isRender(path)),
       );
-      return made.flatMap(({ files, models, images }) => {
+      return made.flatMap(({ files, models }) => {
         const lighter = inStore(models.find((path) => fileWithinRound(path) === LIGHTER_MODEL));
-        const recorded = { still: inStore(renderOf(images)), source: inStore(frontOf(pictures)), lighter };
+        const recorded = { source: inStore(frontOf(pictures)), lighter };
         return models.map((path): [string, RecordedModel] => [
           `${id}/${path}`,
           { sha256: files[path] ?? "", ...recorded },

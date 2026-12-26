@@ -41,6 +41,7 @@
   --bg: var(--g0);
   --bg-2: var(--g1);
   --surface: var(--g1);
+  --preview-ground: radial-gradient(circle at 50% 30%, var(--field-line), var(--g3) 75%);
   --surface-2: var(--g2);
   --line: var(--hair);
   --line-2: var(--g3);
@@ -5051,6 +5052,16 @@ div.stage-col {
   height: 100%;
   object-fit: contain;
 }
+.rv-tile-says {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--g0);
+  color: var(--text);
+  font: 600 11px var(--sans);
+}
 .rv-in-game {
   position: absolute;
   right: 0;
@@ -8610,4 +8621,7 @@ a.line-step:hover b {
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
+:is(.gallery-tile .pic, .pic, .inbox-item, .rv-tile-picture, .rv-in-game, .rv-row-picture):has(> .model-still) {
+  background: var(--preview-ground);
 }

@@ -8,13 +8,15 @@ export type ModelPreview = {
 };
 export type Modelled = { model?: string; preview?: ModelPreview };
 
-const pictureAt = (address: string) =>
-  `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(address)}" alt="">`;
+export const MODEL_STILL = "model-still";
+
+const pictureAt = (address: string, shows: ModelPreview["shows"]) =>
+  `<img${shows === "model" ? ` class="${MODEL_STILL}"` : ""} loading="lazy" decoding="async" width="160" height="160" src="${esc(address)}" alt="">`;
 
 export function modelPicture(preview: ModelPreview | undefined, blank: string): string {
   const empty =
     !preview || preview.shows === "nothing" ? `<span class="pic-blank" aria-hidden="true">${blank}</span>` : "";
-  return `${empty}${preview?.address ? pictureAt(preview.address) : ""}`;
+  return `${empty}${preview?.address ? pictureAt(preview.address, preview.shows) : ""}`;
 }
 
 export const previewSays = (preview: ModelPreview | undefined): string =>

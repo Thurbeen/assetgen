@@ -104,8 +104,6 @@ Whether a result is 2D or 3D is read from its files (`core/src/result-type.ts`),
 ### Preview of a 3D model
 
 ```text
-render recorded with the model ──► shown
-        │ none
 still in the cache of this computer ──► shown
         │ none
 picture the model was made from, "The picture, not the model yet" ──► the model joins the line
@@ -115,16 +113,18 @@ placeholder that says why
 
 `dashboard/src/model-previews.ts` decides it, for the cards of Assets, Review and Ideas and for `small` in `GET /api/asset-versions`. Each answer carries the address and the words, so a card asks only for its image, as it scrolls into view.
 
-- The line draws one model at a time with the [Blender worker](blender-worker.md#render), at the lowest priority and on the CPU, so it never takes the GPU from a stage. A request never waits for it: it gets the picture, and open pages receive a `still` event on `/events` once the still is made.
-- A still is made once for each model file, by its sha256. `mesh.glb` is drawn for its textures. Over 256 MB, the untextured `coarse.glb` beside it is drawn instead.
+- The card shows the model of the asset's current version: the newest version that has a model and no step that failed, stopped or is running. The version line marks the current version by the same rule, for any result. It also counts queued work, so the two can differ while the retry of a failed step is queued.
+- Every still is drawn by the same maker, the [`still` operation](blender-worker.md#still) of the Blender worker, on a transparent ground. The page puts the same ground, `--preview-ground`, behind all of them. A render recorded with a model stays in the store and in the asset's versions, but no card shows it.
+- The line draws one model at a time with the [Blender worker](blender-worker.md#still), at the lowest priority and on the CPU, so it never takes the GPU from a stage. A request never waits for it: it gets the picture, and open pages receive a `still` event on `/events` once the still is made.
+- A still is made once for each model file, by its sha256, and again when the maker changes. The stills of the first maker are removed when the next one is drawn, and deleting the folder is always safe. `mesh.glb` is drawn for its textures. Over 256 MB, the untextured `coarse.glb` beside it is drawn instead.
 - A card that keeps the picture says why: the model file is not on this computer, it is too large, Blender is missing, or Blender's own error. A model Blender could not draw is not tried again until its file changes.
-- `thurcast asset stills [ASSET...]` makes the one of each asset's current model ahead, and `--again` retries those that failed.
+- `thurcast asset stills [ASSET...]` makes the one of the model of each asset's current version ahead, also for a model that came with a render: one PNG per such model more than before. `--again` retries those that failed.
 
 The files are in `~/.cache/thurcast/model-stills` (under `$XDG_CACHE_HOME` when it is set), outside the store. See [derived files](store-contract.md#derived-files).
 
 ### An opened asset
 
-On Assets, an asset opens over the whole window: its picture, or its finished model (a `.glb` of the pipeline's last stage, else the newest one, read through `GET /file/PATH`) in the [3D viewer](#3d-viewer). `?asset=NAME` opens the same view directly.
+On Assets, an asset opens over the whole window: its picture, or the model of its newest version, else the one its card shows (read through `GET /file/PATH`) in the [3D viewer](#3d-viewer). `?asset=NAME` opens the same view directly.
 
 | Control | Key | What it does |
 | --- | --- | --- |
@@ -291,7 +291,7 @@ To compare in place, click the thumbnail of the subject or of the earlier round:
 
 On a phone, Approve and Ask for a redo stay fixed above the menu. The first tap on Ask for a redo opens the note, the next one sends it.
 
-The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll.
+The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll. A tile of a 3D model that does not show the model is marked "picture" or "no preview", and its tooltip says why.
 
 | To do this | Do that |
 | --- | --- |
