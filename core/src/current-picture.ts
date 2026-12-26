@@ -12,9 +12,9 @@ const picturesIn = (files: Record<string, string>, nameOf: (path: string) => str
 
 const EVERY_GATE_IS_A_PERSON: GateOf = () => "owner";
 
-export type AssetPictures = { current: string[]; ofVersions: string[] };
+export type AssetPictures = { current: string[]; besideIt: string[]; ofOtherVersions: string[] };
 
-export const NO_PICTURES: AssetPictures = { current: [], ofVersions: [] };
+export const NO_PICTURES: AssetPictures = { current: [], besideIt: [], ofOtherVersions: [] };
 
 function currentIn(versions: AssetVersion[], gateOf: GateOf, kept: number | undefined): string[] {
   const pictureIn = (version: AssetVersion) => pictureOf(version, gateOf) ?? pictureOf(version, EVERY_GATE_IS_A_PERSON);
@@ -34,9 +34,12 @@ function currentIn(versions: AssetVersion[], gateOf: GateOf, kept: number | unde
 
 export function picturesOfAsset(manifest: Manifest, gateOf: GateOf, kept: number | undefined): AssetPictures {
   const versions = versionsOf(manifest);
-  const drawn = versions.flatMap(({ steps }) => steps.filter(({ record }) => !makesAModel(record)));
-  return {
-    current: currentIn(versions, gateOf, kept),
-    ofVersions: drawn.flatMap(({ record }) => picturesIn(record.outputs, fileWithinRound)),
-  };
+  const current = currentIn(versions, gateOf, kept);
+  const drawn = versions.map(({ steps }) =>
+    steps
+      .filter(({ record }) => !makesAModel(record))
+      .flatMap(({ record }) => picturesIn(record.outputs, fileWithinRound)),
+  );
+  const besideIt = drawn.filter((pictures) => pictures.some((each) => current.includes(each))).flat();
+  return { current, besideIt, ofOtherVersions: drawn.flat().filter((each) => !besideIt.includes(each)) };
 }

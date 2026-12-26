@@ -56,12 +56,13 @@ function picturesBehind(step: Step, run: Run, runs: Run[]): Set<string> {
 
 export type Later = { batch: string; step: Step };
 export type Outcome = "made" | "in doubt" | "to make";
+type PicturesCompared = "the same" | "related" | "another" | "of no version" | "unknown";
 export type Judged = {
   asset: string;
   missing: Step;
   outcome: Outcome;
   later?: Later;
-  pictures?: "the same" | "another" | "of no version" | "unknown";
+  pictures?: PicturesCompared;
   takesTheCurrent?: boolean;
   isLost?: boolean;
 };
@@ -69,6 +70,7 @@ export type Successor = { replaced_by?: string; redone_by?: string[]; maybe_by?:
 export type Known = {
   picturesOf?: (asset: string) => AssetPictures;
   wasReleased?: (batch: string) => boolean;
+  firstRefusedAMachineAt?: (batch: string, stage: string) => string | undefined;
 };
 type AssetRuns = { id: string; runs: Run[] };
 
@@ -77,24 +79,30 @@ const meets = (some: Iterable<string>, others: Iterable<string>) => {
   return [...some].some((each) => known.has(each));
 };
 
+const isAlike = (one: Set<string>, other: Set<string>) =>
+  one.size === other.size && [...one].every((each) => other.has(each));
+
 function judgeRun(
   { id: asset, runs }: AssetRuns,
   run: Run,
   {
     store,
     batchTried,
+    firstRefusedAt,
     makesNoModel,
     drawn,
   }: {
     store: string;
     batchTried: string | undefined;
+    firstRefusedAt: (step: Step) => string | undefined;
     makesNoModel: (stage: string) => boolean;
     drawn: AssetPictures;
   },
 ): Judged[] {
   const left = stagesOf(run).filter((step) => !isAccepted(run, step));
   if (left.some(endedAtAnUnknownTime)) return left.map((missing) => ({ asset, missing, outcome: "to make" }));
-  const since = lastTried(left) ?? batchTried;
+  const firstRefused = left.flatMap((step) => firstRefusedAt(step) ?? []).toSorted()[0];
+  const since = lastTried(left) ?? batchTried ?? firstRefused;
   const at = runs.indexOf(run);
   const isAfter: IsAfter = ({ ended_at }, other) =>
     since === undefined ? runs.indexOf(other) > at : (ended_at ?? "") > since;
@@ -158,35 +166,47 @@ function judgeRun(
     const wanted = picturesBehind(missing, run, runs);
     const takesTheCurrent = meets(wanted, drawn.current);
     const behind = models.map(({ step, run: other }) => picturesBehind(step, other, runs));
-    const isOfAnother = (pictures: Set<string>) => meets(pictures, drawn.ofVersions) && !meets(pictures, drawn.current);
+    const isOfAnother = (pictures: Set<string>) =>
+      meets(pictures, drawn.ofOtherVersions) && !meets(pictures, drawn.besideIt);
     const isPlain = missing.asks_redo || (takesTheCurrent && behind.every(isOfAnother));
     const pictures = picturesBehind(newest.step, newest.run, runs);
+    const comparedPictures = (): PicturesCompared => {
+      if (!pictures.size || !wanted.size) return "unknown";
+      if (meets(picturesTaken(newest.step), picturesTaken(missing)) || isAlike(pictures, wanted)) return "the same";
+      if (meets(pictures, wanted) || meets(pictures, drawn.besideIt)) return "related";
+      return meets(pictures, drawn.ofOtherVersions) ? "another" : "of no version";
+    };
     return {
       asset,
       missing,
       outcome: isPlain ? "to make" : "in doubt",
       later: { batch: newest.batch, step: newest.step },
-      pictures:
-        !pictures.size || !wanted.size
-          ? "unknown"
-          : meets(pictures, wanted)
-            ? "the same"
-            : meets(pictures, drawn.ofVersions)
-              ? "another"
-              : "of no version",
+      pictures: comparedPictures(),
       takesTheCurrent,
       isLost: isLost(store, newest.step),
     };
   });
 }
 
-const mayBeStarted = (runs: Run[], { wasReleased = () => false }: Known) =>
+function whatARunWouldStart(run: Run): (step: Step) => boolean {
+  const left = stagesOf(run).filter((step) => !isAccepted(run, step));
+  const isStuck = (step: Step): boolean =>
+    !step.asks_redo &&
+    (step.state === "done" ||
+      (step.needs ?? []).some((need) => left.some((other) => other.stage === need && isStuck(other))));
+  return (step) => !isStuck(step);
+}
+
+const mayBeStarted = (runs: Run[], { wasReleased = () => false, firstRefusedAMachineAt = () => undefined }: Known) =>
   runs.some(
     (run) =>
       run.stop !== undefined ||
       run.state === "stopped" ||
       wasReleased(run.batch) ||
-      run.steps.some(({ state }) => state === "failed"),
+      run.steps.some(({ state }) => state === "failed" || state === "stopped") ||
+      stagesOf(run).some(
+        (step) => !isAccepted(run, step) && firstRefusedAMachineAt(run.batch, step.stage) !== undefined,
+      ),
   );
 
 const batchesOf = (judged: Judged[], outcomes: Outcome[]) => [
@@ -217,17 +237,21 @@ export function judgeBatches({ assets }: { assets: AssetRuns[] }, store: string,
     const jobs = assets.flatMap((asset) =>
       asset.runs
         .filter((run) => run.batch === batch)
-        .flatMap((run) =>
-          judgeRun(asset, run, {
+        .flatMap((run) => {
+          const wouldStart = whatARunWouldStart(run);
+          return judgeRun(asset, run, {
             store,
             batchTried,
+            firstRefusedAt: ({ stage }) => known.firstRefusedAMachineAt?.(batch, stage),
             makesNoModel,
             drawn: known.picturesOf?.(asset.id) ?? NO_PICTURES,
-          }),
-        ),
+          }).map((job) => ({ ...job, wouldStart: wouldStart(job.missing) }));
+        }),
     );
-    judged.set(batch, jobs);
-    const successor = successorOf(jobs);
+    const startable = jobs.filter(({ wouldStart }) => wouldStart);
+    const counted = startable.length ? startable : jobs;
+    judged.set(batch, counted);
+    const successor = successorOf(counted);
     if (successor) successors.set(batch, successor);
   }
   const names = new Set(all.map(({ batch }) => batch));

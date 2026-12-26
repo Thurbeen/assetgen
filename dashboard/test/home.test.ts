@@ -146,7 +146,9 @@ describe("home", () => {
     );
     assert.deepEqual(
       blocked.map(({ text }) => text),
-      ["Concept images for 1 asset: failed, with nothing to run again: all it has left was made by mugs-2 (no clay)"],
+      [
+        "Concept images for 1 asset: failed, with nothing to run again: all it has left to run was made by mugs-2 (no clay)",
+      ],
     );
   });
 

@@ -551,7 +551,7 @@ describe("a batch that a later one redid or replaced", () => {
     assert.equal(redoneIn(world), undefined, "the rig of jug was never made");
   });
 
-  test("is not redone when its last try failed before it started, since nothing says when that was", () => {
+  test("is not redone when its last try failed before it started, after the later work", () => {
     const world = makeWorld();
     const stages = [stage("trim", { gate: "owner" }), stage("sculpt", { needs: ["trim"], worker: "huge" })];
     const old = batch(world, "old", [asset("jug", { trim: PICTURE }), asset("mug", { trim: PICTURE })], stages, {
@@ -570,8 +570,8 @@ describe("a batch that a later one redid or replaced", () => {
       .assets.flatMap(({ runs }) => runs.flatMap(({ steps }) => steps))
       .filter(({ state }) => state === "failed");
     assert.deepEqual(
-      failed.map(({ stage: name, started_at, ended_at }) => [name, started_at, ended_at]),
-      [["sculpt", undefined, undefined]],
+      failed.map(({ stage: name, started_at, ended_at }) => [name, started_at, typeof ended_at]),
+      [["sculpt", undefined, "string"]],
     );
     assert.equal(redoneIn(world), undefined);
   });

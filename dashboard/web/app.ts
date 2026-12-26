@@ -5668,19 +5668,23 @@ function nextOfFailedJobs(batch: string): string {
   return `${mayBeMade(maybe)}${cost} The button shows the plan and the cost, and asks before it starts.`;
 }
 
-function failedText({ name, stages, failedCheck }: BatchStanding): string {
-  const jobs = stages.failed - (failedCheck?.count ?? 0);
+function checksText({ failedCheck }: BatchStanding): string {
   const others = (failedCheck?.count ?? 0) - 1;
-  const checks = failedCheck
+  return failedCheck
     ? `<p>The check of ${esc(failedCheck.stage)} did not pass for ${esc(failedCheck.asset)}${others > 0 ? `, and ${counted(others, "other check", "other checks")} did not pass` : ""}. A new run does not repeat it: change its settings on the page of the asset and queue it again.</p>`
     : "";
-  return `${jobs > 0 ? `<p>${counted(jobs, "job", "jobs")} failed. ${nextOfFailedJobs(name)}</p>` : ""}${checks}`;
+}
+
+function failedText(batch: BatchStanding): string {
+  const { name, stages, failedCheck } = batch;
+  const jobs = stages.failed - (failedCheck?.count ?? 0);
+  return `${jobs > 0 ? `<p>${counted(jobs, "job", "jobs")} failed. ${nextOfFailedJobs(name)}</p>` : ""}${checksText(batch)}`;
 }
 
 function batchText(batch: BatchStanding, wait: RentalWait | undefined): string {
   const { name, standing, reason, refusal, step, redone_by: newer, maybe_by: unsure } = batch;
   const refused = refusal ? refusedText(name, refusal) : "";
-  if (newer) return `${refused}<p>${nothingToRunAgain(name, newer)}</p>`;
+  if (newer) return `${refused}<p>${nothingToRunAgain(name, newer)}</p>${checksText(batch)}`;
   if (unsure) return `${refused}<p>${inDoubt(name, unsure, state.steps?.maybe_made?.[name])}</p>`;
   if (refused) return refused;
   if (standing === "waiting for a machine" && wait) return waitingText(wait);

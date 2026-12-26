@@ -8,11 +8,12 @@ import { ruleOfPullRequest291 } from "./rule-of-pull-request-291.ts";
 import { tempDir } from "./runner/support.ts";
 
 const CURRENT = "current";
+const BESIDE = "beside the current one";
 const OLDER = "older";
 const OF_NO_VERSION = "of no version";
 const NONE = "none";
-const PICTURES = [CURRENT, OLDER, OF_NO_VERSION, NONE];
-const DRAWN = { current: [CURRENT], ofVersions: [CURRENT, OLDER] };
+const PICTURES = [CURRENT, BESIDE, OLDER, OF_NO_VERSION, NONE];
+const DRAWN = { current: [CURRENT], besideIt: [CURRENT, BESIDE], ofOtherVersions: [OLDER] };
 
 const store = tempDir("three-outcomes");
 const fileAt = (path: string, sha256: string, media: StepFile["media"], name = path): StepFile => {

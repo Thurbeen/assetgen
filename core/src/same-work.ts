@@ -11,7 +11,7 @@ const settingsOf = (params: Record<string, unknown>) =>
 const digestOf = (work: Parameters<typeof canonicalJson>[0]) =>
   createHash("sha256").update(canonicalJson(work)).digest("hex");
 
-export type Facts = { tool: string; settings: Record<string, unknown>; files?: Record<string, string> };
+export type Facts = { tool: string; settings: Record<string, unknown>; files?: [string, string][] };
 export type Work = { files?: string; chain?: string };
 
 const definedIn = ({ batch, asset, stage }: Pick<StagePlan, "batch" | "asset" | "stage">) => ({
@@ -34,7 +34,9 @@ export function factsOf(plan: StagePlan): Facts {
   return {
     tool: tool.name,
     settings: settingsOf(params),
-    files: Object.fromEntries(Object.entries(inputs).map(([name, sha256]) => [withoutItsStep(name), sha256])),
+    files: Object.entries(inputs)
+      .map(([name, sha256]): [string, string] => [withoutItsStep(name), sha256])
+      .toSorted((one, other) => (one.join() < other.join() ? -1 : 1)),
   };
 }
 

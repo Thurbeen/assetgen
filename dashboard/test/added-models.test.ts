@@ -144,6 +144,10 @@ describe("a rented batch whose missing models were added by hand", () => {
     thurcast(at, "batch", "stop", "vases-old", "--reason", "a person releases it");
     assert.match(lines(at, "status"), /next: thurcast batch resume vases-old/);
     await addModel("vase", vase);
+    queue(rentedJobs("hats-old", { hat: draw("hat") }));
+    thurcast(at, "batch", "run", "hats-old");
+    await addModel("hat", picturePath());
+    queue(batch(at.world, "ladles", ["ladle"], [stage("shape")], { round: "ladles" }));
     rented = await machines();
     dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
     atTheEnd.push(() => dashboard.server.kill());
@@ -216,6 +220,57 @@ describe("a rented batch whose missing models were added by hand", () => {
     assert.equal(await machines(), rented, "the button starts nothing");
   });
 
+  describe("in the browser", {
+    skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, () => {
+    let browser: Browser;
+    before(async () => {
+      browser = await Browser.launch(chromium as string);
+      atTheEnd.push(() => void browser.close());
+      await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+        source: `sessionStorage.setItem("thurcast-fleet-secret", ${JSON.stringify(SECRET)})`,
+      });
+    });
+    const textOf = (place: string) => browser.evaluate<string>(`${place}?.textContent ?? ""`);
+
+    test("the Start a run dialog names what is made again and what is in doubt, and offers only what is still to make", async () => {
+      const button = `document.querySelector('[data-action="start-run"]')`;
+      await browser.open(`${dashboard.base}/p/demo/pipeline`, button);
+      await browser.evaluate(`${button}.click()`);
+      const dialog = "document.querySelector('dialog[open].start-run')";
+      await browser.until(`${dialog}?.querySelector('[data-action="start-rented"]')`, "the plan");
+      const said = await textOf(dialog);
+      assert.match(said, /cups-old is left out: all it has left to run was made by model-/);
+      assert.match(said, /hats-old is left out: model-\d+ may have made what it has left, and the record cannot tell/);
+      assert.deepEqual(
+        await browser.evaluate<string[]>(
+          `[...${dialog}.querySelectorAll('[data-action="start-rented"]')].map((each) => each.dataset.batch)`,
+        ),
+        ["jars-old"],
+      );
+      await browser.evaluate(`${dialog}.querySelector('[data-action="start-rented"]').click()`);
+      await browser.until(`${dialog}?.textContent.includes("another picture")`, "the plan of the one batch");
+      assert.match(await textOf(dialog), /made a model of jar later.*\$0\.\d+|\$0\.\d+.*made a model of jar later/s);
+      assert.equal(await machines(), rented);
+    });
+
+    test("the page of an asset says each outcome at its failed step, and gives a start only for what is still to make", async () => {
+      const failedStep = async (asset: string) => {
+        const place = "document.querySelector('.asset-stage [data-failed-next]')";
+        await browser.open(`${dashboard.base}/p/demo/assets?asset=${asset}&stage=shape`, place);
+        return textOf(place);
+      };
+      const [made, unsure, open] = [await failedStep("cup"), await failedStep("hat"), await failedStep("jar")];
+      assert.match(made, /there is nothing to run again/);
+      assert.doesNotMatch(made, /thurcast batch run/);
+      assert.match(unsure, /may have made what hats-old has left, and the record cannot tell/);
+      assert.match(unsure, /thurcast batch run hats-old --again --dry-run/);
+      assert.doesNotMatch(unsure, /thurcast batch run hats-old(?! --again)/);
+      assert.match(open, /another picture.*thurcast batch run jars-old/s);
+      assert.doesNotMatch(open, /--again/);
+    });
+  });
+
   test("a held batch that added models cover: status, the dry run and a release start nothing, and name the model", async () => {
     assert.equal(outcomeOf("vases-old"), "made again");
     const [later] = stepsReport(at.world.store).made_again["vases-old"]?.redone_by ?? [];
@@ -227,6 +282,26 @@ describe("a rented batch whose missing models were added by hand", () => {
     assert.equal(outcomeOf("vases-old"), "made again");
     assert.equal(thurcast(at, "batch", "run", "vases-old").code, 1);
     assert.equal(await machines(), rented);
+  });
+
+  test("--again starts one machine for each outcome, and only what is still to make starts without it", async () => {
+    for (const [name, outcome] of [
+      ["cups-old", "made again"],
+      ["hats-old", "in doubt"],
+      ["jars-old", "offered"],
+    ] as const) {
+      assert.equal(outcomeOf(name), outcome);
+      const had = await machines();
+      if (outcome !== "offered") {
+        assert.equal(thurcast(at, "batch", "run", name).code, 1);
+        assert.equal(await machines(), had, `${name} without --again`);
+      }
+      thurcast(at, "batch", "run", name, "--again");
+      assert.equal(await machines(), had + 1, `${name} with --again`);
+    }
+    const had = await machines();
+    thurcast(at, "batch", "run", "jars-old");
+    assert.equal(await machines(), had + 1, "jars-old without --again");
   });
 });
 

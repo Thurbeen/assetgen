@@ -14,12 +14,14 @@ export const madeAgainIn = ({ made_again }: Pick<StepsReport, "made_again">): Ma
 
 export type LaterWork = { madeAgain: MadeAgain; maybeMade: MaybeMade };
 
-export function laterWork(store: string): LaterWork {
-  const report = stepsReport(store, Date.now(), {}, { onlyWhatWasMade: true });
+export function laterWork(store: string, asked: { byItsRunner?: boolean } = {}): LaterWork {
+  const report = stepsReport(store, Date.now(), {}, { onlyWhatWasMade: true, ...asked });
   return { madeAgain: madeAgainIn(report), maybeMade: report.maybe_made ?? {} };
 }
 
 export const workMadeAgain = (store: string): MadeAgain => laterWork(store).madeAgain;
+
+export const workMadeBeforeThisRun = (store: string): MadeAgain => laterWork(store, { byItsRunner: true }).madeAgain;
 
 export const maybeMadeLines = (maybeMade: MaybeMade, batches: string[]): string[] =>
   batches.flatMap((batch) => (maybeMade[batch] ?? []).map((said) => `batch ${batch}: ${said}`));
@@ -27,7 +29,7 @@ export const maybeMadeLines = (maybeMade: MaybeMade, batches: string[]): string[
 export function saidOf({ replaced_by, redone_by, maybe_by = [] }: Successor): string {
   if (replaced_by !== undefined) return `it was replaced by ${replaced_by}`;
   return redone_by
-    ? `all it has left was made by ${redone_by.join(", ")}`
+    ? `all it has left to run was made by ${redone_by.join(", ")}`
     : `${maybe_by.join(", ")} may have made what it has left, and the record cannot tell`;
 }
 

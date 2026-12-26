@@ -55,7 +55,7 @@ The line of a batch covers its own jobs, also those that a later batch has too, 
 
 ### Work that later batches made
 
-A failed or stopped batch can have jobs left that later work of the same asset covers. Each job is judged alone, against all later results of the asset. There are three outcomes:
+A batch that failed, was stopped or released, was cut short or was refused a machine can have jobs left that later work of the same asset covers. Each job is judged alone, against all later results of the asset. There are three outcomes:
 
 | Outcome | When | What happens |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ A failed or stopped batch can have jobs left that later work of the same asset c
 | In doubt | the asset has a later model, and the store cannot tell whether it is the missing one | the same, and the page says which model that is and what differs |
 | Still to make | no later model, or the later ones are known to be of other pictures while the job takes the current one, or a person asked for a redo | offered, with the later model named, what differs and the cost |
 
-A batch is offered when at least one of its jobs is still to make; it then runs whole. It is made again when all its jobs are, and in doubt otherwise.
+Only the jobs that a run would start count, so a check that did not pass, and the steps behind it, do not. A batch is offered when at least one of these jobs is still to make; it then runs whole. It is made again when all of them are, and in doubt otherwise. A queued batch that no run has tried is offered as it is.
 
 **A later result is the missing one** when it was made after the last try, was not refused, has its files in the store and is one of these:
 
@@ -73,11 +73,11 @@ A batch is offered when at least one of its jobs is still to make; it then runs 
 
 One later model stands for one missing job. Different later batches may cover different jobs of a batch.
 
-**The current picture** of an asset is the picture of the version that the person [keeps](#the-current-version) and, without one, the newest approved picture. A job that takes an older picture was overtaken, so it is in doubt once a later model exists. Keep that older version again, and the job is on offer again. A picture that belongs to no version of the asset proves no difference, so it leaves the job in doubt, and so does a record without a picture. A result whose file is not found, for example on a disk that is not connected, also leaves the job in doubt: it is not paid again by itself.
+**The current picture** of an asset is the picture of the version that the person [keeps](#the-current-version) and, without one, the newest approved picture. A job that takes an older picture was overtaken, so it is in doubt once a later model exists. Keep that older version again, and the job is on offer again. Only a picture of another version proves a difference. An earlier picture of the same version, a picture that belongs to no version of the asset and a record without a picture all leave the job in doubt. A result whose file is not found, for example on a disk that is not connected, also leaves the job in doubt: it is not paid again by itself.
 
 What was made on a rented machine counts also while rentals are off. One rule in `core/src/replaced-batches.ts` decides all this for the lists, `thurcast status`, the dry run, the page and the start of a run, and a run [refuses](runner.md#which-batches-a-run-starts) a batch that is made again or in doubt unless it is asked for with `--again`. In the JSON answers, `made_again` holds the batches (`redone_by`, `maybe_by` when in doubt, or `replaced_by`) and `maybe_made` the sentences about what differs.
 
-A redo that a person asked for (a send-back, a Regenerate, or a job that was cut short and released) is work that is left, so such a batch is never called made again. A step of the same name does count whatever its settings are, and so does a model that was passed over for an older version: `--again` starts the batch all the same.
+A redo that a person asked for (a send-back, a Regenerate, or a job that was cut short and released) is work that is left, so such a batch is never called made again. A step of the same name does count whatever its settings are, and so does a model that was passed over for an older version: `--again` starts the batch all the same. A failed job is offered whatever came later when the store does not say when it failed.
 
 ## Steps
 

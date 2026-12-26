@@ -31,6 +31,7 @@ function differencesOf(later: Facts, missing: Facts): string[] {
 const PICTURES_SAID = {
   "the same": "it was made from the same picture",
   another: "it was made from another picture",
+  related: "it was made from another picture of the same version",
   "of no version": "it was made from a picture file that is the picture of no version",
   unknown: "the record does not say that both take the same picture",
 };

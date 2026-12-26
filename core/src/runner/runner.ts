@@ -80,7 +80,7 @@ import {
 } from "./transport.ts";
 import { fileIn, jobsFolder, newFileIn } from "../bulk.ts";
 import { isAskedFor, type WhichBatches } from "./which-batches.ts";
-import { allLeftOut, type LeftOut, leftOutOf, refuseIfMadeAgain, workMadeAgain } from "../made-again.ts";
+import { allLeftOut, type LeftOut, leftOutOf, refuseIfMadeAgain, workMadeBeforeThisRun } from "../made-again.ts";
 
 export type RunOptions = {
   store: string;
@@ -382,8 +382,8 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
   const { only, again = false } = options;
   const asked = queue.filter(({ batch }) => only === undefined || isAskedFor(batch, only));
   if (typeof only === "string" && asked.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);
-  if (typeof only === "string" && !again) refuseIfMadeAgain(workMadeAgain(store), only);
-  if (typeof only !== "string") report.made_again = allLeftOut(workMadeAgain(store), queue);
+  if (typeof only === "string" && !again) refuseIfMadeAgain(workMadeBeforeThisRun(store), only);
+  if (typeof only !== "string") report.made_again = allLeftOut(workMadeBeforeThisRun(store), queue);
   const isLeftOut = ({ batch }: QueueEntry) => report.made_again.some((left) => left.batch === batch.name);
   const entries = asked.filter((entry) => !isLeftOut(entry));
   const failed = new Map<string, string>();
@@ -971,7 +971,7 @@ async function runAsTheOnlyRunner(options: RunOptions, holder: string): Promise<
       const counts = countsOf(entry.batch.name);
       const madeInThisRun =
         typeof only !== "string" && !counts.touched && ranKeys.size > 0
-          ? leftOutOf(workMadeAgain(store), entry.batch.name)
+          ? leftOutOf(workMadeBeforeThisRun(store), entry.batch.name)
           : undefined;
       if (madeInThisRun) {
         report.made_again.push(madeInThisRun);

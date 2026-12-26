@@ -295,7 +295,9 @@ function eventsByJob(store: string): Context["eventsOf"] {
 
 function timesOf(mine: RecordedEvent[]): Pick<Step, "started_at" | "ended_at"> {
   const start = mine.findLast((event) => event.type === "thurcast.stage.running");
-  const end = start && mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "thurcast.stage.running");
+  const end = start
+    ? mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "thurcast.stage.running")
+    : mine.findLast((event) => event.type === "thurcast.stage.failed");
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
 }
 
@@ -331,6 +333,18 @@ function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
     return file ? fileAt(plan.asset, file, sha256, name) : { name, path: "", sha256, media: mediaOf(name) };
   });
 }
+
+const ENDED_BEFORE_ITS_JOBS = new Set(["refused", "start-timeout"]);
+
+const firstRefusedAMachineAt = (events: RecordedEvent[], batch: string, stage: string): string | undefined =>
+  events.find(
+    ({ type, data }) =>
+      data.batch === batch &&
+      Array.isArray(data.stages) &&
+      data.stages.includes(stage) &&
+      (type === "thurcast.rental.refused" ||
+        (type === "thurcast.rental.deleted" && ENDED_BEFORE_ITS_JOBS.has(String(data.ended)))),
+  )?.at;
 
 function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context: Context): Step {
   const base = {
@@ -586,17 +600,17 @@ function sayWhatOnlyItsChecksDecided({ runs }: AssetSteps, models: StepOfRound[]
       step.detail = "not asked: checks only";
 }
 
-type Asked = { onlyWhatWasMade?: boolean };
+type Asked = { onlyWhatWasMade?: boolean; byItsRunner?: boolean };
 
-export const stepsReport = (
+export const stepsReport = (store: string, now = Date.now(), live: LiveSources = {}, asked: Asked = {}): StepsReport =>
+  keepingHashesOfUnchangedFiles(() => readingManifestsOnce(() => readSteps(store, now, live, asked)));
+
+function readSteps(
   store: string,
-  now = Date.now(),
-  live: LiveSources = {},
-  { onlyWhatWasMade = false }: Asked = {},
-): StepsReport =>
-  keepingHashesOfUnchangedFiles(() => readingManifestsOnce(() => readSteps(store, now, live, onlyWhatWasMade)));
-
-function readSteps(store: string, now: number, live: LiveSources, onlyWhatWasMade: boolean): StepsReport {
+  now: number,
+  live: LiveSources,
+  { onlyWhatWasMade = false, byItsRunner = false }: Asked,
+): StepsReport {
   const rentals = rentalsReport(store, now);
   if (!existsSync(join(store, PIPELINE, "store.json")) && hasLiveAssets(store)) {
     const assets = liveSteps(store, live);
@@ -641,7 +655,7 @@ function readSteps(store: string, now: number, live: LiveSources, onlyWhatWasMad
       }),
     notes: new Map([...decisions].map(([record, decision]) => [record, decision.note])),
     rentals: rentals.instances,
-    alive: { runnerWorks: runnerWorked(), machines: rentals.instances, now },
+    alive: { runnerWorks: !byItsRunner && runnerWorked(), machines: rentals.instances, now },
     ahead: queuePositions(entries, plansByEntry),
   };
   const plannedFor = (asset: string) =>
@@ -733,6 +747,7 @@ function readSteps(store: string, now: number, live: LiveSources, onlyWhatWasMad
       }
     },
     wasReleased: (batch) => released.has(batch),
+    firstRefusedAMachineAt: (batch, stage) => firstRefusedAMachineAt(context.events, batch, stage),
   });
   const made_again = Object.fromEntries(found.successors);
   const planAt = new Map(
