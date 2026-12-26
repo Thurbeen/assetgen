@@ -39,7 +39,7 @@ import {
   startTimeoutMs,
 } from "./settings.ts";
 import { openFindingWhenUnder, sampledSeconds, writeBatchRecord } from "./utilisation.ts";
-import { clearWait, isAskedToStopWaiting, stopIsHonoured, writeWait } from "./waiting.ts";
+import { clearWait, isAskedToStop, stopIsHonoured, writeWait } from "./waiting.ts";
 
 export type RentedGroup = { batch: Batch; worker: string; spec: RentalSpec; stages: string[]; account?: string };
 
@@ -197,6 +197,7 @@ export function openRentals({
   };
   let rentals: RentalSettings = readSettings(store).rentals ?? {};
   let mayWait = waitForGpu;
+  let currentWait: RentalWait | undefined;
   const waits = new Map<string, RentalWait>();
   const sessions = new Map<string, Session>();
   const endedIn = new Map<string, string>();
@@ -568,6 +569,7 @@ export function openRentals({
 
   async function rent(group: RentedGroup, jobs: number, probePath: string): Promise<Placed> {
     const since = Date.now();
+    currentWait = undefined;
     const asked: Asked = { reusable: new Map(), refusing: new Set(), waits: false };
     for (let attempts = 1; ; attempts += 1) {
       const unreadable = readTheSettingsAgain();
@@ -584,6 +586,7 @@ export function openRentals({
       const until = since + gpuWaitSeconds(rentals) * 1000;
       const wait = { ...firstWait(group, since), until: new Date(until).toISOString(), attempts };
       waits.set(idOf(group), wait);
+      currentWait = wait;
       writeWait(store, wait);
       if (attempts === 1)
         publish(
@@ -628,7 +631,7 @@ export function openRentals({
     `no ${spec.gpu_type}${spec.fallback_gpus ? ` or other listed type` : ""} was rented: ${why}`;
 
   function takesTheStop(): boolean {
-    if (!isAskedToStopWaiting(store)) return false;
+    if (!currentWait || !isAskedToStop(store, currentWait)) return false;
     stopIsHonoured(store);
     mayWait = false;
     return true;

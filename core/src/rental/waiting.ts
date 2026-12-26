@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "../contract.ts";
 import { writeJsonAtomic } from "../runner/files.ts";
@@ -51,11 +51,17 @@ export function readWaits(store: string): RentalWait[] {
 export function stopWaiting(store: string): string[] {
   const waiting = readWaits(store).filter((wait) => wait.ended === undefined);
   if (waiting.length === 0) return [];
-  mkdirSync(rentalsDir(store), { recursive: true });
-  writeFileSync(stopFile(store), "");
+  writeJsonAtomic(stopFile(store), waiting);
   return waiting.map((wait) => wait.batch);
 }
 
-export const isAskedToStopWaiting = (store: string) => existsSync(stopFile(store));
+export function isAskedToStop(store: string, { batch, worker, since }: RentalWait): boolean {
+  try {
+    const toStop = readJson(stopFile(store)) as RentalWait[];
+    return toStop.some((wait) => wait.batch === batch && wait.worker === worker && wait.since === since);
+  } catch {
+    return false;
+  }
+}
 
 export const stopIsHonoured = (store: string) => rmSync(stopFile(store), { force: true });
