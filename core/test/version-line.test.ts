@@ -91,7 +91,15 @@ describe("the versions of an asset as one line", () => {
     );
     assert.equal(current, 3);
     assert.deepEqual(only(versions, 2).changed?.list, [
-      { step: "picture", label: "Picture", what: "setting", key: "seed", old: 12, new: 30 },
+      {
+        step: "picture",
+        label: "Picture",
+        what: "value",
+        field: "seed",
+        old: 12,
+        new: 30,
+        text: "seed 12 → 30",
+      },
     ]);
     const { place, cost, seconds, model } = only(versions, 2).made_with ?? {};
     assert.deepEqual([place, cost, seconds, model], [null, null, null, null]);
@@ -112,7 +120,7 @@ describe("the versions of an asset as one line", () => {
       r2: { day: 5, steps: { picture: picture(0, { ...settings, provenance: seeded(30) }) } },
     });
     assert.deepEqual(
-      only(versions, 2).changed?.list.map((change) => ("key" in change ? change.key : change.what)),
+      only(versions, 2).changed?.list.map((change) => ("field" in change ? change.field : change.what)),
       ["seed"],
     );
   });
@@ -243,7 +251,7 @@ describe("the versions of an asset as one line", () => {
     );
     assert.deepEqual(
       second.changed?.list.map(({ what }) => what),
-      ["setting", "place"],
+      ["value", "place"],
     );
     assert.deepEqual(
       [second.made_with?.place, second.made_with?.gpu, second.made_with?.cost],
@@ -292,7 +300,7 @@ describe("the versions of an asset as one line", () => {
       r2: { day: 2, version: 2, steps: steps("r2", 2) },
     });
     assert.deepEqual(
-      only(versions, 2).changed?.list.map((change) => ("key" in change ? change.key : change.what)),
+      only(versions, 2).changed?.list.map((change) => ("field" in change ? change.field : change.what)),
       ["seed"],
     );
   });
@@ -549,7 +557,15 @@ describe("the versions of an asset as one line", () => {
       r2: { day: 2, steps: { picture: picture(1, { params: { prompt: "a brass lantern thin handle" } }) } },
     });
     assert.deepEqual(only(versions, 2).changed?.list, [
-      { step: "picture", label: "Picture", what: "text", key: "prompt", removed: "", added: "thin handle" },
+      {
+        step: "picture",
+        label: "Picture",
+        what: "words",
+        field: "prompt",
+        added: ["thin handle"],
+        removed: [],
+        text: "prompt + “thin handle”",
+      },
     ]);
   });
 

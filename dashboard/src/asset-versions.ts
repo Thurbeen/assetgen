@@ -10,7 +10,8 @@ import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
 import { batchTitles, dayOf, stepLabel } from "../../core/src/runner/titles.ts";
 import { mediaOf, type StepFile } from "../../core/src/steps.ts";
-import { changedSettings, type SettingChange, settingsOf } from "../../core/src/version-changes.ts";
+import type { Difference } from "../../core/src/setting-differences.ts";
+import { changedSettings, sameFilesBetween, settingsOf } from "../../core/src/version-changes.ts";
 import { previewOfVersion } from "../../core/src/version-line.ts";
 import {
   type AssetVersion,
@@ -76,15 +77,17 @@ export type AssetStepsReport = {
 
 type Change<Value> = { old: Value; new: Value };
 
+export type ComparedStep = Omit<StepFacts, "settings">;
+
 export type StepPair = {
   step: string;
   label: string;
-  a: StepFacts | null;
-  b: StepFacts | null;
+  a: ComparedStep | null;
+  b: ComparedStep | null;
   same_record: boolean;
   same_settings: boolean | null;
   changed: {
-    settings: SettingChange[];
+    settings: Difference[];
     model: Change<StepFacts["model"]> | null;
     place: Change<StepFacts["where"]> | null;
     seconds: Change<number | null> | null;
@@ -243,21 +246,33 @@ const changeOf = <Value>(old: Value, now: Value): Change<Value> | null =>
 
 const NOTHING_CHANGED: StepPair["changed"] = { settings: [], model: null, place: null, seconds: null, cost: null };
 
-function pairOf(reading: Reading, left: VersionStep | undefined, right: VersionStep | undefined): StepPair[] {
-  const a = left ? factsOf(reading, left) : null;
-  const b = right ? factsOf(reading, right) : null;
+function comparedStep(reading: Reading, step: VersionStep): ComparedStep {
+  const { settings: _saidAsDifferences, ...facts } = factsOf(reading, step);
+  return facts;
+}
+
+function pairOf(
+  reading: Reading,
+  left: VersionStep | undefined,
+  right: VersionStep | undefined,
+  sameFiles: ReturnType<typeof sameFilesBetween>,
+): StepPair[] {
+  const a = left ? comparedStep(reading, left) : null;
+  const b = right ? comparedStep(reading, right) : null;
   const { step, label } = b ?? a ?? {};
   if (step === undefined || label === undefined) return [];
-  if (!a || !b) return [{ step, label, a, b, same_record: false, same_settings: null, changed: NOTHING_CHANGED }];
-  const settings = changedSettings(a.settings, b.settings);
+  if (!left || !right || !a || !b)
+    return [{ step, label, a, b, same_record: false, same_settings: null, changed: NOTHING_CHANGED }];
+  const { list, recorded } = changedSettings(left.record, right.record, sameFiles);
+  const settings = list.map(({ build }) => build());
   return [
     {
       step,
       label,
       a,
       b,
-      same_record: left?.record === right?.record,
-      same_settings: settings.length === 0,
+      same_record: left.record === right.record,
+      same_settings: recorded ? settings.length === 0 : null,
       changed: {
         settings,
         model: changeOf(a.model, b.model),
@@ -282,13 +297,14 @@ export function compareVersions(
   const [a, b] = [numbers.a ?? versions.at(-2)?.number, numbers.b ?? versions.at(-1)?.number].map((number) =>
     versionNamed(asset, versions, number ?? 0),
   ) as [AssetVersion, AssetVersion];
+  const sameFiles = sameFilesBetween(a, b);
   const [left, right] = [lastOfEachStage(a.steps), lastOfEachStage(b.steps)];
   return {
     asset,
     a: { ...headingOf(a), preview: previewOfVersion(asset, a) },
     b: { ...headingOf(b), preview: previewOfVersion(asset, b) },
     steps: stagesOfBoth([...left.keys()], [...right.keys()]).flatMap((stage) =>
-      pairOf(reading, left.get(stage), right.get(stage)),
+      pairOf(reading, left.get(stage), right.get(stage), sameFiles),
     ),
   };
 }

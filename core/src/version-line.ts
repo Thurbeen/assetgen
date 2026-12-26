@@ -5,8 +5,9 @@ import { own } from "./runner/files.ts";
 import { checksNotPassed, fileWithinRound } from "./runner/plan.ts";
 import { stepLabel } from "./runner/titles.ts";
 import { mediaOf } from "./steps.ts";
-import { type Changes, changesBetween, clipped, modelReported } from "./version-changes.ts";
 import { isSameStep, type NotAsked, type ReviewAsks, type ReviewItem } from "./review-asks.ts";
+import { clipped } from "./setting-differences.ts";
+import { type Changes, changesBetween, modelReported, SHORT_REVISION } from "./version-changes.ts";
 import { type AssetVersion, lastOfEachStage, totalsOf, type VersionStep, versionsOf } from "./versions.ts";
 
 export const NOT_A_VIEW = /^turntable_\d+\.|\.matte\.png$/;
@@ -67,8 +68,8 @@ export type LineEntry = {
 export type VersionLine = { asset: string; current: number | null; versions: LineEntry[] };
 
 const MOST_TRIES_LISTED = 8;
+const ROOM_FOR_CHANGES = 25 * 1024;
 const LONGEST_FAULT = 300;
-const SHORT_REVISION = 7;
 const TRY = /(?:^|[-_])(seed|try|design)-(\d+)(?=[-_.])/;
 const OTHER_SIDE = /(?:^|[-_])(?:back|left|right|top)(?=[-_.])/;
 const FRONT = /(?:^|[-_])front(?=[-_.])|^concept\.png$/;
@@ -331,7 +332,7 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
         version: step.version,
       })),
     why: whyOf(reading, own),
-    changed: from ? changesBetween(from, version) : null,
+    changed: from ? changesBetween(from, version, ROOM_FOR_CHANGES / reading.versions.length) : null,
     fault: faultOf(own),
     made_with: madeWith(own),
   };

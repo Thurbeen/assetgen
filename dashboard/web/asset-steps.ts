@@ -57,15 +57,16 @@ type AssetStepsReport = {
 };
 
 type Change<Value> = { old: Value; new: Value };
+type ComparedStep = Omit<StepFacts, "settings">;
 type StepPair = {
   step: string;
   label: string;
-  a: StepFacts | null;
-  b: StepFacts | null;
+  a: ComparedStep | null;
+  b: ComparedStep | null;
   same_record: boolean;
   same_settings: boolean | null;
   changed: {
-    settings: { key: string; old?: unknown; new?: unknown }[];
+    settings: { text: string }[];
     model: Change<StepFacts["model"]> | null;
     place: Change<StepFacts["where"]> | null;
     seconds: Change<number | null> | null;
@@ -169,8 +170,8 @@ export function ownersOfFiles(found: AssetVersions): Map<string, Owner> {
 export const ownerText = ({ version, batch }: Owner) => [`Version ${version}`, batch].filter(Boolean).join(" · ");
 
 const isHere = ({ place }: RecordedFile) => place !== "missing";
-export const picturesOf = ({ files }: StepFacts) => files.filter((file) => file.media === "image" && isHere(file));
-const modelsOf = ({ files }: StepFacts) => files.filter((file) => file.media === "model" && isHere(file));
+export const picturesOf = ({ files }: ComparedStep) => files.filter((file) => file.media === "image" && isHere(file));
+const modelsOf = ({ files }: ComparedStep) => files.filter((file) => file.media === "model" && isHere(file));
 
 export function resultPictures(steps: StepFacts[]): RecordedFile[] {
   const step = steps.findLast((each) => picturesOf(each).length && !modelsOf(each).length);
@@ -263,7 +264,7 @@ export function secondsText(seconds: number): string {
 const costText = (cost: number) => (cost === 0 ? "nothing billed" : `$${cost.toFixed(cost < LEAST_CENT ? 4 : 2)}`);
 const gigabytes = (mib: number) => `${Number((mib / MIB_PER_GB).toFixed(1))} GB`;
 
-function modelLine({ model: { name, repository, revision }, tool }: StepFacts): string {
+function modelLine({ model: { name, repository, revision }, tool }: ComparedStep): string {
   const known = name ?? repository?.split("/").at(-1);
   if (!known && !revision) return esc(`${tool.name} ${tool.version}`);
   return joined(orNotRecorded("model", known), orNotRecorded("revision", revision?.slice(0, REVISION_LENGTH)));
@@ -286,25 +287,25 @@ function whereLine(where: StepFacts["where"]): string {
   return joined(orNotRecorded("place", where.place && PLACE_NAME[where.place]), gpuText(where));
 }
 
-const ranBeforeRunsWereRecorded = ({ where, started_at, batch }: StepFacts) => !where.place && !started_at && !batch;
+const ranBeforeRunsWereRecorded = ({ where, started_at, batch }: ComparedStep) => !where.place && !started_at && !batch;
 
-function workerSeconds(step: StepFacts): number | null {
+function workerSeconds(step: ComparedStep): number | null {
   const { seconds } = step.metrics;
   return ranBeforeRunsWereRecorded(step) && typeof seconds === "number" ? seconds : null;
 }
 
-const secondsOf = (step: StepFacts) => step.seconds ?? workerSeconds(step);
+const secondsOf = (step: ComparedStep) => step.seconds ?? workerSeconds(step);
 
-function timeText(step: StepFacts): string {
+function timeText(step: ComparedStep): string {
   const seconds = secondsOf(step);
   return orNotRecorded("time", seconds === null ? null : secondsText(seconds));
 }
 
-const billText = ({ cost }: StepFacts) => orNotRecorded("cost", cost === null ? null : costText(cost));
+const billText = ({ cost }: ComparedStep) => orNotRecorded("cost", cost === null ? null : costText(cost));
 
 const MADE_OUTSIDE = "made outside Thurcast";
 
-export const factLines = (step: StepFacts): string[] =>
+export const factLines = (step: ComparedStep): string[] =>
   step.made_outside
     ? [
         MADE_OUTSIDE,
@@ -313,14 +314,14 @@ export const factLines = (step: StepFacts): string[] =>
       ]
     : [modelLine(step), whereLine(step.where), joined(timeText(step), billText(step))];
 
-const smallLines = (step: StepFacts) =>
+const smallLines = (step: ComparedStep) =>
   factLines(step)
     .map((line) => `<small>${line}</small>`)
     .join("");
 
 export type Drawing = { thumb: (path: string) => string; picture: (path: string) => string; blank: string };
 
-function stepPicture(step: StepFacts | undefined, { thumb, blank }: Drawing): string {
+function stepPicture(step: ComparedStep | undefined, { thumb, blank }: Drawing): string {
   const [picture] = step ? picturesOf(step) : [];
   const inside = picture
     ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumb(picture.path))}" alt="">`
@@ -480,15 +481,13 @@ export function pairToCompare(versions: VersionHeading[], shown: VersionHeading 
 const arrow = (old: string, now: string) => `${old} → ${now}`;
 const diff = (line: string) => `<small class="diff">${line}</small>`;
 
-function differences(a: StepFacts, b: StepFacts, { changed, same_settings }: StepPair): string {
+function differences(a: ComparedStep, b: ComparedStep, { changed, same_settings }: StepPair): string {
   if (a.made_outside || b.made_outside) return smallLines(b);
   const oldToNew = (old: string, now: string) => (old === now ? `<small>${now}</small>` : diff(arrow(old, now)));
-  const settings = changed.settings.map(
-    ({ key, old, new: now }) =>
-      `<small class="diff"><span class="mono">${esc(key)}</span>: ${esc(arrow(valueText(old), valueText(now)))}</small>`,
-  );
+  const settings = changed.settings.map(({ text }) => diff(esc(text)));
   return [
     same_settings ? `<small class="same">same settings</small>` : "",
+    same_settings === null ? `<small class="not-recorded">settings not recorded</small>` : "",
     ...settings,
     changed.model ? oldToNew(modelLine(a), modelLine(b)) : "",
     changed.place ? oldToNew(whereLine(a.where), whereLine(b.where)) : "",
@@ -499,7 +498,7 @@ function differences(a: StepFacts, b: StepFacts, { changed, same_settings }: Ste
 
 function pairRow(pair: StepPair, versions: [number, number], drawing: Drawing): string {
   const { a, b, label, same_record } = pair;
-  const cell = (step: StepFacts, says: string) =>
+  const cell = (step: ComparedStep, says: string) =>
     `<div class="compare-cell">${stepPicture(step, drawing)}<div>${says}</div></div>`;
   const absent = (version: number) => `<div class="compare-cell"><small>not in Version ${version}</small></div>`;
   const cells =

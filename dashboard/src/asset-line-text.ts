@@ -3,7 +3,7 @@ import type { Fault, MadeWith, Why } from "../../core/src/version-line.ts";
 import { dayOf } from "../../core/src/runner/titles.ts";
 import type { AssetLine, PlacedEntry, PlacedTry } from "./asset-line.ts";
 import { PRODUCT } from "./step-facts.ts";
-import { arrow, costText, gpuText, joined, NOT_RECORDED, orMissing, secondsText, valueText } from "./version-lines.ts";
+import { arrow, costText, gpuText, joined, NOT_RECORDED, orMissing, secondsText } from "./version-lines.ts";
 
 const PLACES = { "this-computer": "this computer", rented: "rented" };
 const quoted = (text: string) => `"${text}"`;
@@ -29,15 +29,8 @@ const programChange = (old: Program, now: Program) =>
     : `program: ${arrow(programName(old), programName(now))}`;
 
 function changeText(change: Change): string {
+  if ("text" in change) return change.text;
   switch (change.what) {
-    case "setting":
-      return `${change.key} ${arrow(valueText(change.old), valueText(change.new))}`;
-    case "text":
-      return [
-        change.key,
-        ...(change.removed ? [`- ${quoted(change.removed)}`] : []),
-        ...(change.added ? [`+ ${quoted(change.added)}`] : []),
-      ].join(" ");
     case "model":
       return modelChange(change.old, change.new);
     case "place":
@@ -59,7 +52,7 @@ function changedText({ since, recorded, list, more }: Changes): string {
     ...list.map(changeText),
     ...(more ? [`${more} more`] : []),
     ...(recorded ? [] : [`other settings ${NOT_RECORDED}`]),
-  ].join(", ");
+  ].join("; ");
 }
 
 const sourceOf = (why: Why) =>

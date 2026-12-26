@@ -1,5 +1,12 @@
 import { PRODUCT } from "./step-facts.ts";
-import type { AssetStepsReport, Comparison, StepFacts, StepPair, VersionHeading } from "./asset-versions.ts";
+import type {
+  AssetStepsReport,
+  Comparison,
+  ComparedStep,
+  StepFacts,
+  StepPair,
+  VersionHeading,
+} from "./asset-versions.ts";
 import type { Sheet } from "./sheet.ts";
 
 export const NOT_RECORDED = "not recorded";
@@ -11,7 +18,7 @@ export const LONGEST_VALUE = 80;
 export const orMissing = (what: string, value: string | null) => value ?? `${what} ${NOT_RECORDED}`;
 export const joined = (...parts: string[]) => parts.join(" · ");
 
-function modelLine({ model: { name, repository, revision } }: StepFacts): string {
+function modelLine({ model: { name, repository, revision } }: ComparedStep): string {
   const known = name ?? repository?.split("/").at(-1) ?? null;
   return joined(orMissing("model", known), orMissing("revision", revision?.slice(0, REVISION_LENGTH) ?? null));
 }
@@ -26,7 +33,7 @@ export function gpuText({ cpu, gpu, gpu_count, gpu_memory_mib }: GpuFacts): stri
   return joined(`${count}${orMissing("GPU", gpu)}`, orMissing("GPU memory", memory));
 }
 
-function placeLine({ where }: StepFacts): string {
+function placeLine({ where }: ComparedStep): string {
   const places = { rented: "Rented", "this-computer": "This computer" };
   return joined(orMissing("place", where.place && places[where.place]), gpuText(where));
 }
@@ -102,7 +109,8 @@ function pairLines({ a, b, same_record, same_settings, changed }: StepPair, vers
   return [
     ...(b.kept ? [`kept from Version ${b.kept.version}`] : []),
     ...(same_settings ? ["same settings"] : []),
-    ...changed.settings.map((each) => `${each.key}: ${arrow(valueText(each.old), valueText(each.new))}`),
+    ...(same_settings === null ? [`settings ${NOT_RECORDED}`] : []),
+    ...changed.settings.map(({ text }) => text),
     ...(changed.model ? [`model: ${arrow(modelLine(a), modelLine(b))}`] : []),
     ...(changed.place ? [`place: ${arrow(placeLine(a), placeLine(b))}`] : []),
     joined(

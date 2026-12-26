@@ -33,7 +33,7 @@ export type Pair = {
   step: string;
   same_record: boolean;
   same_settings: boolean | null;
-  changed: { settings: Change[] };
+  changed: { settings: { text: string }[] };
 };
 export type Compared = { a: { version: number }; b: { version: number; comment: string }; steps: Pair[] };
 export type Batches = { batches: { name: string; state: string }[] };

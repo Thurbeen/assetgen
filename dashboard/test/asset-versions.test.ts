@@ -28,7 +28,7 @@ type Pair = {
   b: Facts | null;
   same_record: boolean;
   same_settings: boolean | null;
-  changed: { settings: { key: string; old?: unknown; new?: unknown }[]; model: unknown; place: unknown };
+  changed: { settings: { field: string; text: string }[]; model: unknown; place: unknown };
 };
 type Compared = { a: Version; b: Version; steps: Pair[]; sheet: { sheet: string; cells: unknown[] } | null };
 
@@ -70,7 +70,7 @@ function drawnTwice(): Side {
 }
 
 const manifestPath = (at: Side) => join(at.world.store, "lantern", "manifest.json");
-const settingsOf = (pair: Pair | undefined) => pair?.changed.settings.map(({ key }) => key);
+const settingsOf = (pair: Pair | undefined) => pair?.changed.settings.map(({ field }) => field);
 
 describe("what made an asset, version by version", () => {
   let at: Side;
@@ -116,13 +116,19 @@ describe("what made an asset, version by version", () => {
     const found = answer<Compared>(at, "asset", "compare", "lantern");
     assert.deepEqual([found.a.version, found.b.version], [1, 2]);
     const [picture, only] = found.steps;
-    assert.deepEqual(settingsOf(picture), ["copies", "seed"]);
-    assert.deepEqual(picture?.changed.settings[1], { key: "seed", old: 1, new: 2 });
+    assert.deepEqual(settingsOf(picture), ["copies.front.png", "seed"]);
+    assert.deepEqual(picture?.changed.settings[1], {
+      field: "seed",
+      what: "value",
+      old: 1,
+      new: 2,
+      text: "seed 1 → 2",
+    });
     assert.deepEqual([only?.step, only?.b, only?.same_settings], ["shape", null, null]);
     assert.equal(found.sheet?.cells.length, 2);
     assert.ok(existsSync(found.sheet?.sheet ?? ""));
     const said = lines(at, "asset", "compare", "lantern", "1", "2");
-    assert.match(said, /seed: 1 → 2/);
+    assert.match(said, /seed 1 → 2/);
     assert.match(said, /^Shape\n {2}only in Version 1$/m);
     assert.match(said, /^sheet {2}\/.*\.png$/m);
   });
