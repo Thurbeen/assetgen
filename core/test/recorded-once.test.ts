@@ -70,6 +70,7 @@ test("the same approval is recorded again when something was asked again or ende
     ["a redo of another step", redoOfTheFinal, 2],
     ["another step failed since", endedOn("failed", ran(3)), 2],
     ["another step stopped since", endedOn("stopped", { stop: { at: minute(3).toISOString(), reason: "slow" } }), 2],
+    ["the check of another step did not pass since", endedOn("produced", ran(3)), 2],
     ["another step had failed before", endedOn("failed", ran(0)), 1],
     ["another step went well since", endedOn("checked", ran(3)), 1],
   ];
@@ -84,4 +85,20 @@ test("the same approval is recorded again when something was asked again or ende
     approvals,
     changes.map(([what, , entries]) => [what, entries]),
   );
+});
+
+test("the same pick is recorded once, also when another step failed since", () => {
+  const store = drawnStore();
+  const pick = (nth: number) =>
+    recordReview(store, decided({ comment: "picked design 1" }), minute(nth), { choosesOne: true });
+  pick(1);
+  const path = join(store, "lantern", "manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  Object.assign(manifest.rounds.r1.stages.final, {
+    state: "stopped",
+    stop: { at: minute(2).toISOString(), reason: "slow" },
+  });
+  writeFileSync(path, JSON.stringify(manifest));
+  pick(3);
+  assert.equal(readReviews(store).length, 1);
 });

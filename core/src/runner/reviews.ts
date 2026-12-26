@@ -38,7 +38,8 @@ export const recordReview = (...given: Parameters<typeof judgedReview>): NotedRe
     if (!isDeepStrictEqual(outputs, judged.outputs))
       throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
     const canRunAgain = judged.decision === "redo" && !how?.choosesOne;
-    const recorded = canRunAgain ? undefined : theSameDecision(store, judged);
+    const same = canRunAgain ? undefined : theSameDecision(store, judged);
+    const recorded = same && (how?.choosesOne || !isAnythingOpenSince(store, same)) ? same : undefined;
     if (recorded) return { entry: recorded, ...queueRoundsAfter(store, recorded, at) };
     const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
@@ -51,7 +52,7 @@ function theSameDecision(store: string, { at: _at, ...asked }: NotedReview): Not
   const last = readReviews(store).findLast(({ asset, stage }) => asset === asked.asset && stage === asked.stage);
   if (!last) return undefined;
   const { at: _lastAt, ...leading } = last;
-  return isDeepStrictEqual(leading, asked) && !isAnythingOpenSince(store, last) ? last : undefined;
+  return isDeepStrictEqual(leading, asked) ? last : undefined;
 }
 
 const ENDED_BADLY = new Set(["failed", "produced", "stopped"]);

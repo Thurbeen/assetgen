@@ -166,7 +166,7 @@ A step that asks nobody can stay the Task's own choice: `thurcast review approve
 
 The words of a review or a pick are in `_pipeline/review-notes.json`, those of `asset current` and `approve undo` in `_pipeline/stated-decisions.jsonl`. `run list` gives them as `said` on each decision, and the Pipeline page shows them. A decision that an agent recorded without words stays valid and reads `words not recorded`.
 
-A pick, a seed or a try whose batch cannot be queued is recorded once: the same command again only queues the batch. The same approval or QA pass sent again, from a second tab or after a restart, is recorded once too: when the newest decision on the step is the same in every word, and for the same files, it is the answer. It is recorded again when a redo was asked on the asset since, or a step of it failed or was stopped since: then it says that the result is still good. A redo sent again is an entry of its own, because a redo whose run failed can be asked again.
+A pick, a seed or a try whose batch cannot be queued is recorded once: the same command again only queues the batch. The same approval or QA pass sent again, from a second tab or after a restart, is recorded once too: when the newest decision on the step is the same in every word, and for the same files, it is the answer. It is recorded again when a redo was asked on the asset since, or a step of it failed, was stopped or did not pass its check since: then it says that the result is still good. A redo sent again is an entry of its own, because a redo whose run failed can be asked again.
 
 ### The current version
 
