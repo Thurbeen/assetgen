@@ -59,11 +59,13 @@ function durationsOf(store: string): Map<string, number[]> {
     if (event.type !== "thurcast.stage.produced" || !started.has(jobKey)) continue;
     const worker = workers.get(historyKey(batch, stage));
     const key = worker === undefined ? undefined : historyKey(stage, worker);
-    if (key)
-      durations.set(key, [
-        ...(durations.get(key) ?? []),
+    if (key) {
+      const known = durations.get(key) ?? [];
+      known.push(
         typeof seconds === "number" ? seconds : (Date.parse(event.at) - (started.get(jobKey) as number)) / 1000,
-      ]);
+      );
+      durations.set(key, known);
+    }
     started.delete(jobKey);
   }
   return durations;
