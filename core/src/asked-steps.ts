@@ -39,6 +39,7 @@ import {
   willMakeAModel,
   coveringVersion,
 } from "./two-decisions.ts";
+import { readingManifestsOnce } from "./store.ts";
 import { alreadyTextured, texturedTry } from "./textured-try.ts";
 import { type AssetVersion, type VersionStep, versionsOf } from "./versions.ts";
 
@@ -292,9 +293,13 @@ export type AskedOfAPerson = StepOfRound &
     void?: string;
   };
 
-export function askedOfAPerson(store: string): AskedOfAPerson[] {
-  const entries = readQueue(store);
-  const manifests = loadManifests(store, entries);
+export const askedOfAPerson = (store: string, assets?: string[]): AskedOfAPerson[] =>
+  readingManifestsOnce(() => readAskedOfAPerson(store, assets && new Set(assets)));
+
+function readAskedOfAPerson(store: string, only: Set<string> | undefined): AskedOfAPerson[] {
+  const isAsked = (asset: string) => only === undefined || only.has(asset);
+  const entries = readQueue(store).filter(({ batch }) => batch.assets.some(({ id }) => isAsked(id)));
+  const manifests = loadManifests(store, entries, isAsked);
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   return [...manifests.values()].flatMap((manifest) => {
     const { id: asset, kind } = manifest;
