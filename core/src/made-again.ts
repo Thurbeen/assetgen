@@ -30,7 +30,7 @@ export function saidOf({ replaced_by, redone_by, maybe_by = [] }: Successor): st
   if (replaced_by !== undefined) return `it was replaced by ${replaced_by}`;
   return redone_by
     ? `all it has left to run was made by ${redone_by.join(", ")}`
-    : `${maybe_by.join(", ")} may have made what it has left, and the record cannot tell`;
+    : `${maybe_by.join(", ")} may have made some or all of what it has left, and the record cannot tell`;
 }
 
 export function leftOutOf(madeAgain: MadeAgain, batch: string): LeftOut | undefined {

@@ -298,6 +298,15 @@ const FOUND_BY_REVIEWS: Case[] = [
     outcome: "in doubt",
   },
   {
+    shape: "one model of another version and one of the current picture that was sent back, for two missing jobs",
+    runs: [
+      old([failed("sculpt", CURRENT), failed("rig", CURRENT)]),
+      later(OLDER),
+      run("sent-back", [model("sent-back", "cast", CURRENT, { refused: true } as object)]),
+    ],
+    outcome: "offered",
+  },
+  {
     shape: "only a model that was sent back",
     runs: [old([failed("sculpt", CURRENT)]), later(CURRENT, { refused: true } as object)],
     outcome: "offered",

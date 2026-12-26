@@ -50,7 +50,7 @@ export const mayBeMade = (maybe: string[]) =>
   `${maybe.map(esc).join(" ")} Look at it first. A new run makes the work of the old batch all the same.`;
 
 export const inDoubt = (batch: string, by: string[], maybe: string[] = []) =>
-  `${batchesNamed(by)} may have made what ${esc(batch)} has left, and the record cannot tell. ${maybe.map(esc).join(" ")} Nothing starts it by itself. To make it all the same, see its cost first: <code class="mono">${esc(`thurcast batch run ${batch} --again --dry-run`)}</code>`;
+  `${batchesNamed(by)} may have made some or all of what ${esc(batch)} has left, and the record cannot tell. ${maybe.map(esc).join(" ")} Nothing starts it by itself. To make it all the same, see its cost first: <code class="mono">${esc(`thurcast batch run ${batch} --again --dry-run`)}</code>`;
 
 function nextFor(asset: string, failed: FailedBatch, step: FailedStep, steps: FailedStep[]) {
   const {

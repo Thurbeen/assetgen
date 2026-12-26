@@ -515,6 +515,35 @@ describe("a job of the current picture beside a later model of an older one", ()
     assert.ok(started(world).slice(had).join().includes("hull"));
   });
 
+  const failsBoth = (current: Pins[string]) => {
+    const failing = { files: ["a.glb"], fail_in_round: "old" };
+    const inputs = { sculpt: { "picture.png": current }, hull: { "picture.png": current } };
+    return [{ id: "lantern", kind: "prop", params: { sculpt: failing, hull: failing }, inputs }];
+  };
+  const saidOf = (world: World) => stepsReport(world.store).maybe_made?.old ?? [];
+
+  test("that the rule of the page holds back is told of the model that stands for no other job", () => {
+    const world = makeWorld();
+    const [older, current] = [paint(world, "art"), paint(world, "art-2")];
+    make(world, "seen", ["anvil"], [...madeModel(), ...madeModel("hull")]);
+    make(world, "old", failsBoth(current), [stage("sculpt"), stage("hull")]);
+    const params = { mesh: { files: ["b.glb"] }, sculpt: { files: ["c.glb"] } };
+    const inputs = { mesh: { "picture.png": older }, sculpt: { "picture.png": current } };
+    make(world, "newer", [{ id: "lantern", kind: "prop", params, inputs }], [stage("mesh"), stage("sculpt")]);
+    refusesOld(world, /newer may have made/);
+    assert.match(saidOf(world).join(), /^mesh of newer made .* missing hull .* from another picture/);
+    assert.equal(saidOf(world).length, 1);
+  });
+
+  test("is in doubt beside another one when one later model may be either, and the text says some or all", () => {
+    const world = makeWorld();
+    const current = paint(world, "art");
+    make(world, "old", failsBoth(current), [stage("sculpt"), stage("hull")]);
+    make(world, "newer", pinned("mesh", { "picture.png": current }, { files: ["b.glb"] }), [stage("mesh")]);
+    refusesOld(world, /newer may have made some or all of what it has left/);
+    assert.equal(saidOf(world).length, 2);
+  });
+
   test("is in doubt once a model of the current picture that was sent back is made again, and the text names it", () => {
     const world = makeWorld();
     const [older, current] = [paint(world, "art"), paint(world, "art-2")];

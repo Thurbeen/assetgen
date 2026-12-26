@@ -37,7 +37,7 @@ const PICTURES_SAID = {
 };
 
 function whatDiffers(
-  { isLost, asset, missing, later, pictures = "unknown", takesTheCurrent }: Judged,
+  { isLost, asset, missing, later, pictures, takesTheCurrent }: Judged,
   batch: string,
   planOf: PlanOf,
 ) {
@@ -46,7 +46,7 @@ function whatDiffers(
   const isAdded = later?.step.stage === ADDED_MODEL_STAGE;
   return [
     ...(isLost ? ["its file is not found here"] : []),
-    PICTURES_SAID[pictures],
+    ...(pictures ? [PICTURES_SAID[pictures]] : []),
     ...(pictures === "another"
       ? [
           takesTheCurrent
@@ -87,7 +87,7 @@ export function maybeMadeOf({ successors, judged }: LaterWorkFound, planOf: Plan
         const [first] = same;
         if (!first) return [];
         const assets = namedAssets(same.map(({ asset }) => asset));
-        return `${first.by} made ${first.what} of ${assets} later. It may be the missing ${first.missing} or something else: ${first.differs}.`;
+        return `${first.by} made ${first.what} of ${assets} later. It may be the missing ${first.missing} or something else${first.differs && `: ${first.differs}`}.`;
       });
       const more = said.length - RESULTS_NAMED;
       if (!said.length) return [];

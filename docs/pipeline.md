@@ -71,7 +71,7 @@ The jobs that count are those that a run would start or reach after them, as the
 - a 3D model under another step name, made by the same tool with the same settings and the same input files in the same roles. The seed and the comments of a redo may differ. A job that still waits for a failed one has no input files yet: it counts when the later batch made the same chain of steps;
 - a model [added by hand](dashboard.md#2d-and-3d) with the very picture that the missing job takes (the same file content).
 
-One later model stands for one missing job, so it puts no other job in doubt. Different later batches may cover different jobs of a batch.
+One later model stands for one missing job, and then puts no other job in doubt. One that stands for none puts every job in doubt that it may be: `--again` starts the batch when the rest is still wanted. Different later batches may cover different jobs of a batch.
 
 **The current picture** of an asset is the picture of the version that the person [keeps](#the-current-version) and, without one, the approved picture of the newest version that has one. A new model of an older picture can make such a version. A job that takes an older picture was overtaken, so it is in doubt once a later model exists. Keep that older version again, and the job is on offer again. Only a picture of another version proves a difference. An earlier picture of the same version, a picture that belongs to no version of the asset and a record without a picture all leave the job in doubt. A result whose file is not found, for example on a disk that is not connected, also leaves the job in doubt: it is not paid again by itself.
 

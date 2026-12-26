@@ -241,7 +241,10 @@ describe("a rented batch whose missing models were added by hand", () => {
       await browser.until(`${dialog}?.querySelector('[data-action="start-rented"]')`, "the plan");
       const said = await textOf(dialog);
       assert.match(said, /cups-old is left out: all it has left to run was made by model-/);
-      assert.match(said, /hats-old is left out: model-\d+ may have made what it has left, and the record cannot tell/);
+      assert.match(
+        said,
+        /hats-old is left out: model-\d+ may have made some or all of what it has left, and the record cannot tell/,
+      );
       assert.deepEqual(
         await browser.evaluate<string[]>(
           `[...${dialog}.querySelectorAll('[data-action="start-rented"]')].map((each) => each.dataset.batch)`,
@@ -263,7 +266,7 @@ describe("a rented batch whose missing models were added by hand", () => {
       const [made, unsure, open] = [await failedStep("cup"), await failedStep("hat"), await failedStep("jar")];
       assert.match(made, /there is nothing to run again/);
       assert.doesNotMatch(made, /thurcast batch run/);
-      assert.match(unsure, /may have made what hats-old has left, and the record cannot tell/);
+      assert.match(unsure, /may have made some or all of what hats-old has left, and the record cannot tell/);
       assert.match(unsure, /thurcast batch run hats-old --again --dry-run/);
       assert.doesNotMatch(unsure, /thurcast batch run hats-old(?! --again)/);
       assert.match(open, /another picture.*thurcast batch run jars-old/s);
@@ -357,7 +360,7 @@ test("a later model with no picture on record is in doubt: nothing starts it but
   assert.equal(outcomeOf("keys-old"), "in doubt");
   const named = thurcast(at, "batch", "run", "keys-old");
   assert.equal(named.code, 1);
-  assert.match(named.stderr, /may have made what it has left, and the record cannot tell.*--again/);
+  assert.match(named.stderr, /may have made some or all of what it has left, and the record cannot tell.*--again/);
   const status = lines(at, "status");
   assert.match(status, /not offered: .*may have made/);
   assert.doesNotMatch(status, /next: thurcast batch run keys-old/);

@@ -215,6 +215,7 @@ const mayBeStarted = (runs: Run[], { wasReleased = () => false, firstRefusedAMac
 
 export function neverOfferedAgainstTheFirstRule(job: Judged, runs: Run[], finishedBy: string[] | undefined): Judged {
   if (!finishedBy || job.outcome !== "to make" || job.isOfferedInAnyCase) return job;
+  if (job.later) return { ...job, outcome: "in doubt" };
   const maker = runs.findLast(({ batch }) => finishedBy.includes(batch));
   const step = maker && (stagesOf(maker).find(({ stage }) => stage === job.missing.stage) ?? stagesOf(maker).at(-1));
   return { ...job, outcome: "in doubt", ...(maker && step ? { later: { batch: maker.batch, step } } : {}) };
