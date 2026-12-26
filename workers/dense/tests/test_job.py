@@ -2,32 +2,24 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
-from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "klein"))
 
 from PIL import Image
-from thurcast_klein.contract.job_result import GpuSample
 from thurcast_klein.contract_check import Contract
 from thurcast_klein.gpu import no_gpu, nvidia_smi
 from thurcast_klein.server import SCHEMAS, Worker
 
 from thurcast_dense import comfy
 from thurcast_dense.activity import LOG_TAIL_BYTES, Activity
-from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, OutOfMemory, fetch_source, started
+from thurcast_dense.comfy import Comfy, ComfyFailed, Folders, fetch_source, started
 from thurcast_dense.graph import Asked, workflow_of
-from thurcast_dense.job import Machine, Planned, place_inputs
-from thurcast_dense.patience import Patience
-from thurcast_dense.room import Stay
-from thurcast_dense.server import DenseWorker
+from thurcast_dense.job import Planned, place_inputs
 from thurcast_dense.stand_in import stand_in
 
 ORIENTATION = 0x0112
@@ -64,69 +56,15 @@ class Jobs(unittest.TestCase):
             ran = pool.submit(running.run, workflow_of(asked), Activity("job", self.folder / "comfyui.log"), 10)
             self.assertIn("mesh.glb", ran.result(timeout=10).files)
 
-    def test_a_comfyui_that_is_killed_while_it_starts_counts_as_out_of_memory(self) -> None:
+    def test_a_comfyui_that_is_killed_while_it_starts_says_so(self) -> None:
         def killed(folders: Folders, port: int) -> list[str]:
             return ["sh", "-c", "kill -KILL $$"]
 
-        with self.assertRaisesRegex(OutOfMemory, "SIGKILL"), started(killed, Folders(self.folder)):
+        with (
+            self.assertRaisesRegex(ComfyFailed, "did not start with signal SIGKILL"),
+            started(killed, Folders(self.folder)),
+        ):
             pass
-
-    def test_a_short_piece_inside_a_long_one_takes_none_of_its_seconds(self) -> None:
-        machine = Machine(lambda: stand_in([]), lambda files: None, self.folder)
-        worker = DenseWorker(machine, self.folder, Contract(SCHEMAS), no_gpu, 1, Patience())
-        sample: GpuSample = {"seconds": 5, "util": 0, "memory_mib": 0, "phase": "compute"}
-        now = time.monotonic()
-        worker._began = {"long": now - 5, "short": now - 1}
-
-        self.assertEqual(worker._not_yet_counted("short", [sample]), [])
-        del worker._began["short"]
-        self.assertEqual(worker._not_yet_counted("long", [sample]), [sample])
-        del worker._began["long"]
-        worker._began["late"] = now - 3
-        self.assertLess(sum(each["seconds"] for each in worker._not_yet_counted("late", [sample])), 1)
-
-    def test_a_piece_made_again_loses_the_time_it_ran_but_not_the_time_it_first_waited(self) -> None:
-        clock = SimpleNamespace(now=0.0)
-        waits = iter([240, 100])
-        limits: list[float] = []
-
-        @contextmanager
-        def held(key: str, kind: str, alone: bool = False) -> Generator[Stay]:
-            clock.now += next(waits)
-            yield Stay(key, kind, must_be_alone=alone)
-
-        def run(*asked: Any) -> Any:
-            limits.append(asked[-1])
-            if len(limits) == 1:
-                clock.now += 400
-                raise OutOfMemory("full")
-            return {"job_key": "0" * 64, "status": "failed", "error": "stop here"}
-
-        machine = Machine(lambda: stand_in([]), lambda files: None, self.folder)
-        worker = DenseWorker(machine, self.folder, Contract(SCHEMAS), no_gpu, 1, Patience(first=900))
-        with (
-            mock.patch.object(worker._room, "held", held),
-            mock.patch("thurcast_dense.server.run_job", run),
-            mock.patch("thurcast_dense.server.time", SimpleNamespace(monotonic=lambda: clock.now)),
-        ):
-            worker.draw([cast(Any, {"job_key": "0" * 64, "params": {}})])
-
-        self.assertEqual(limits, [900, 1100 - 400 - 100])
-
-    def test_a_job_that_breaks_the_worker_leaves_no_start_time_for_the_next_try(self) -> None:
-        machine = Machine(lambda: stand_in([]), lambda files: None, self.folder)
-        worker = DenseWorker(machine, self.folder, Contract(SCHEMAS), no_gpu, 1, Patience())
-        with (
-            mock.patch("thurcast_dense.server.run_job", side_effect=RuntimeError("unexpected")),
-            self.assertRaisesRegex(RuntimeError, "unexpected"),
-        ):
-            worker.draw([cast(Any, {"job_key": "0" * 64, "params": {}})])
-
-        self.assertEqual(worker._first_began, {})
-
-    def test_two_comfyuis_never_get_the_same_port(self) -> None:
-        ports = [comfy.free_port() for _ in range(200)]
-        self.assertEqual(len(set(ports)), len(ports))
 
     def test_a_long_log_is_told_from_the_start_of_a_line(self) -> None:
         log = self.folder / "comfyui.log"

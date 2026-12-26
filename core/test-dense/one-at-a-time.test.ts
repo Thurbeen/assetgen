@@ -36,34 +36,13 @@ async function drawn(t: TestContext, ...standIn: string[]) {
   const { model_load, compute, waiting } = machine.sampled;
   const lived = (Date.parse(machine.deleted_at) - Date.parse(machine.running_at)) / 1000;
   assert.ok(model_load + compute + waiting <= lived, `${JSON.stringify(machine.sampled)} in ${lived} s`);
-  const alone = assets.filter((asset) => "peak_gpu_memory_mib" in measurementOf(world, asset, STAGE));
-  return { mostAtOnce, alone };
+  const withPeak = assets.filter((asset) => "peak_gpu_memory_mib" in measurementOf(world, asset, STAGE));
+  return { mostAtOnce, withPeak };
 }
 
-test("the next piece is drawn beside the last one once a piece alone has shown that two fit", async (t) => {
-  const { mostAtOnce, alone } = await drawn(t, "--stand-in-memory", "40,100", "--stand-in-fault", "shape=slow");
-
-  assert.equal(mostAtOnce, 2);
-  assert.ok(alone.includes("lantern-0") && alone.length < 4, `made alone: ${alone.join()}`);
-});
-
-test("pieces are drawn one at a time when two would not leave memory to spare", async (t) => {
-  const { mostAtOnce, alone } = await drawn(t, "--stand-in-memory", "45,100", "--stand-in-fault", "shape=slow");
+test("pieces are drawn one at a time, and each tells its own peak", async (t) => {
+  const { mostAtOnce, withPeak } = await drawn(t, "--stand-in-fault", "shape=slow");
 
   assert.equal(mostAtOnce, 1);
-  assert.equal(alone.length, 4);
+  assert.equal(withPeak.length, 4);
 });
-
-for (const fault of ["oom", "die"])
-  test(`a piece that runs out of memory beside another (${fault}) is made again alone, and none shares after it`, async (t) => {
-    const { mostAtOnce, alone } = await drawn(
-      t,
-      "--stand-in-memory",
-      "40,100",
-      "--stand-in-fault",
-      `shape=crowded-${fault}`,
-    );
-
-    assert.equal(mostAtOnce, 2);
-    assert.ok(alone.includes("lantern-3"), alone.join());
-  });

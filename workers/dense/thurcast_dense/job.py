@@ -13,7 +13,7 @@ from thurcast_klein.contract_check import Contract
 from thurcast_klein.gpu import Sampler
 
 from .activity import Activity
-from .comfy import Comfy, ComfyFailed, Command, Folders, OutOfGpuMemory, OutOfMemory, Ran, TookTooLong, started
+from .comfy import Comfy, ComfyFailed, Command, Folders, OutOfGpuMemory, Ran, TookTooLong, started
 from .contract.dense_params import DenseJobParams
 from .contract.job import Job
 from .contract.job_result import JobResult
@@ -21,7 +21,6 @@ from .glb import triangles_of
 from .graph import TEXTURE_SIDE, Asked, workflow_of
 from .models import WrongFile, sha256_of
 from .pins import COMFYUI_COMMIT, COMFYUI_VERSION, REPOSITORY_OF, ModelFile, files_of
-from .room import Memory, Stay
 
 TOOL_NAME = "dense"
 FULL_MESH_FILE = "full_mesh.glb"
@@ -51,8 +50,6 @@ class Machine:
     fetch: Callable[[list[ModelFile]], None]
     models: Path
     revision_prefix: str = ""
-    memory: Memory | None = None
-    ram_in_use_mib: Callable[[], int] = lambda: 0
 
 
 @dataclass(frozen=True)
@@ -107,7 +104,7 @@ def place_inputs(planned: Planned, folders: Folders) -> bool:
     return lowest < OPAQUE and highest > 0
 
 
-def measurement_of(planned: Planned, ran: Ran, out: Path, cut_out: bool, peaks: dict[str, int]) -> dict[str, Any]:
+def measurement_of(planned: Planned, ran: Ran, out: Path, cut_out: bool, peak_mib: int) -> dict[str, Any]:
     params = planned.params
     return {
         "model": params["model"],
@@ -117,15 +114,13 @@ def measurement_of(planned: Planned, ran: Ran, out: Path, cut_out: bool, peaks: 
         "full_mesh_triangles": triangles_of(out / FULL_MESH_FILE),
         "mesh_triangles": triangles_of(out / "mesh.glb"),
         **({"texture_side": TEXTURE_SIDE} if params["model"] == "trellis-2" else {}),
-        **peaks,
+        "peak_gpu_memory_mib": peak_mib,
         "seconds": ran.seconds,
         "sampling_seconds": ran.sampling_seconds,
     }
 
 
-def draw(
-    planned: Planned, machine: Machine, sampler: Sampler, activity: Activity, stay: Stay, limit_seconds: float
-) -> JobResult:
+def draw(planned: Planned, machine: Machine, sampler: Sampler, activity: Activity, limit_seconds: float) -> JobResult:
     job, params = planned.job, planned.params
     key = job["job_key"]
     began = time.monotonic()
@@ -151,9 +146,7 @@ def draw(
     for name, file in ran.files.items():
         os.replace(file, out / name)
     peak = max((sample["memory_mib"] for sample in sampler.samples_of(key) if sample["phase"] == "compute"), default=0)
-    is_its_own_peak = not stay.was_shared
-    peaks = {"peak_gpu_memory_mib": peak, "peak_ram_mib": stay.peak.ram_mib} if is_its_own_peak else {}
-    measured = measurement_of(planned, ran, out, cut_out, peaks)
+    measured = measurement_of(planned, ran, out, cut_out, peak)
     if params.get("leave_full_mesh"):
         (out / FULL_MESH_FILE).unlink()
     (out / "measurement.json").write_text(json.dumps(measured, indent=2))
@@ -166,7 +159,7 @@ def draw(
         "metrics": {
             "full_mesh_triangles": measured["full_mesh_triangles"],
             "mesh_triangles": measured["mesh_triangles"],
-            **({"peak_vram_mib": peak} if is_its_own_peak else {}),
+            "peak_vram_mib": peak,
             "model_load_seconds": round(loaded - began, 3),
             "draw_seconds": round(sum(ran.seconds.values()), 3),
             "seconds": round(time.monotonic() - began, 3),
@@ -180,7 +173,7 @@ def run_or_say_why(comfy: Comfy, flow: Any, params: DenseJobParams, activity: Ac
     try:
         return comfy.run(flow, activity, limit_seconds)
     except OutOfGpuMemory as full:
-        raise OutOfMemory(
+        raise ComfyFailed(
             f"the GPU ran out of memory at resolution {params['resolution']} in the step {full}; "
             "nothing was drawn at a lower resolution: queue with a larger GPU or a lower --resolution"
         ) from full
@@ -206,20 +199,12 @@ def run_job(
     machine: Machine,
     sampler: Sampler,
     activity: Activity,
-    stay: Stay,
     limit_seconds: float,
 ) -> JobResult:
     try:
-        result = draw(plan(job, folder, contract), machine, sampler, activity, stay, limit_seconds)
-        stay.seconds = float(result["metrics"]["seconds"]) - float(result["metrics"]["model_load_seconds"])
-        stay.is_complete = True
-        return result
+        return draw(plan(job, folder, contract), machine, sampler, activity, limit_seconds)
     except JobRefused as refusal:
         return failed(job, str(refusal))
-    except OutOfMemory as full:
-        if stay.was_shared:
-            raise
-        return failed(job, str(full))
     except TookTooLong as slow:
         return {**failed(job, str(slow)), "overdue": True}
     except FAULTS as fault:
