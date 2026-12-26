@@ -6632,7 +6632,7 @@ function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
   const list = shownList();
   if (filters().get("show") === REPLACED_LIST) return replacedList();
-  if (!state.inbox.groups.length) return `${head()}${leftOut()}${caughtUp()}`;
+  if (!state.inbox.groups.length && !listedInInbox()) return `${head()}${leftOut()}${caughtUp()}`;
   if (list !== "waiting") return `${reviewHead(list)}${settledList(list)}`;
   if (!listedInInbox() && !waitingItems().length)
     return `${reviewHead(list)}${leftOut()}${reviewType() || reviewStep() !== undefined ? nothingIn(list, reviewScope()) : caughtUp()}`;

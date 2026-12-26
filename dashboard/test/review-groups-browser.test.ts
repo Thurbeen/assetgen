@@ -145,6 +145,22 @@ describe("Review is one run of everything that waits, pictures first and then 3D
     assert.deepEqual(await counted(), all(MODELS));
   });
 
+  test("every address of an item opens it, also beside a filter that does not hold it", async () => {
+    for (const address of [
+      "asset=well",
+      "asset=well&batch=games-1",
+      "asset=well&batch=games-1&stage=game",
+      "list=Game&asset=well",
+      "list=Drafts&asset=well",
+      "type=2d&asset=well&batch=games-1",
+    ]) {
+      await browser.open(page(`/review?${address}`), VIEWER);
+      assert.deepEqual(await texts(".inbox-detail h2"), ["well"], address);
+      const { viewer, toDecide, line, film } = await counted();
+      assert.deepEqual([toDecide, line, film], [viewer, viewer, viewer], address);
+    }
+  });
+
   for (const viewport of [WIDE, PHONE])
     test(`at ${viewport.width} wide the chips fit, cover nothing and leave one coral control`, async () => {
       await browser.viewport(viewport);
