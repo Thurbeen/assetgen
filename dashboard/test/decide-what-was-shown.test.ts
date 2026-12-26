@@ -12,18 +12,21 @@ import { startDashboard } from "./dashboard-server.ts";
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find(({ name }) => name === "desktop") as Viewport;
 const ASSETS = Array.from({ length: 36 }, (_, i) => `tin_cup_${String(i + 1).padStart(2, "0")}`);
+const MODELS = ["oak_stool_01", "oak_stool_02", "oak_stool_03"];
 const NOT_SHOWN = /was drawn again since it was shown/;
 
 type Manifest = { rounds: Record<string, { stages: Record<string, { outputs: Record<string, string> }> }> };
 
 describe("a decision counts only for the files that were on screen", () => {
   let world: World;
+  let models: World;
   let dashboard: { server: ChildProcess; base: string };
   const unused = [...ASSETS];
   const nextAsset = () => unused.pop() as string;
   let size = 64;
 
-  const manifestOf = (asset: string) => join(world.store, asset, "manifest.json");
+  const storeOf = (asset: string) => (MODELS.includes(asset) ? models : world).store;
+  const manifestOf = (asset: string) => join(storeOf(asset), asset, "manifest.json");
   const outputsOf = (asset: string) =>
     (JSON.parse(readFileSync(manifestOf(asset), "utf8")) as Manifest).rounds.r1?.stages.final?.outputs ?? {};
   const seenOf = (asset: string) => Object.values(outputsOf(asset)).map((sha) => sha.slice(0, 12));
@@ -39,13 +42,13 @@ describe("a decision counts only for the files that were on screen", () => {
     const outputs = manifest.rounds.r1?.stages.final?.outputs ?? {};
     size += 8;
     for (const file of Object.keys(outputs)) {
-      writeFileSync(join(world.store, asset, file), markedPng(size, size));
+      writeFileSync(join(storeOf(asset), asset, file), markedPng(size, size));
       outputs[file] = createHash("sha256").update(markedPng(size, size)).digest("hex");
     }
     writeFileSync(manifestOf(asset), JSON.stringify(manifest));
   };
-  const send = async (path: string, body: object) => {
-    const answer = await fetch(`${dashboard.base}/p/demo/api/${path}`, {
+  const send = async (path: string, body: object, project = "demo") => {
+    const answer = await fetch(`${dashboard.base}/p/${project}/api/${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: dashboard.base },
       body: JSON.stringify(body),
@@ -60,8 +63,21 @@ describe("a decision counts only for the files that were on screen", () => {
     const final = stage("final", { gate: "owner", params: { files: [], copies: { "final.png": picture } } });
     assert.equal(addBatch(world, batch(world, "cups", ASSETS, [final])).code, 0);
     assert.equal(cli(world, "run").code, 0);
+    models = makeWorld();
+    const mesh = join(tempDir("shown-models"), "mesh.glb");
+    writeFileSync(mesh, "a model");
+    const modelled = stage("final", {
+      gate: "owner",
+      params: { files: [], copies: { "mesh.glb": mesh, "still.png": picture } },
+    });
+    assert.equal(addBatch(models, batch(models, "stools", MODELS, [modelled])).code, 0);
+    assert.equal(cli(models, "run").code, 0);
     const config = join(tempDir("dashboard-shown"), "dashboard.json");
-    writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
+    const projects = [
+      { id: "demo", name: "Demo", store: world.store },
+      { id: "models", name: "Models", store: models.store },
+    ];
+    writeFileSync(config, JSON.stringify({ projects }));
     dashboard = await startDashboard(["--config", config]);
   });
 
@@ -249,6 +265,24 @@ describe("a decision counts only for the files that were on screen", () => {
         await live.until(`${picture} !== ${JSON.stringify(before)}`, "the new picture on its tile");
         assert.equal(await isSelected(redrawn), false);
         assert.equal(await live.evaluate("document.activeElement.dataset.asset"), redrawn);
+      });
+
+      test("the grid shows the new render of a model drawn again, and no longer selects it", async () => {
+        const [redrawn = "", other = ""] = MODELS;
+        const page = `${dashboard.base}/p/models/review`;
+        await live.open(page, "document.querySelector('.rv-stage, .rv-tile')");
+        await live.evaluate(`localStorage.setItem("review-mode:models", "grid")`);
+        await live.open(page, `${tileOf(redrawn)}?.querySelector('img')`);
+        const picture = `${tileOf(redrawn)}.querySelector('img').getAttribute('src')`;
+        const before = await live.evaluate<string>(picture);
+        assert.match(before, /still\.png/);
+        await live.evaluate(`${tileOf(redrawn)}.click()`);
+        drawAgainInPlace(redrawn);
+        const request = { asset: other, round: "r1", stage: "final", decision: "approved", comment: "" };
+        assert.equal((await send("stage-reviews", request, "models")).status, 200);
+        await live.until(`!${tileOf(other)}`, "the page to refresh");
+        assert.equal(await isSelected(redrawn), false);
+        assert.notEqual(await live.evaluate<string>(picture), before);
       });
 
       test("Undo in the grid selects again only the pictures that did not change", async () => {

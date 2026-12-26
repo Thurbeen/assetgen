@@ -5963,8 +5963,10 @@ const GRID_KEYS = `<p class="rv-keys note">Click to select · <kbd>Shift</kbd> c
 
 function tilePicture(item: InboxItem): TilePicture | undefined {
   const { preview } = item;
-  if (preview?.shows === "model" && preview.address)
-    return { large: preview.address.replace("w=160", "w=320"), inGame: preview.address };
+  if (preview?.shows === "model" && preview.address) {
+    const inGame = versioned(preview.address, (preview.tag ?? "").replaceAll('"', ""));
+    return { large: inGame.replace("w=160", "w=320"), inGame };
+  }
   const picture = inboxPictures(item)[0];
   if (!picture) return undefined;
   const hasThumbnail = picture.path.endsWith(".png");
