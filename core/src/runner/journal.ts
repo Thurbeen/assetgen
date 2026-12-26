@@ -1,17 +1,4 @@
-import {
-  appendFileSync,
-  type BigIntStats,
-  closeSync,
-  copyFileSync,
-  existsSync,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { currentName } from "../compat.ts";
 import { PIPELINE } from "./queue.ts";
@@ -42,55 +29,24 @@ function eventsIn(lines: string): RecordedEvent[] {
   });
 }
 
-type ReadSoFar = {
-  ino: bigint;
-  mark: string;
-  end: number;
-  lastBytes: Buffer;
-  events: RecordedEvent[];
-  all: RecordedEvent[];
-};
+type ReadSoFar = { wholeLines: Buffer; events: RecordedEvent[] };
 
-const LAST_BYTES = 4096;
 const LINE_END = 0x0a;
 const readSoFar = new Map<string, ReadSoFar>();
 
-function bytesOf(file: number, from: number, to: number): Buffer {
-  const bytes = Buffer.alloc(Math.max(0, to - from));
-  let filled = 0;
-  while (filled < bytes.length) {
-    const count = readSync(file, bytes, filled, bytes.length - filled, from + filled);
-    if (count === 0) break;
-    filled += count;
-  }
-  return bytes.subarray(0, filled);
-}
-
-const isLongerNow = (file: number, { ino, size }: BigIntStats, { ino: before, end, lastBytes }: ReadSoFar) =>
-  ino === before && size > end && bytesOf(file, end - lastBytes.length, end).equals(lastBytes);
+const startsWith = (bytes: Buffer, start: Buffer) => bytes.subarray(0, start.length).equals(start);
 
 export function readEvents(store: string): RecordedEvent[] {
   const path = eventsPath(store);
   if (!existsSync(path)) return [];
-  const file = openSync(path, "r");
-  try {
-    const stats = fstatSync(file, { bigint: true });
-    const mark = [stats.ino, stats.size, stats.mtimeNs, stats.ctimeNs].join(" ");
-    const known = readSoFar.get(path);
-    if (known?.mark === mark) return [...known.all];
-    const before = known && isLongerNow(file, stats, known) ? known : undefined;
-    const from = before?.end ?? 0;
-    const added = bytesOf(file, from, Number(stats.size));
-    const whole = added.lastIndexOf(LINE_END) + 1;
-    const events = [...(before?.events ?? []), ...eventsIn(added.toString("utf8", 0, whole))];
-    const all = [...events, ...eventsIn(added.toString("utf8", whole))];
-    const end = from + whole;
-    const lastBytes = bytesOf(file, Math.max(0, end - LAST_BYTES), end);
-    readSoFar.set(path, { ino: stats.ino, mark, end, lastBytes, events, all });
-    return [...all];
-  } finally {
-    closeSync(file);
-  }
+  const bytes = readFileSync(path);
+  const known = readSoFar.get(path);
+  const before = known && startsWith(bytes, known.wholeLines) ? known : undefined;
+  const from = before?.wholeLines.length ?? 0;
+  const end = bytes.lastIndexOf(LINE_END) + 1;
+  const events = [...(before?.events ?? []), ...eventsIn(bytes.toString("utf8", from, end))];
+  readSoFar.set(path, { wholeLines: bytes.subarray(0, end), events });
+  return [...events, ...eventsIn(bytes.toString("utf8", end))];
 }
 
 export function keepWorkerLog(store: string, jobDir: string, jobKey: string) {

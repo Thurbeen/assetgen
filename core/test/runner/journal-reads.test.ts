@@ -97,3 +97,29 @@ for (const [how, change] of Object.entries(CHANGES))
       change(eventsOf(store), readFileSync(eventsOf(storeWith(...batches)), "utf8"));
       assert.deepEqual(batchesIn(store), batches);
     });
+
+test("a list from a second read of an unchanged journal belongs to its caller", () => {
+  const store = storeWith("lantern", "kettle");
+  readEvents(store);
+  readEvents(store).pop();
+  assert.deepEqual(batchesIn(store), ["lantern", "kettle"]);
+});
+
+const MANY = Array.from({ length: 100 }, (_, index) => `crate-${index}`);
+
+test("an early event changed in place is read again, also while the last line has no line end", () => {
+  const store = storeWith("lantern", ...MANY);
+  writeFileSync(eventsOf(store), readFileSync(eventsOf(store), "utf8").trimEnd());
+  readEvents(store);
+  writeFileSync(eventsOf(store), readFileSync(eventsOf(store), "utf8").replaceAll("lantern", "candles"));
+  assert.deepEqual(batchesIn(store), ["candles", ...MANY]);
+});
+
+test("a longer journal that differs far before its last line is read from its start", () => {
+  const store = storeWith("lantern", ...MANY);
+  readEvents(store);
+  const changed = readFileSync(eventsOf(store), "utf8").replaceAll("lantern", "candles");
+  writeFileSync(eventsOf(store), changed);
+  record(store, "barrel");
+  assert.deepEqual(batchesIn(store), ["candles", ...MANY, "barrel"]);
+});
