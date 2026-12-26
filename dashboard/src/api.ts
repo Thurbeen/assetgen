@@ -124,7 +124,9 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     next: nextDecisionOf(config, queue, review),
     workflowDigest: digestOf(workflow(config)),
     reviewDigest: digestOf([...queue.groups.flatMap(({ items }) => items), ...queue.replaced]),
-    currentDigest: digestOf(keptVersions(config.store)),
+    keptAt: Object.fromEntries(
+      Object.entries(keptVersions(config.store)).map(([asset, { kept_at }]) => [asset, kept_at]),
+    ),
   };
 }
 

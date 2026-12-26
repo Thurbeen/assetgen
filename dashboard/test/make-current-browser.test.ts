@@ -56,8 +56,8 @@ describe("Assets: make an older version current from the page", {
     await browser.evaluate(`${CONTROLS}[0].click()`);
     await browser.until(TOLD, "the words before");
   };
-  const keep = (version: number) =>
-    keepVersion(at.world.store, "lantern", { version, kept_by: "owner", session: "lamp-chat", was: 5 });
+  const keep = (version: number, asset = "lantern") =>
+    keepVersion(at.world.store, asset, { version, kept_by: "owner", session: "lamp-chat", was: 5 });
 
   before(async () => {
     at = withAPerson(await storeOfVersions());
@@ -194,6 +194,76 @@ describe("Assets: make an older version current from the page", {
     keep(1);
     await browser.until(`${CURRENT} === 'Version 1'`, "the next choice of the chat", LIVE_UPDATE_MS);
     assert.equal(await browser.evaluate("window.isTheSamePage"), true);
+  });
+
+  test("a choice made while the page opens shows too", async () => {
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        const real = window.fetch;
+        const waits = new Promise((go) => { window.letTheSummaryPass = go; });
+        window.fetch = (url, init) => String(url).endsWith('/api/summary') ? waits.then(() => real(url, init)) : real(url, init);
+        const Real = window.EventSource;
+        window.EventSource = class extends EventTarget {
+          constructor(url) {
+            super();
+            waits.then(() => setTimeout(() => {
+              const source = new Real(url);
+              for (const type of ['update', 'still']) source.addEventListener(type, (event) => this.dispatchEvent(new MessageEvent(type, { data: event.data })));
+              source.onopen = () => this.onopen?.();
+            }, 1500));
+          }
+          close() {}
+        };
+      })()`,
+    });
+    try {
+      keep(38, "oil-lamp");
+      await open(LAPTOP, "type=2d&asset=oil-lamp&version=2", `${isShown(2)} && ${CURRENT} === 'Version 38'`);
+      keep(39, "oil-lamp");
+      await browser.evaluate("window.letTheSummaryPass()");
+      await browser.until(`${CURRENT} === 'Version 39'`, "the choice made meanwhile", LIVE_UPDATE_MS);
+    } finally {
+      await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    }
+  });
+
+  test("Undo is offered only for the choice this page made", async () => {
+    await ask(3);
+    await press("Make Version 3 current");
+    await browser.until(button("Undo"), "Undo");
+    keep(2);
+    await browser.until(`${CURRENT} === 'Version 2'`, "the choice of the chat", LIVE_UPDATE_MS);
+    keep(3);
+    await browser.until(`${CURRENT} === 'Version 3' && ${TOLD}`, "the next choice of the chat", LIVE_UPDATE_MS);
+    assert.equal(await browser.evaluate(`Boolean(${button("Undo")})`), false);
+  });
+
+  test("confirming what the chat has just chosen offers no Undo", async () => {
+    await ask(3);
+    keep(3);
+    await browser.evaluate(`${button("Make Version 3 current")}?.click()`);
+    await browser.until(`${CURRENT} === 'Version 3' && ${button("Follow the newest again")}`, "Version 3 is current");
+    assert.equal(await browser.evaluate(`Boolean(${button("Undo")})`), false);
+  });
+
+  test("the question is gone when the asset is closed and opened again", async () => {
+    await ask(3);
+    await browser.evaluate("document.querySelector('.asset-bar .crumb a').click()");
+    await browser.until("!document.querySelector('.asset-view')", "the list");
+    await browser.evaluate("history.back()");
+    await browser.until(isShown(3), "the asset again");
+    assert.equal(await browser.evaluate(`Boolean(${TOLD})`), false);
+  });
+
+  test("the focus goes to the words after a choice, and to the control after Undo", async () => {
+    await ask(3);
+    await press("Make Version 3 current");
+    await browser.until(
+      `document.activeElement?.textContent.startsWith('Version 3 is the current version')`,
+      "the words",
+    );
+    await press("Undo");
+    await browser.until("document.activeElement?.dataset.makeCurrent === 'ask'", "the control");
   });
 
   test("a version made after the choice is named as newer", async () => {

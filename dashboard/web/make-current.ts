@@ -4,21 +4,27 @@ import { esc } from "./labels.ts";
 import type { AssetLine, LineEntry } from "./version-row.ts";
 
 type Wanted = { version: number } | { newest: true };
-type Changed = { current: number | null; was: number | null; was_kept: boolean };
+type Changed = {
+  current: number | null;
+  was: number | null;
+  was_kept: boolean;
+  changed: boolean;
+  kept_at: string | null;
+};
 type Asked = { asset: string; version: number; isSending: boolean; problem?: string };
-type Done = { asset: string; version: number; back: Wanted };
+type Done = { asset: string; keptAt: string | null; back: Wanted };
 type Options = {
   base: string;
   toast: (message: string, tone?: string) => unknown;
   render: () => void;
-  refresh: () => void;
+  refresh: () => Promise<void>;
 };
 
 const LOST_ANSWER =
   "The dashboard gave no answer. It may have been recorded: open the asset again before you try once more.";
 
 const listText = new Intl.ListFormat("en-GB");
-let page: Options = { base: "", toast: () => undefined, render: () => {}, refresh: () => {} };
+let page: Options = { base: "", toast: () => undefined, render: () => {}, refresh: async () => {} };
 let asked: Asked | undefined;
 let done: Done | undefined;
 
@@ -31,7 +37,7 @@ export const mayBecomeCurrent = (line: AssetLine, { version, results }: LineEntr
   line.versions.length > 1 && line.current !== null && line.current !== version && results.length > 0;
 
 const askButton = (version: number, type: string) =>
-  `<button type="button" class="btn ghost ${type}" data-make-current="ask" data-version="${version}">Make Version ${version} current…</button>`;
+  `<button type="button" id="${type}" class="btn ghost ${type}" data-make-current="ask" data-version="${version}">Make Version ${version} current…</button>`;
 export const currentInBar = (version: number) => askButton(version, "current-in-bar");
 export const currentUnderRow = (version: number) => askButton(version, "current-under-row");
 
@@ -56,7 +62,7 @@ function wordsBefore({ asset, version, isSending, problem }: Asked, line: AssetL
   const isOff = isSending ? " disabled" : "";
   return `<section class="version-told" role="group" aria-labelledby="current-question"><p><b id="current-question" tabindex="-1">Make Version ${version} the current version of ${esc(asset)}?</b></p>
     <p class="note">The lists, the review page and the next steps you start will use Version ${version}.${stay} Nothing is approved, nothing is deleted, nothing runs, nothing is spent. A batch already queued keeps the files it was given. You can change it back at any time.</p>
-    ${problem ? `<p role="alert">${esc(problem)}</p>` : ""}<p><button type="button" class="btn" data-make-current="make"${isOff}>Make Version ${version} current</button> <button type="button" class="btn ghost" data-make-current="cancel"${isOff}>Cancel</button></p></section>`;
+    ${problem ? `<p id="current-problem" role="alert" tabindex="-1">${esc(problem)}</p>` : ""}<p><button type="button" class="btn" data-make-current="make"${isOff}>Make Version ${version} current</button> <button type="button" class="btn ghost" data-make-current="cancel"${isOff}>Cancel</button></p></section>`;
 }
 
 function wordsAfter(line: AssetLine, { version, state }: LineEntry, waitsForYou: boolean): string {
@@ -70,17 +76,22 @@ function wordsAfter(line: AssetLine, { version, state }: LineEntry, waitsForYou:
   const waits = waitsForYou ? ": it still waits for your review" : "";
   const standing = state === "approved" ? "" : ` Version ${version} is ${esc(state)}, not approved${waits}.`;
   const undo =
-    done?.asset === line.asset && done.version === version
+    done?.asset === line.asset && done.keptAt === kept.kept_at
       ? `<button type="button" class="btn ghost" data-make-current="undo">Undo</button> `
       : "";
-  return `<section class="version-told" aria-label="The current version"><p role="status">Version ${version} is the current version, kept by you on ${dayFormat.format(new Date(kept.kept_at))}${session}.${stay}${standing}</p>
+  return `<section class="version-told" aria-label="The current version"><p id="current-words" role="status" tabindex="-1">Version ${version} is the current version, kept by you on ${dayFormat.format(new Date(kept.kept_at))}${session}.${stay}${standing}</p>
     <p>${undo}<button type="button" class="btn ghost" data-make-current="newest" data-asset="${esc(line.asset)}">Follow the newest again</button></p></section>`;
 }
 
 export function currentWords(line: AssetLine, entry: LineEntry, waitsForYou: boolean): string {
-  if (asked && (asked.asset !== line.asset || asked.version !== entry.version)) asked = undefined;
-  if (asked && mayBecomeCurrent(line, entry)) return wordsBefore(asked, line);
+  const isAsked = asked?.asset === line.asset && asked.version === entry.version && mayBecomeCurrent(line, entry);
+  if (!isAsked) forgetTheQuestion();
+  if (asked) return wordsBefore(asked, line);
   return wordsAfter(line, entry, waitsForYou);
+}
+
+export function forgetTheQuestion() {
+  asked = undefined;
 }
 
 async function change(asset: string, wanted: Wanted): Promise<Changed | { problem: string }> {
@@ -99,16 +110,15 @@ async function make() {
   if ("problem" in answered) {
     if (asked === sent) asked = { ...sent, isSending: false, problem: answered.problem };
     else page.toast(answered.problem, "error");
-    return page.render();
+    page.render();
+    return focusIfLost("#current-problem");
   }
   if (asked === sent) asked = undefined;
-  const { was, was_kept } = answered;
-  done = {
-    asset: sent.asset,
-    version: sent.version,
-    back: was_kept && was !== null ? { version: was } : { newest: true },
-  };
-  page.refresh();
+  const { was, was_kept, changed, kept_at: keptAt } = answered;
+  if (changed)
+    done = { asset: sent.asset, keptAt, back: was_kept && was !== null ? { version: was } : { newest: true } };
+  await page.refresh();
+  focusIfLost("#current-words");
 }
 
 async function goBack(asset: string, wanted: Wanted) {
@@ -116,14 +126,21 @@ async function goBack(asset: string, wanted: Wanted) {
   if ("problem" in answered) return page.toast(answered.problem, "error");
   done = undefined;
   page.toast(`Version ${answered.current} of ${asset} is current. Nothing was approved, deleted or run.`);
-  page.refresh();
+  await page.refresh();
+  focusIfLost('[data-make-current="ask"]', "#current-words", '.version-entry a[aria-current="true"]');
 }
 
-const focusOn = (selector: string) => {
-  const found = [...document.querySelectorAll<HTMLElement>(selector)].find((each) => each.offsetWidth > 0);
+function focusOn(...selectors: string[]) {
+  const found = selectors
+    .flatMap((selector) => [...document.querySelectorAll<HTMLElement>(selector)])
+    .find((each) => each.offsetWidth > 0);
   found?.focus({ preventScroll: true });
   found?.closest(".version-told")?.scrollIntoView({ block: "nearest" });
-};
+}
+
+function focusIfLost(...selectors: string[]) {
+  if (!document.activeElement || document.activeElement === document.body) focusOn(...selectors);
+}
 
 export function closeCurrentWords(): boolean {
   if (!asked || !document.getElementById("current-question")) return false;

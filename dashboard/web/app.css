@@ -5625,7 +5625,7 @@ body:has(.rv-bar) .toasts {
 .version-told [role="alert"] {
   color: var(--state-failed-line);
 }
-.version-told b:focus {
+.version-told [tabindex="-1"]:focus {
   outline: none;
 }
 .version-now {

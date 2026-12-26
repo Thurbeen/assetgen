@@ -9,7 +9,13 @@ import {
   secondsText,
 } from "./asset-steps.ts";
 import { esc } from "./labels.ts";
-import { currentUnderRow, currentWords, keptWords as keptByYou, mayBecomeCurrent } from "./make-current.ts";
+import {
+  currentUnderRow,
+  currentWords,
+  forgetTheQuestion,
+  keptWords as keptByYou,
+  mayBecomeCurrent,
+} from "./make-current.ts";
 import { MODEL_STILL, type ModelPreview, previewSays } from "./model-preview.ts";
 import type { ChipState } from "./states.ts";
 
@@ -582,6 +588,7 @@ function bringIntoView(row: HTMLElement, list: HTMLElement) {
 export function settleVersionRow() {
   const row = rowOnPage();
   const list = row && listIn(row);
+  if (!row?.closest(".asset-hero")) forgetTheQuestion();
   if (!row || !list) {
     previews?.disconnect();
     placedAt = undefined;
