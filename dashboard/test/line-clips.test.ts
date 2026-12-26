@@ -74,20 +74,23 @@ describe("the clips of the models in the line of versions", () => {
   });
 
   test("each version says what moved since the model before it", () => {
-    assert.deepEqual(entry(THREE_CLIPS).moved, {
-      since: TWO_CLIPS,
-      tried: null,
-      not_read: [],
-      added: [WAVE],
-      replaced: [{ name: "walk", old: 1, new: 1.5 }],
-      same: [IDLE],
-      removed: [],
-    });
-    assert.deepEqual(entry(TWO_AGAIN).moved?.removed, [WAVE]);
-    assert.deepEqual(entry(TWO_CLIPS).moved?.added, [WALK, IDLE]);
-    assert.deepEqual(entry(NOT_HERE).moved?.not_read, [{ version: NOT_HERE, missing: true }]);
-    assert.equal(entry(CLIPLESS).moved?.since, null);
-    assert.equal(entry(1).moved, null);
+    assert.deepEqual(entry(THREE_CLIPS).moved, [
+      {
+        path: `lantern/move/r${THREE_CLIPS}/model.glb`,
+        since: TWO_CLIPS,
+        tried: null,
+        not_read: [],
+        added: [WAVE],
+        replaced: [{ name: "walk", old: 1, new: 1.5 }],
+        same: [IDLE],
+        removed: [],
+      },
+    ]);
+    assert.deepEqual(entry(TWO_AGAIN).moved[0]?.removed, [WAVE]);
+    assert.deepEqual(entry(TWO_CLIPS).moved[0]?.added, [WALK, IDLE]);
+    assert.deepEqual(entry(NOT_HERE).moved[0]?.not_read, [{ version: NOT_HERE, missing: true }]);
+    assert.equal(entry(CLIPLESS).moved[0]?.since, null);
+    assert.deepEqual(entry(1).moved, []);
   });
 
   test("a second read of the line opens no model file", () => {
@@ -116,27 +119,34 @@ describe("the clips of the models in the line of versions", () => {
       );
       const { versions } = assetLine(scope, "lantern");
       assert.equal(versions.length, line.versions.length);
-      assert.deepEqual(versions[TWO_AGAIN - 1]?.moved?.not_read, [{ version: TWO_AGAIN, missing: false }]);
+      assert.deepEqual(versions[TWO_AGAIN - 1]?.moved[0]?.not_read, [{ version: TWO_AGAIN, missing: false }]);
       writeFileSync(model, whole);
-      assert.deepEqual(assetLine(scope, "lantern").versions[TWO_AGAIN - 1]?.moved?.not_read, []);
+      assert.deepEqual(assetLine(scope, "lantern").versions[TWO_AGAIN - 1]?.moved[0]?.not_read, []);
     } finally {
       writeFileSync(model, whole);
       writeFileSync(manifest, kept);
     }
   });
 
-  test("of several tries it names the one it is about, and takes one whose file is here", () => {
+  test("it says what moved for each try, and compares with one whose file is here", () => {
     const movedIn = (version: number) =>
       assetLine(scope, TRIED).versions.find((each) => each.version === version)?.moved ?? assert.fail();
-    assert.deepEqual([movedIn(TWO_TRIES).tried, movedIn(TWO_TRIES).added], ["seed 2", [WAVE]]);
-    assert.match(assetLineText({ ...assetLine(scope, TRIED), sheet: "" }), /moved: seed 2: added: wave 0\.5 s/);
+    const told = () => movedIn(TWO_TRIES).map(({ tried, added, not_read }) => [tried, added, not_read]);
+    assert.deepEqual(told(), [
+      ["seed 2", [WAVE], []],
+      ["seed 3", [], []],
+    ]);
+    const text = assetLineText({ ...assetLine(scope, TRIED), sheet: "" });
+    assert.match(text, /moved: seed 2: added: wave 0\.5 s; same: .*\n +moved: seed 3: same: walk 1\.0 s, idle 2\.0 s/);
     const model = join(store, FIRST_TRY);
     const whole = readFileSync(model);
     rmSync(model);
     try {
-      const { tried, not_read, same } = movedIn(TWO_TRIES);
-      assert.deepEqual([tried, not_read, same], ["seed 3", [], [WALK, IDLE]]);
-      assert.deepEqual(movedIn(AFTER_THE_TRIES).not_read, []);
+      assert.deepEqual(told(), [
+        ["seed 2", [], [{ version: TWO_TRIES, missing: true }]],
+        ["seed 3", [], []],
+      ]);
+      assert.deepEqual(movedIn(AFTER_THE_TRIES)[0]?.not_read, []);
     } finally {
       writeFileSync(model, whole);
     }

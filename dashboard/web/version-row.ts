@@ -31,6 +31,7 @@ export type Try = {
 };
 type Clip = { name: string; seconds: number };
 type Moved = {
+  path: string;
   since: number | null;
   tried: string | null;
   not_read: { version: number; missing: boolean }[];
@@ -87,7 +88,7 @@ export type LineEntry = {
   kept: { step: string; label: string; version: number }[];
   why: { said: string; in: "regenerate" | "redo"; on_version?: number | null } | null;
   changed: Changes | null;
-  moved: Moved | null;
+  moved: Moved[];
   fault: { label: string; state: "failed" | "stopped" | "check not passed"; said: string } | null;
   made_with: MadeWith | null;
 };
@@ -243,11 +244,12 @@ const clipWords = ({ name, seconds }: Clip) => `${name} ${clipLength(seconds)}`;
 const replacedWords = (clip: Moved["replaced"][number]) =>
   `${clip.name} ${arrow(clipLength(clip.old), clipLength(clip.new))}`;
 
-function movedWords({ since, not_read, added, replaced, same, removed }: Moved): string {
+function movedWords({ since, tried, not_read, added, replaced, same, removed }: Moved): string {
   const [unread] = not_read;
+  const about = tried ? `${tried}: ` : "";
   if (unread) {
     const whose = unread.version === since ? ` of Version ${since}` : "";
-    return `clips${whose} not read${unread.missing ? ": file not on this computer" : ""}`;
+    return `${about}clips${whose} not read${unread.missing ? ": file not on this computer" : ""}`;
   }
   const parts: [string, string[]][] = [
     ["added", added.map(clipWords)],
@@ -256,10 +258,18 @@ function movedWords({ since, not_read, added, replaced, same, removed }: Moved):
     ["removed", removed.map(clipWords)],
   ];
   const told = parts.filter(([, clips]) => clips.length).map(([what, clips]) => `${what}: ${clips.join(", ")}`);
-  return told.join(" · ") || "no clips";
+  return `${about}${told.join(" · ") || "no clips"}`;
 }
 
-function shortMoved({ moved }: LineEntry): string[] {
+function movedFor(entry: LineEntry, shownFile?: string): Moved | undefined {
+  const { moved, preview } = entry;
+  const tries = triesOf(entry, "model");
+  const opened = tries.find((each) => each.preview !== null && each.preview === preview) ?? tries[0];
+  return moved.find(({ path }) => path === shownFile) ?? moved.find(({ path }) => path === opened?.path) ?? moved[0];
+}
+
+function shortMoved(entry: LineEntry): string[] {
+  const moved = movedFor(entry);
   if (!moved || moved.since === null) return [];
   const { added, replaced, removed } = moved;
   const words = [
@@ -415,6 +425,7 @@ function triesText(entry: LineEntry, { shownFile, links }: RowView): string {
 
 function readingRows(entry: LineEntry, view: RowView): [string, string, string?][] {
   const isFirst = entry === view.line.versions[0];
+  const moved = movedFor(entry, view.shownFile);
   const tries = triesText(entry, view);
   const about = [
     esc(wholeDay.format(new Date(entry.at))),
@@ -432,14 +443,7 @@ function readingRows(entry: LineEntry, view: RowView): [string, string, string?]
     ...(isKnown(entry.state)
       ? []
       : [["State", esc(entry.state), "version-state-row"] satisfies [string, string, string]]),
-    ...(entry.moved
-      ? [
-          ["Moved", esc(`${entry.moved.tried ? `${entry.moved.tried}: ` : ""}${movedWords(entry.moved)}`)] satisfies [
-            string,
-            string,
-          ],
-        ]
-      : []),
+    ...(moved ? [["Moved", esc(movedWords(moved))] satisfies [string, string]] : []),
     ["Changed", changedRow(entry, isFirst)],
     ...(isFirst && !entry.why ? [] : [["Why", whyRow(entry)] satisfies [string, string]]),
     ...(fault ? [["Fault", fault] satisfies [string, string]] : []),
@@ -464,13 +468,18 @@ function readingLine(entry: LineEntry, view: RowView): string {
 }
 
 type Filter = { id: string; label: string; has: (entry: LineEntry) => boolean };
-function clipsOf(entry: LineEntry): number {
-  const tries = triesOf(entry, "model");
-  return (tries.find(({ preview }) => preview !== null && preview === entry.preview) ?? tries[0])?.clips?.length ?? 0;
+const clipCounts = (entry: LineEntry) => triesOf(entry, "model").map(({ clips }) => clips?.length ?? 0);
+
+function clipCountText(entry: LineEntry): string {
+  const counts = clipCounts(entry);
+  const [least, most] = [Math.min(...counts), Math.max(0, ...counts)];
+  if (!most) return "";
+  return ` · ${least === most ? "" : `${least} to `}${most} ${most === 1 ? "clip" : "clips"}`;
 }
+
 const FILTERS: Filter[] = [
   { id: "model", label: "with a model", has: ({ results }) => results.some(({ kind }) => kind === "model") },
-  { id: "clips", label: "with clips", has: (entry) => clipsOf(entry) > 0 },
+  { id: "clips", label: "with clips", has: (entry) => clipCounts(entry).some((count) => count > 0) },
   { id: "approved", label: "approved", has: ({ state }) => state === "approved" },
   { id: "ended", label: "failed or stopped", has: ({ state }) => state === "failed" || state === "stopped" },
 ];
@@ -556,8 +565,7 @@ function entryMarkup(entry: LineEntry, view: RowView, { month, isVisible }: { mo
   const { version, state, current } = entry;
   const words = esc(lineWords(entry, entry === view.line.versions[0]));
   const tries = tryCount(entry) > 1 ? ` · ${tryCount(entry)} tries` : "";
-  const clips = clipsOf(entry) ? ` · ${clipsOf(entry)} ${clipsOf(entry) === 1 ? "clip" : "clips"}` : "";
-  return `<li class="version-entry${current ? " is-current" : ""}" data-version="${version}"${version === view.beside?.version ? " data-beside" : ""}${isVisible ? "" : " hidden"}><a id="version-${version}"${entryLink(entry, view)} title="${words}">${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}${clips}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}${sideOf(entry, view)}</a></li>`;
+  return `<li class="version-entry${current ? " is-current" : ""}" data-version="${version}"${version === view.beside?.version ? " data-beside" : ""}${isVisible ? "" : " hidden"}><a id="version-${version}"${entryLink(entry, view)} title="${words}">${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}${clipCountText(entry)}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}${sideOf(entry, view)}</a></li>`;
 }
 
 function monthMarks(entries: LineEntry[]): Map<LineEntry, string> {

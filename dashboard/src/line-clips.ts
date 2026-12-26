@@ -12,7 +12,7 @@ import type { AssetVersion } from "../../core/src/versions.ts";
 import type { PlacedEntry, PlacedTry } from "./asset-line.ts";
 
 type NotRead = { version: number; missing: boolean };
-export type MovedSince = Moved & { since: number | null; tried: string | null; not_read: NotRead[] };
+export type MovedSince = Moved & { path: string; since: number | null; tried: string | null; not_read: NotRead[] };
 export type WithClips = { clips?: Clip[] | null };
 
 type ClipsOf = (file: Pick<PlacedTry, "path" | "place">) => ClipFacts[] | null;
@@ -70,25 +70,22 @@ function modelBefore(entry: PlacedEntry, earlier: PlacedEntry[]) {
   return older && model && { version: older.version, model };
 }
 
-function triedName(entry: PlacedEntry, model: PlacedTry): string | null {
-  const tries = modelTries(entry);
-  return tries.length > 1 ? (model.name ?? `try ${tries.indexOf(model) + 1}`) : null;
-}
-
 const notRead = (version: number, { place }: PlacedTry): NotRead => ({ version, missing: place === "missing" });
 
-export function movedIn(entry: PlacedEntry, earlier: PlacedEntry[], clipsOf: ClipsOf): MovedSince | null {
-  const model = modelOf(entry);
-  if (!model) return null;
+export function movedIn(entry: PlacedEntry, earlier: PlacedEntry[], clipsOf: ClipsOf): MovedSince[] {
   const before = modelBefore(entry, earlier);
-  const [old, now] = [before ? clipsOf(before.model) : [], clipsOf(model)];
-  return {
-    since: before?.version ?? null,
-    tried: triedName(entry, model),
-    not_read: [
-      ...(now ? [] : [notRead(entry.version, model)]),
-      ...(before && !old ? [notRead(before.version, before.model)] : []),
-    ],
-    ...(old && now ? movedBetween(old, now) : { added: [], replaced: [], same: [], removed: [] }),
-  };
+  const old = before ? clipsOf(before.model) : [];
+  return modelTries(entry).map((model, index, tries) => {
+    const now = clipsOf(model);
+    return {
+      path: model.path,
+      since: before?.version ?? null,
+      tried: tries.length > 1 ? (model.name ?? `try ${index + 1}`) : null,
+      not_read: [
+        ...(now ? [] : [notRead(entry.version, model)]),
+        ...(before && !old ? [notRead(before.version, before.model)] : []),
+      ],
+      ...(old && now ? movedBetween(old, now) : { added: [], replaced: [], same: [], removed: [] }),
+    };
+  });
 }

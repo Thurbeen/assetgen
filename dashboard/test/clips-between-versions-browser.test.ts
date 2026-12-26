@@ -111,21 +111,38 @@ describe("Assets: the movements of a model from one version to the next", {
     assert.equal(await browser.evaluate(row("Moved")), "clips not read: file not on this computer");
   });
 
-  test("with several tries the row is about one whose file is here, and names it", async () => {
-    const address = `${assets}?type=3d&asset=${TRIED}&version=${TWO_TRIES}`;
-    await browser.viewport(LAPTOP);
-    await browser.open(address, viewsLoaded(1));
-    assert.match(await browser.evaluate<string>(small(TWO_TRIES)), /· 3 clips$/);
-    assert.match(await browser.evaluate<string>(row("Moved")), /^seed 2: added: wave 0\.5 s/);
+  test("with several tries the line is about the one on show, also in the newest version", async () => {
+    const opensAndTells = async (model: string, moved: string, count: string) => {
+      const shown = "decodeURIComponent(document.querySelector('.asset-hero [data-model]').dataset.model)";
+      assert.match(await browser.evaluate<string>(shown), new RegExp(`${model}/model\\.glb`));
+      assert.equal(await browser.evaluate(row("Moved")), moved);
+      assert.match(await browser.evaluate<string>(small(TWO_TRIES)), new RegExp(`· ${count}$`));
+    };
+    const openTries = async (query = "") => {
+      await browser.viewport(LAPTOP);
+      await browser.open(`${assets}?type=3d&asset=${TRIED}&version=${TWO_TRIES}${query}`, viewsLoaded(1));
+    };
+    const SECOND = "seed 3: same: walk 1.0 s, idle 2.0 s";
+    await openTries();
+    await opensAndTells("r1-1", "seed 2: added: wave 0.5 s · same: walk 1.0 s, idle 2.0 s", "2 to 3 clips");
+    await openTries(`&model=${encodeURIComponent(`${TRIED}/move/r1-2/model.glb`)}`);
+    await opensAndTells("r1-2", SECOND, "2 to 3 clips");
+
+    const manifest = join(store, TRIED, "manifest.json");
+    const kept = readFileSync(manifest, "utf8");
+    const { "r1-3": _after, ...rounds } = JSON.parse(kept).rounds;
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(kept), rounds }));
     const model = join(store, FIRST_TRY);
     const whole = readFileSync(model);
-    rmSync(model);
     try {
-      await browser.open(address, viewsLoaded(1));
-      assert.match(await browser.evaluate<string>(small(TWO_TRIES)), /· 2 clips$/);
-      assert.equal(await browser.evaluate(row("Moved")), "seed 3: same: walk 1.0 s, idle 2.0 s");
+      await openTries();
+      await opensAndTells("r1-2", SECOND, "2 to 3 clips");
+      rmSync(model);
+      await openTries();
+      await opensAndTells("r1-2", SECOND, "2 clips");
     } finally {
       writeFileSync(model, whole);
+      writeFileSync(manifest, kept);
     }
   });
 

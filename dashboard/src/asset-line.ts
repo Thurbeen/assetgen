@@ -29,7 +29,7 @@ type ShownPreview = { address: string; tag: SmallPreview["tag"] | null } & Parti
 export type PlacedTry = Try & WithClips & { place: Place; small: ShownPreview | null; says?: string };
 export type PlacedEntry = Omit<LineEntry, "results"> & {
   results: (Omit<VersionResult, "tries"> & { tries: PlacedTry[] })[];
-  moved: MovedSince | null;
+  moved: MovedSince[];
 };
 export type AssetLine = Omit<VersionLine, "versions"> & { versions: PlacedEntry[] };
 
@@ -59,7 +59,7 @@ function placed(placing: Placing, kind: VersionResult["kind"], file: Try): Place
 }
 
 function withWhatMoved(entries: Omit<PlacedEntry, "moved">[], { clipsOf }: Placing): PlacedEntry[] {
-  const told: PlacedEntry[] = entries.map((entry) => ({ ...entry, moved: null }));
+  const told: PlacedEntry[] = entries.map((entry) => ({ ...entry, moved: [] }));
   return told.map((entry, index) => ({ ...entry, moved: movedIn(entry, told.slice(0, index), clipsOf) }));
 }
 
