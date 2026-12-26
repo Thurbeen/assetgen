@@ -298,6 +298,11 @@ const FOUND_BY_REVIEWS: Case[] = [
     outcome: "in doubt",
   },
   {
+    shape: "only a model that was sent back",
+    runs: [old([failed("sculpt", CURRENT)]), later(CURRENT, { refused: true } as object)],
+    outcome: "offered",
+  },
+  {
     shape: "a model of another version, and an earlier one of the current picture",
     runs: [
       run("earlier", [model("earlier", "mesh", CURRENT, { ended_at: "2025-12-30" })]),
@@ -370,3 +375,40 @@ test("what main holds back is in doubt at least, whatever else the new rule find
   const ruled = { ...job, isOfferedInAnyCase: true as const };
   assert.equal(neverOfferedAgainstTheFirstRule(ruled, runs, ["newer"]).outcome, "to make");
 });
+
+const NAMED: { shape: string; runs: Run[]; names: string }[] = [
+  {
+    shape: "a job of an older picture names the newest model, whatever its picture",
+    runs: [
+      old([failed("sculpt", OLDER)]),
+      run("first", [model("first", "mesh", CURRENT)]),
+      run("second", [model("second", "mesh", OLDER)]),
+    ],
+    names: "second",
+  },
+  {
+    shape: "a job of the current picture names the newest model that may be of its version",
+    runs: [
+      old([failed("sculpt", CURRENT)]),
+      run("first", [model("first", "mesh", BESIDE)]),
+      run("second", [model("second", "mesh", BESIDE)]),
+      run("third", [model("third", "mesh", OLDER)]),
+    ],
+    names: "second",
+  },
+  {
+    shape: "a model at the same place in its batch is named before a newer one at another place",
+    runs: [
+      old([failed("sculpt", CURRENT)]),
+      run("first", [model("first", "mesh", BESIDE)]),
+      run("second", [step("trim", {}), model("second", "mesh", BESIDE)]),
+    ],
+    names: "first",
+  },
+];
+
+for (const { shape, runs, names } of NAMED)
+  test(shape, () => {
+    const report = { assets: [{ id: "lamp", kind: "prop", runs }] };
+    assert.deepEqual(successorsOf(report, store, { picturesOf: () => DRAWN }).get("old"), { maybe_by: [names] });
+  });

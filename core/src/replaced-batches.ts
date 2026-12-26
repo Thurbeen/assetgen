@@ -170,13 +170,17 @@ function judgeRun(
         outcome: "to make",
         ...(isARedoAskedForSince(missing) ? { isOfferedInAnyCase: true } : {}),
       };
+    const isARedo = isARedoAskedForSince(missing);
     const takesTheCurrent = meets(picturesTaken(missing), drawn.current);
     const takesOnlyTheCurrent = takesTheCurrent && !takesAnOlderPicture(missing, drawn);
-    const maybeOfThisVersion = modelsNotKnownToBeEarlier.filter(
+    const notKnownToBeOfOthers = modelsNotKnownToBeEarlier.filter(
       ({ step }) => !comesOnlyFromOtherVersions(step, runs, drawn),
     );
-    const isNamed = !takesOnlyTheCurrent || maybeOfThisVersion.some(({ step }) => step === newestUnused.step);
-    const newest = isNamed ? newestUnused : (maybeOfThisVersion.at(-1) ?? newestUnused);
+    const maybeTheMissingOne = notKnownToBeOfOthers.filter(
+      ({ step, run: other }) => isAccepted(other, step) && !used.has(step),
+    );
+    const isNamed = !takesOnlyTheCurrent || maybeTheMissingOne.some(({ step }) => step === newestUnused.step);
+    const newest = isNamed ? newestUnused : (maybeTheMissingOne.at(-1) ?? newestUnused);
     const comparedPictures = (): PicturesCompared => {
       const [own, pictures] = [picturesTaken(missing), picturesTaken(newest.step)];
       if (!pictures.length || !own.length) return "unknown";
@@ -187,9 +191,8 @@ function judgeRun(
     return {
       asset,
       missing,
-      ...(isARedoAskedForSince(missing) || (takesOnlyTheCurrent && !maybeOfThisVersion.length)
-        ? { outcome: "to make", isOfferedInAnyCase: true }
-        : { outcome: "in doubt" }),
+      outcome: isARedo || (takesOnlyTheCurrent && !maybeTheMissingOne.length) ? "to make" : "in doubt",
+      ...(isARedo || (takesOnlyTheCurrent && !notKnownToBeOfOthers.length) ? { isOfferedInAnyCase: true } : {}),
       later: { batch: newest.batch, step: newest.step },
       pictures: comparedPictures(),
       takesTheCurrent,

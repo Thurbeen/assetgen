@@ -498,6 +498,23 @@ describe("a job of the current picture beside a later model of an older one", ()
     assert.equal(stepsReport(world.store).made_again.old, undefined);
   });
 
+  test("stays on offer when the later model of the current picture stands for another missing job", () => {
+    const world = makeWorld();
+    const [older, current] = [paint(world, "art"), paint(world, "art-2")];
+    const params = {
+      sculpt: { files: ["a.glb"], fail_in_round: "old" },
+      hull: { files: ["h.glb"], fail_in_round: "old" },
+    };
+    const inputs = { sculpt: { "picture.png": current }, hull: { "picture.png": current } };
+    make(world, "old", [{ id: "lantern", kind: "prop", params, inputs }], [stage("sculpt"), stage("hull")]);
+    make(world, "newer", pinned("sculpt", { "picture.png": current }, { files: ["b.glb"] }), [stage("sculpt")]);
+    make(world, "other", pinned("mesh", { "picture.png": older }, { files: ["c.glb"] }), [stage("mesh")]);
+    assert.equal(stepsReport(world.store).made_again.old, undefined, "nobody made the hull");
+    const had = started(world).length;
+    run(world, "old");
+    assert.ok(started(world).slice(had).join().includes("hull"));
+  });
+
   test("is in doubt once a model of the current picture that was sent back is made again, and the text names it", () => {
     const world = makeWorld();
     const [older, current] = [paint(world, "art"), paint(world, "art-2")];
