@@ -243,6 +243,96 @@ describe("gate 1 on the dashboard", () => {
   });
 });
 
+describe("where Review goes after a pick that had no answer", {
+  skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  const assets = ["fan", "kettle", "lamp", "mug"];
+  let browser: Browser;
+  let base: string;
+  let server: ChildProcess;
+  const holder = (asset: string) => `.inbox-detail [data-asset="${asset}"]`;
+  const buttons = (asset: string) => `document.querySelector('${holder(asset)} [data-action="step-pick"]')`;
+  const picksOf = async (asset: string) =>
+    (
+      (await (await fetch(`${base}/p/demo/api/steps`)).json()) as { assets: { id: string; picks?: object[] }[] }
+    ).assets.find(({ id }) => id === asset)?.picks?.length ?? 0;
+  const goTo = async (asset: string) => {
+    await browser.evaluate(`document.querySelector('.rv-film [data-asset="${asset}"]').click()`);
+    await browser.until(buttons(asset), `the designs of ${asset}`);
+  };
+  const pickOf = async (asset: string) => {
+    await browser.evaluate(`${buttons(asset)}.click()`);
+    await browser.confirm("the pick");
+  };
+  const openWith = async (asset: string, answer: string) => {
+    await browser.open(`${base}/p/demo/review?asset=${asset}`, buttons(asset));
+    await browser.evaluate(`{
+      const real = window.fetch;
+      window.picks = 0;
+      window.fetch = (url, options) => {
+        const send = () => real(url, options);
+        if (options?.method !== "POST" || !String(url).endsWith("/api/designs/pick")) return send();
+        window.picks += 1;
+        return (${answer})(window.picks, send);
+      };
+    }`);
+  };
+  const again = (asset: string) => `document.querySelector('${holder(asset)} .unanswered button')`;
+
+  before(async () => {
+    const world = makeWorld();
+    for (const asset of assets) assert.equal(addBatch(world, previewed(world, asset)).code, 0);
+    cli(world, "run");
+    writeJson(join(world.store, "_pipeline", "settings.json"), RENTALS_ON);
+    ({ base, server } = await serve(world, { batch_a: BATCH_A }));
+    browser = await Browser.launch(findChromium() as string);
+  });
+
+  after(async () => {
+    await browser?.close();
+    server?.kill();
+  });
+
+  test("a pick whose answer was lost is stored once when tried again, and the page moves on", async () => {
+    await openWith("fan", "(n, send) => n > 1 ? send() : send().then(() => Promise.reject(new TypeError('offline')))");
+    await pickOf("fan");
+    await browser.until("document.querySelector('.toast.error button')", "the message");
+    await browser.evaluate(`document.querySelector('${holder("fan")} textarea').focus()`);
+    await browser.type("rounder blades");
+    await browser.evaluate("document.querySelector('.toast.error button').click()");
+    await browser.until(
+      `!${buttons("fan")} && document.querySelector('.inbox-detail [data-action="step-pick"]')`,
+      "the next designs",
+    );
+    assert.equal(await picksOf("fan"), 1);
+    const told = await browser.evaluate<string>("document.querySelector('.toasts').textContent");
+    assert.match(told, /note was not sent: “rounder blades”/);
+  });
+
+  test("the page does not move on to an image that was decided meanwhile", async () => {
+    await openWith(
+      "mug",
+      `(n, send) => n === 1
+        ? Promise.reject(new TypeError("offline"))
+        : n === 2
+          ? new Promise((resolve) => { window.answerSecond = () => resolve(send()); })
+          : send()`,
+    );
+    await goTo("lamp");
+    await pickOf("lamp");
+    await browser.until(again("lamp"), "the words beside the designs");
+    await goTo("mug");
+    await pickOf("mug");
+    await browser.until("window.answerSecond", "the second pick");
+    await browser.evaluate("document.querySelector('.toast.error button').click()");
+    for (let i = 0; (await picksOf("lamp")) === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
+    await browser.until("!document.querySelector('.toast.error')", "the first answer");
+    assert.equal(await browser.evaluate(`Boolean(${buttons("mug")})`), true, "the page stays where the person is");
+    await browser.evaluate("window.answerSecond()");
+    await browser.until(buttons("kettle"), "the only designs left");
+  });
+});
+
 describe("gate 1 after the designs were drawn again", () => {
   let world: World;
   let base: string;
@@ -304,8 +394,22 @@ describe("gate 1 after the designs were drawn again", () => {
       }))()`);
       assert.deepEqual(seen.picks, ["r1-2/1", "r1-2/2", "r1-2/3", "r1/1", "r1/2", "r1/3"]);
       assert.deepEqual(seen.labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
+      await browser.evaluate(`{
+        const real = window.fetch;
+        window.clicks = [];
+        window.fetch = (url, options) => {
+          if (options?.method !== "POST" || !String(url).endsWith("/api/designs/pick")) return real(url, options);
+          window.clicks.push(options.headers["Decision-Id"]);
+          return window.clicks.length > 1 ? real(url, options) : Promise.reject(new TypeError("offline"));
+        };
+      }`);
       await browser.evaluate(`document.querySelector('${buttons}[data-round="r1-2"][data-design="2"]').click()`);
       await browser.confirm("the pick");
+      const again = "document.querySelector('.inbox-detail [data-asset=vase] .unanswered button')";
+      await browser.until(again, "the words beside the designs");
+      assert.equal(await browser.evaluate(`document.querySelectorAll('${buttons}:not(:disabled)').length`), 0);
+      await browser.evaluate(`${again}.click()`);
+      assert.equal(await browser.evaluate("window.clicks.length === 2 && new Set(window.clicks).size"), 1);
       for (let i = 0; pinnedOf("vase").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(pinnedOf("vase"), ["preview/r1-2/design-2.png"]);
     } finally {

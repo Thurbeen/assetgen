@@ -364,7 +364,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
     await mouse("mousePressed");
     await browser.evaluate(`${anotherFilter}.click()`);
     await mouse("mouseReleased");
-    await browser.until(`${done}.getAttribute("aria-pressed") === "true"`, "the pressed filter");
+    await browser.until(`${done}?.getAttribute("aria-pressed") === "true"`, "the pressed filter");
   });
 
   test("Provenance opened just before the page redraws stays open", async () => {
