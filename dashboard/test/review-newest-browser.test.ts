@@ -93,6 +93,11 @@ describe("Review leaves replaced versions out, and takes new ones in while it is
       await browser.viewport(viewport);
       assert.equal(await browser.evaluate("document.documentElement.scrollWidth"), viewport.width);
     }
+    for (const show of ["missing", "replaced"]) {
+      await browser.open(page(`/review?show=${show}&type=2d`), "document.querySelector('.rv-row')");
+      const listed = (await names(".rv-row")).length;
+      assert.match(await text('.rv-types [data-value="2d"]'), new RegExp(`\\b${listed}$`), show);
+    }
     writeFileSync(path, bytes);
     await browser.open(page("/review"), "document.querySelector('.inbox-item, .rv-tile')");
     assert.equal(await text(".rv-missing"), "");

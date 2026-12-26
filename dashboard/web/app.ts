@@ -6643,8 +6643,9 @@ function leftOut(): string {
 }
 
 function replacedList(isOfMissing: boolean): string {
+  const isListed = (item: ReplacedImage) => isMissing(item) === isOfMissing;
   const rows = replacedItems()
-    .filter((item) => isMissing(item) === isOfMissing)
+    .filter(isListed)
     .map((item) =>
       replacedRow(item, {
         picture: rowPicture(inboxPictures(item)[0]?.path ?? null, item.preview),
@@ -6657,7 +6658,7 @@ function replacedList(isOfMissing: boolean): string {
     ? `${rows.length} without ${rows.length === 1 ? "its file" : "their files"}. Bring the file back and it asks again, or open it and ask for a redo.`
     : `${rows.length} ${rows.length === 1 ? "result" : "results"} left out, newest first. None is approved or rejected.`;
   const label = isOfMissing ? "Results without a file" : "Results left out";
-  return `${head(`<p class="rv-counts">${says}</p>`)}<div class="rv-switches">${reviewTypes(everythingLeftOut())}${back}</div>${rows.length ? listRows(label, rows) : ""}`;
+  return `${head(`<p class="rv-counts">${says}</p>`)}<div class="rv-switches">${reviewTypes(everythingLeftOut().filter(isListed))}${back}</div>${rows.length ? listRows(label, rows) : ""}`;
 }
 
 function inboxView(): string {
