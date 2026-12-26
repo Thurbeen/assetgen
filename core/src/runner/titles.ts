@@ -4,8 +4,10 @@ export const RERUN = ".rerun-";
 const MODEL_ADDED = "Model added";
 const MOST_NAMED = 3;
 
-const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-export const dayOf = (at: string): string => dayFormat.format(new Date(at));
+const DAY = { day: "numeric", month: "short" } as const;
+const localDayFormat = new Intl.DateTimeFormat("en-GB", DAY);
+const sameDayInEveryZone = new Intl.DateTimeFormat("en-GB", { ...DAY, timeZone: "UTC" });
+export const dayOf = (at: string): string => localDayFormat.format(new Date(at));
 
 type Origin = Batch["stages"][number]["origin"];
 
@@ -39,7 +41,7 @@ export function regenerateTitle(assets: string[], comment: string): string {
 }
 
 function* tellingApart(title: string, addedAt: string) {
-  const dated = `${title}, ${dayOf(addedAt)}`;
+  const dated = `${title}, ${sameDayInEveryZone.format(new Date(addedAt))}`;
   yield title;
   yield dated;
   for (let n = 2; ; n += 1) yield `${dated} (${n})`;

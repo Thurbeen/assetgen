@@ -238,7 +238,7 @@ const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
 const YEAR_MONTH_DAY = "sv-SE";
-const localDay = (time: Date) => time.toLocaleDateString(YEAR_MONTH_DAY);
+export const localDay = (time: Date) => time.toLocaleDateString(YEAR_MONTH_DAY);
 
 function clock(at: string, now: Date): string {
   const time = new Date(at);

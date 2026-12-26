@@ -4,6 +4,7 @@ import type { RegenerateRequest } from "../../core/src/schema/regenerate.ts";
 import type { SettingChange } from "../../core/src/setting-changes.ts";
 import { costLines } from "./dry-run.ts";
 import type { PlannedAsset, QueuedBatch, Regenerated } from "./regenerate.ts";
+import { localDay } from "./status.ts";
 import { arrow, LONGEST_VALUE, valueText } from "./version-lines.ts";
 
 const SAYS = {
@@ -62,5 +63,5 @@ export const requestLine = ({ id, assets, comment, from, version, asked_by, aske
     `"${comment}"`,
     ...(version === undefined ? [] : [`from Version ${version}`]),
     ...(from === undefined ? [] : [`starting at ${from}`]),
-    `asked by ${asked_by}, ${asked_at.slice(0, 10)}`,
+    `asked by ${asked_by}, ${localDay(new Date(asked_at))}`,
   ].join("  ");
