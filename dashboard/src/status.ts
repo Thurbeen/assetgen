@@ -237,10 +237,13 @@ const HEADING_WIDTH = 22;
 const row = (heading: string, text: string) => `${heading.padEnd(HEADING_WIDTH)}${text}`;
 const firstLine = (text: string) => text.trim().split("\n")[0] ?? "";
 
+const YEAR_MONTH_DAY = "sv-SE";
+const localDay = (time: Date) => time.toLocaleDateString(YEAR_MONTH_DAY);
+
 function clock(at: string, now: Date): string {
   const time = new Date(at);
   const hours = time.toTimeString().slice(0, 5);
-  return time.toDateString() === now.toDateString() ? hours : `${time.toISOString().slice(0, 10)} ${hours}`;
+  return localDay(time) === localDay(now) ? hours : `${localDay(time)} ${hours}`;
 }
 
 const NO_APPROVAL = "no approval asked";

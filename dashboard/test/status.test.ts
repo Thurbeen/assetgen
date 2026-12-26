@@ -25,7 +25,7 @@ import {
 } from "../../core/test/rental/support.ts";
 import { addBatch, cli as coreCli } from "../../core/test/runner/support.ts";
 import { FAKE_QUADWILD, retopoBatch } from "../../core/test/stages/retopo-batch.ts";
-import type { Status } from "../src/status.ts";
+import { type Status, statusLines } from "../src/status.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 const DESIGNS = ["design-1.png", "design-2.png", "design-3.png"];
@@ -378,6 +378,23 @@ function rentalProject(): Side {
   writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
   return { world, config };
 }
+
+for (const { where, zone, since, shown } of [
+  { where: "east", zone: "Asia/Tokyo", since: "2026-03-04T15:30:00Z", shown: "2026-03-05 00:30" },
+  { where: "west", zone: "Pacific/Honolulu", since: "2026-03-05T09:30:00Z", shown: "2026-03-04 23:30" },
+])
+  test(`a time of an earlier day has the date of its own zone, ${where} of UTC`, (t) => {
+    const found = statusOf(projectWithRules());
+    const { TZ } = process.env;
+    t.after(() => {
+      if (TZ === undefined) delete process.env.TZ;
+      else process.env.TZ = TZ;
+    });
+    process.env.TZ = zone;
+    const running = [{ batch: "b1", asset: "lantern", stage: "shape", on: "this machine", since }];
+    const lines = statusLines({ ...found, running }, new Date("2026-03-07T12:00:00Z")).join("\n");
+    assert.match(lines, new RegExp(`lantern shape, on this machine since ${shown}\\n`));
+  });
 
 describe("thurcast status keeps what the provider answered", () => {
   test("a batch the provider refused says why and how to try again, and trying again rents and is counted", async (t) => {
