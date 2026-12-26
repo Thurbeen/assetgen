@@ -18,7 +18,9 @@ npm run test:klein     # needs `uv sync --locked` in workers/klein
 node src/cli.ts init --store ~/assets                   # mark an empty folder as a runner store
 node src/cli.ts queue add batch.json --store ~/assets   # check a batch and queue it
 node src/cli.ts queue --store ~/assets                  # the batches and their states
-node src/cli.ts run --store ~/assets [--batch NAME]     # run every job that can start
+node src/cli.ts run --store ~/assets                    # start nothing: list what is ready and its cost
+node src/cli.ts run --batch NAME --store ~/assets       # run every job of one batch that can start
+node src/cli.ts run --all --store ~/assets              # run every ready batch that rents nothing
 node src/cli.ts run --dry-run --store ~/assets          # what a run would rent and its projected cost
 node src/cli.ts rentals --store ~/assets                # rental spend against the ceiling
 node src/cli.ts rentals watchdog --store ~/assets       # delete rented instances that outlived their batch
@@ -35,8 +37,24 @@ Each takes `--json`. `--store` defaults to `THURCAST_STORE`.
 | 1 | a job failed, a batch was refused, a rented instance was refused, was lost with work left or could not be deleted, or the store is not the runner's |
 | 2 | wrong usage, or the store is not a folder |
 | 3 | the command itself failed |
+| 4 | `run` named no batch: it listed the ready batches and started nothing |
 
 `run` works through the queue once and ends. Running it again is always safe: it continues where the last run stopped. There is no time limit per job.
+
+### Which batches a run starts
+
+| Command | Starts |
+| --- | --- |
+| `run` | nothing; it lists the ready batches and exits 4 |
+| `run --batch NAME` | that batch, also when it rents, under the [checks of a rental](rental.md#a-rented-batch-starts-by-its-name) |
+| `run --all` | every ready batch with no rented stage; it names the ready ones that rent and leaves them out |
+
+`thurcast batch run`, `thurcast batch run BATCH` and `thurcast batch run --all` do the same. A name together with `--all` is wrong usage (exit 2). A batch on hold or stopped is neither listed nor started, with or without its name, until it is resumed. `--dry-run` without a name still plans every queued batch, and with `--all` only those that rent nothing.
+
+With `--json`, `started` tells the two answers apart:
+
+- **Listed, exit 4:** `{"started": false, "ready": [...], "projected_cost": 0.18, "next": {"one": "...", "all_local": "..."}}`. Each entry of `ready` has `batch`, `title`, `jobs` (those that can start now), `where` (the places its steps run), `rents`, `projected_cost`, `problem` (why a run would refuse it, else `null`) and `command`, which starts it. `projected_cost` is `null` when no price is known, and the total leaves that batch out.
+- **Started, exit 0 or 1:** the report of the run with `"started": true`. With `--all` it also has `left`, the ready batches that rent, in the shape of `ready`.
 
 ## A batch
 

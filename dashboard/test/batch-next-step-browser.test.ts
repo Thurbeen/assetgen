@@ -224,15 +224,21 @@ for (const size of sizes)
     await shot(`dialog-${size.name}`);
     assert.match(await browser.evaluate<string>(textOf(held)), /b2.*1 job.*Release/s);
     await browser.evaluate(`${held}.querySelector("button").click()`);
-    await browser.until(`document.querySelector('dialog[open].start-run') && !${held}`, "the plan with both");
-    assert.match(
-      await browser.evaluate<string>(textOf(`document.querySelector('dialog[open] .start-run-queue')`)),
-      /2 jobs of 2 batches can start now/,
-    );
+    const rented = `document.querySelector('dialog[open] .start-run-rented')`;
+    await browser.until(rented, "both released batches, each with its own start");
+    assert.match(await browser.evaluate<string>(textOf(rented)), /Shape for anvil.*Shape for lantern/s);
+    await shot(`rented-${size.name}`);
     const wider = await browser.evaluate<boolean>(`document.documentElement.scrollWidth > innerWidth`);
     assert.equal(wider, false);
+    await browser.evaluate(`${rented}.querySelector('[data-batch="b1"]').click()`);
+    await browser.until(`document.querySelector('dialog[open] .start-run-estimate')`, "the plan of one batch");
+    assert.match(
+      await browser.evaluate<string>(textOf(`document.querySelector('dialog[open] .start-run-queue')`)),
+      /1 job of 1 batch can start now/,
+    );
     await browser.evaluate(`document.querySelector('dialog[open].start-run button[value="ok"]').click()`);
-    await browser.until(`!${ROW}`, "both batches to end");
+    await browser.until(`!${ROW}`, "the named batch to end");
+    assert.ok(await browser.evaluate(`Boolean(${rowOf("b2")})`), "the other batch still waits");
   });
 
 test("a machine that starts is shown as running, and one that ended before its first job with its cost", {

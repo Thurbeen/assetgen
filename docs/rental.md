@@ -68,6 +68,14 @@ A provider is one adapter in `core/src/rental/registry.ts`, implementing the por
 
 With rentals disabled or no ceiling, `queue add` accepts a batch with a rented stage, so you can dry-run it, and `run` refuses it and names the missing setting.
 
+## A rented batch starts by its name
+
+A batch with a rented stage starts only when it is named, one name per run: `thurcast batch run BATCH`, `run --batch NAME`, or its own **Start only this** in the page's Start a run dialog. The expected cost, the hold, the agent cap, the allowance and the ceilings are checked as below.
+
+- Without a name, `batch run` starts nothing. It lists each ready batch with what it would rent and the total, and exits 4 ([the answer](runner.md#which-batches-a-run-starts)).
+- `batch run --all` starts only batches with no rented stage, and names the ready ones that rent with the command for each. No word starts several rented batches.
+- `POST /api/runs/start` without `batch` does what `--all` does.
+
 ## Estimates and the agent cap
 
 Before a run starts, `estimate` in `core/src/estimate.ts` says where it runs (local or rented GPU), how long it takes and what it costs. It reads only the store's history: the duration of a stage is the median of the last 10 runs of the same stage and worker in `_pipeline/events.jsonl`, from `stage.running` to `stage.produced`; the rented cost is the median start-up cost (billed seconds before the worker answered) plus the assets times the median cost per job of the rest, over the last 10 deleted instances of that worker and stage. A stage whose worker is not known yet has no history. With no runs to read, the estimate says "no history yet" and gives no number. A local run costs 0. The dashboard and the CLI share this rule.
@@ -273,7 +281,7 @@ Every instance is named `thurcast-<store id>-<batch>-<worker>-<time>`, and its r
 ## The dry run
 
 ```sh
-node src/cli.ts run --dry-run --store ~/assets [--batch NAME]
+node src/cli.ts run --dry-run --store ~/assets [--batch NAME | --all]
 ```
 
 It prints, per batch and worker, the instance it would create, the projected seconds and cost, and what is already spent of the ceiling. It reads prices from `rentals.prices`, else from `price_per_hour` in the worker's `rental` block, and asks the provider nothing, so it works with rentals disabled. A GPU type neither lists is an error.

@@ -84,7 +84,14 @@ const post = (base: string, body: unknown, headers: Record<string, string> = asP
 
 const sorted = (values: string[]) => [...values].sort();
 
-type Dialog = { text: string; stages: string[]; confirm: boolean; refusal: string; estimate: string };
+type Dialog = {
+  text: string;
+  stages: string[];
+  confirm: boolean;
+  refusal: string;
+  estimate: string;
+  rented: string[];
+};
 
 const readDialog = `(() => {
   const dialog = document.querySelector('dialog[open].start-run');
@@ -94,6 +101,7 @@ const readDialog = `(() => {
     confirm: !dialog.querySelector('button[value="ok"]').disabled,
     refusal: dialog.querySelector('.start-run-refusal')?.textContent ?? '',
     estimate: dialog.querySelector('.start-run-estimate')?.textContent ?? '',
+    rented: [...dialog.querySelectorAll('.start-run-rented li')].map((row) => row.textContent.replace(/\\s+/g, ' ').trim()),
   };
 })()`;
 
@@ -279,28 +287,44 @@ describe("Start a run", {
     });
   });
 
-  test("a rented batch with no known price cannot be started, and no estimate is shown", async () => {
+  test("a rented batch with no known price is listed so, and does not hold back the local one", async () => {
     const world = makeWorld();
     addBatch(world, rentedBatch("b1", ["anvil"]));
     addBatch(world, batch(world, "b2", ["barrel"], [stage("concept")]));
     withSettings(world, { prices: {} });
     const dialog = await dialogOf(world);
-    assert.equal(dialog.confirm, false);
-    assert.match(dialog.refusal, /the cost of batch b1 is not known/);
+    assert.equal(dialog.confirm, true);
+    assert.deepEqual(dialog.stages, ["concept 1 asset: barrel on this machine's GPU"]);
+    assert.match(dialog.rented.join(), /Shape for anvil 1 job, cost not known/);
     assert.equal(dialog.estimate, "");
   });
 
-  test("the estimate counts only the machines the run may rent", async () => {
+  test("two rented batches are never one start: each is listed with its cost and opens its own plan", async () => {
     const world = makeWorld();
     const [fits, tooDear] = [rentedBatch("fits", ["anvil"]), rentedBatch("dear", ["barrel"])];
     Object.assign(fits.workers["gpu"]?.rental ?? {}, { max_cost: 1 });
     Object.assign(tooDear.workers["gpu"]?.rental ?? {}, { gpu_type: "NVIDIA Dear 80" });
     for (const each of [fits, tooDear]) addBatch(world, each);
     withSettings(world, { prices: { [RTX_4090]: PRICE_PER_HOUR, "NVIDIA Dear 80": 1000 } });
-    const dialog = await dialogOf(world);
-    assert.equal(dialog.confirm, true);
-    assert.match(dialog.estimate, /about \$0\.09 estimated, limited to \$1\.00, at up to \$0\.89 per hour/);
-    assert.match(dialog.text, /batch dear rents no machine for shape: rentals\.ceiling/);
+    const { server, base } = await dashboardOn(world);
+    try {
+      const dialog = await openDialog(browser, base);
+      assert.equal(dialog.confirm, false);
+      assert.deepEqual(dialog.stages, []);
+      assert.equal(dialog.rented.length, 2);
+      assert.match(dialog.rented.join("\n"), /Shape for anvil 1 job, about \$0\.09/);
+      assert.match(dialog.rented.join("\n"), /Shape for barrel 1 job, about \$100\.00: .*ceiling/);
+      await browser.evaluate(`document.querySelector('[data-action="start-rented"][data-batch="fits"]').click()`);
+      await browser.until(`document.querySelector('dialog[open].start-run .start-run-estimate')`, "the plan of one");
+      const one = await browser.evaluate<Dialog>(readDialog);
+      assert.equal(one.confirm, true);
+      assert.deepEqual(one.stages, [`shape 1 asset: anvil on a rented ${RTX_4090}`]);
+      assert.deepEqual(one.rented, []);
+      assert.match(one.estimate, /about \$0\.09 estimated, limited to \$1\.00, at up to \$0\.89 per hour/);
+      await cancel(browser);
+    } finally {
+      server.kill();
+    }
   });
 
   test("a person's start says nothing of the agent cap, which does not hold it", async () => {
@@ -329,7 +353,7 @@ describe("Start a run", {
     await whileHeld(world.env.THURCAST_GPU_LOCK as string, async () => {
       const dialog = await dialogOf(world);
       assert.equal(dialog.confirm, false);
-      assert.match(dialog.refusal, /no job in the queue can start now/);
+      assert.match(dialog.refusal, /no job that runs on this computer can start now/);
     });
   });
 
@@ -398,7 +422,7 @@ describe("Start a run", {
     assert.equal(over.confirm, false);
     assert.match(over.refusal, /ceiling/);
     await cancel(browser);
-    const res = await post(rentedDashboard.base, {});
+    const res = await post(rentedDashboard.base, { batch: "b2" });
     assert.equal(res.status, 409);
     assert.match(((await res.json()) as { error: string }).error, /ceiling/);
     assert.equal(existsSync(join(rented.store, "_pipeline", "rentals")), false);

@@ -3,24 +3,17 @@ import { envVar } from "../../core/src/compat.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { machineRefusal, usd } from "../../core/src/estimate.ts";
 import { overCeiling } from "../../core/src/rental/budget.ts";
-import type { RentalSpec } from "../../core/src/rental/schema.ts";
 import { dryRun, type PlannedRental } from "../../core/src/rental/dry-run.ts";
-import { rentedGroupOf } from "../../core/src/rental/provisioner.ts";
+import { canStart, isStopped, placementOf, plansOf, whereItRuns, willRun } from "../../core/src/ready-batches.ts";
 import { agentCapOf } from "../../core/src/rental/settings.ts";
 import { rentalsReport } from "../../core/src/rentals-report.ts";
 import { GPU_LOCK_NAME, isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
-import {
-  applyReviews,
-  entryProblems,
-  loadManifests,
-  planBatch,
-  readReviews,
-  type StagePlan,
-} from "../../core/src/runner/plan.ts";
-import { assertRunnerStore, Refusal, stagesHeldAfter } from "../../core/src/runner/queue.ts";
+import { entryProblems, type StagePlan } from "../../core/src/runner/plan.ts";
+import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import { DEFAULT_VARIANT } from "../../core/src/runner/runner.ts";
 import type { Batch, QueueEntry } from "../../core/src/runner/schema.ts";
-import { executorOf, queueAsRun } from "../../core/src/runner/stage-settings.ts";
+import { queueAsRun } from "../../core/src/runner/stage-settings.ts";
+import { ALL_LOCAL, isAskedFor, type WhichBatches } from "../../core/src/runner/which-batches.ts";
 import type { Scope } from "./api.ts";
 import { machinePlan, type Spending, spendingOf } from "./machine-plan.ts";
 import type { PlannedStage } from "./runs.ts";
@@ -57,48 +50,20 @@ type BatchPlan = {
   usesTheGpu: boolean;
 };
 
-const PLACES = {
-  cpu: "on this machine's CPU",
-  auto: "on this machine's GPU or a rented one",
-  local: "on this machine's GPU",
-};
-
-const placeOf = (batch: Batch, stage: string) =>
-  executorOf(batch.stages.find((each) => each.stage === stage) as Batch["stages"][number]).place;
-
-function typesOf(spec: RentalSpec | undefined): string {
-  const others = spec?.fallback_gpus?.length ?? 0;
-  return `${spec?.gpu_type ?? "GPU"}${others ? ` or one of ${others} other ${others === 1 ? "type" : "types"}` : ""}`;
-}
-
-const willRun = (plan: StagePlan) =>
-  (plan.kind === "runnable" && !isStopped(plan)) || (plan.kind === "waiting" && !plan.blockedByFailure);
-
 function needsThisGpu({ batch, stage, asset }: StagePlan): boolean {
   const definition = batch.stages.find((each) => each.stage === stage);
   const ofAsset = batch.assets.find(({ id }) => id === asset)?.params[stage];
   const variant = String(ofAsset?.["variant"] ?? definition?.params["variant"] ?? DEFAULT_VARIANT);
   const usesVram = (batch.workers[definition?.worker ?? ""]?.variants[variant]?.min_vram_mib ?? 0) > 0;
-  return usesVram && ["local", "auto"].includes(placeOf(batch, stage));
-}
-
-const isStopped = (plan: StagePlan) => plan.kind === "runnable" && plan.previous?.state === "stopped";
-
-function plansOf(store: string, entry: QueueEntry): StagePlan[] {
-  const manifests = loadManifests(store, [entry]);
-  const { decisions } = applyReviews(store, manifests, readReviews(store));
-  const held = stagesHeldAfter(entry.batch);
-  return planBatch(store, entry.batch, manifests, decisions).filter((plan) => !held.has(plan.stage));
+  return usesVram && ["local", "auto"].includes(placementOf(batch, stage));
 }
 
 function stagesToStart(batch: Batch, plans: StagePlan[], labels: Labels): StageToStart[] {
-  const runnable = plans.filter((plan) => plan.kind === "runnable" && !isStopped(plan));
+  const runnable = plans.filter(canStart);
   return batch.stages.flatMap(({ stage }) => {
     const assets = [...new Set(runnable.filter((plan) => plan.stage === stage).map((plan) => plan.asset))];
     if (assets.length === 0) return [];
-    const place = placeOf(batch, stage);
-    const where = place === "rented" ? `on a rented ${typesOf(rentedGroupOf(batch, stage)?.spec)}` : PLACES[place];
-    return [{ batch: batch.name, stage, label: labels[stage] ?? stage, assets, where }];
+    return [{ batch: batch.name, stage, label: labels[stage] ?? stage, assets, where: whereItRuns(batch, stage) }];
   });
 }
 
@@ -158,9 +123,15 @@ function planOf(
   };
 }
 
-function entriesOf(scope: Scope, store: string, only: string | undefined, notQueuedYet: QueueEntry[]): QueueEntry[] {
+function entriesOf(
+  scope: Scope,
+  store: string,
+  only: WhichBatches | undefined,
+  notQueuedYet: QueueEntry[],
+): QueueEntry[] {
   const entries = queueAsRun(store, notQueuedYet);
-  if (only === undefined) return entries.filter(({ state }) => state !== "stopped");
+  if (typeof only !== "string")
+    return entries.filter(({ state, batch }) => state !== "stopped" && (!only || isAskedFor(batch, only)));
   const named = entries.filter(({ batch }) => batch.name === only);
   if (named.length === 0)
     throw new Refusal(`no batch named ${only} is in the queue: ${commandIn(scope, "batch list")} shows the batches`);
@@ -176,7 +147,14 @@ const RUNNER_WORKS = "another runner is working on this store: wait for it to en
 
 const sumOf = (rentals: PlannedRental[]) => rentals.reduce((sum, rental) => sum + rental.projected_cost, 0);
 
-export function dryRunOf(scope: Scope, only?: string, notQueuedYet: QueueEntry[] = []): DryRunReport {
+const nothingStarts = (only: WhichBatches | undefined): string => {
+  if (only === undefined) return "no job in the queue can start now";
+  return only === ALL_LOCAL
+    ? "no job that runs on this computer can start now"
+    : `no job of batch ${only} can start now`;
+};
+
+export function dryRunOf(scope: Scope, only?: WhichBatches, notQueuedYet: QueueEntry[] = []): DryRunReport {
   const store = storeOf(scope);
   assertRunnerStore(store);
   const entries = entriesOf(scope, store, only, notQueuedYet);
@@ -211,12 +189,10 @@ export function dryRunOf(scope: Scope, only?: string, notQueuedYet: QueueEntry[]
       : []),
     ...(gpuIsHeld ? [`${GPU_IS_HELD}${keepsMachines ? KEPT_MEANWHILE : ""}`] : []),
   ];
-  const nothingStarts =
-    only === undefined ? "no job in the queue can start now" : `no job of batch ${only} can start now`;
-  const idle = stages.length ? null : (stopped[0] ?? refusedOrOver[0] ?? unpriced[0] ?? nothingStarts);
+  const idle = stages.length ? null : (stopped[0] ?? refusedOrOver[0] ?? unpriced[0] ?? nothingStarts(only));
   return {
     dry_run: true,
-    batch: only ?? null,
+    batch: typeof only === "string" ? only : null,
     jobs: stages.reduce((sum, { assets }) => sum + assets.length, 0),
     stages,
     rentals,

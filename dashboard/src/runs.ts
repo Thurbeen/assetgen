@@ -9,10 +9,13 @@ import { RUN_STARTED_BY } from "../../core/src/run-starter.ts";
 import { isHeld, runnerLockName } from "../../core/src/runner/lock.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { MARKER, Refusal } from "../../core/src/runner/queue.ts";
+import { ALL_LOCAL, type WhichBatches } from "../../core/src/runner/which-batches.ts";
+import { leftOutOfAllLocal, type ReadyBatch } from "../../core/src/ready-batches.ts";
 import { type DryRunReport, dryRunOf } from "./dry-run.ts";
 import type { Config, Dashboard, AccessControl } from "./config.ts";
 import { audit, throttle } from "./access.ts";
 import { Refused } from "./review.ts";
+import { runCommandsIn } from "./lines.ts";
 import { stepsAndBatches } from "./steps.ts";
 
 export type PlannedStage = { stage: string; label: string; assets: string[]; where: string };
@@ -34,6 +37,7 @@ export type RunPlan = {
   problems: string[];
   refused: string | null;
   onHold: { batch: string; jobs: number }[];
+  by_name: ReadyBatch[];
 };
 
 function rentalEstimate(
@@ -63,7 +67,7 @@ function byStage(planned: DryRunReport["stages"]): PlannedStage[] {
   return [...stages.values()];
 }
 
-function planOrRefusal(dashboard: Dashboard, config: Config, only?: string): DryRunReport {
+function planOrRefusal(dashboard: Dashboard, config: Config, only: WhichBatches): DryRunReport {
   if (!existsSync(config.store))
     throw new Refused(
       409,
@@ -79,7 +83,7 @@ function planOrRefusal(dashboard: Dashboard, config: Config, only?: string): Dry
   }
 }
 
-export function runPlan(dashboard: Dashboard, config: Config, only?: string): RunPlan {
+export function runPlan(dashboard: Dashboard, config: Config, only: WhichBatches): RunPlan {
   const plan = planOrRefusal(dashboard, config, only);
   const refused = plan.would_refuse ?? plan.unpriced[0] ?? null;
   const onHold = stepsAndBatches(config)
@@ -93,6 +97,8 @@ export function runPlan(dashboard: Dashboard, config: Config, only?: string): Ru
     problems: plan.problems.filter((problem) => problem !== refused && !plan.not_for_an_agent.includes(problem)),
     refused,
     onHold,
+    by_name:
+      only === ALL_LOCAL ? leftOutOfAllLocal(config.store, runCommandsIn({ dashboard, config, env: process.env })) : [],
   };
 }
 
@@ -103,13 +109,13 @@ const LOCK_POLL_MS = 25;
 const LOG_LINES_SHOWN = 3;
 const LOGS_KEPT = 50;
 
-function batchRunArgv(dashboard: Dashboard, config: Config, stamp: string, only?: string): string[] {
+function batchRunArgv(dashboard: Dashboard, config: Config, stamp: string, only: WhichBatches): string[] {
   const batchRun = [
     process.execPath,
     CLI,
     "batch",
     "run",
-    ...(only === undefined ? [] : [only]),
+    only === ALL_LOCAL ? "--all" : only,
     "--wait-for-gpu",
     ...(dashboard.configFile ? ["--config", dashboard.configFile] : []),
     ...(dashboard.storeFromOutside ? ["--store", config.store] : ["--project", config.id]),
@@ -149,7 +155,7 @@ async function startDetached(
   dashboard: Dashboard,
   config: Config,
   who: string,
-  only?: string,
+  only: WhichBatches,
 ): Promise<{ log: string }> {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const log = runLog(process.env, stamp);
@@ -181,9 +187,10 @@ async function startDetached(
   return { log };
 }
 
-function batchNamedIn(body: unknown): string | undefined {
+function batchesAskedIn(body: unknown): WhichBatches {
   const { batch } = (body ?? {}) as { batch?: unknown };
-  if (batch === undefined || (typeof batch === "string" && batch !== "")) return batch;
+  if (batch === undefined) return ALL_LOCAL;
+  if (typeof batch === "string" && batch !== "") return batch;
   throw new Refused(400, "batch must be the name of a batch");
 }
 
@@ -199,7 +206,7 @@ export async function startRun(
     audit(control, who, "run-start", [], 1);
     throw new Refused(403, `only a person starts a run, on the dashboard page; refused for ${agentTask}`);
   }
-  const only = batchNamedIn(body);
+  const only = batchesAskedIn(body);
   const plan = runPlan(dashboard, config, only);
   if ((body as { dry_run?: unknown } | null)?.dry_run === true) return plan;
   throttle(control.actionsPerMinute);

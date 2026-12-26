@@ -134,7 +134,7 @@ function pngOf(png: Buffer) {
 }
 
 const run = (world: World) => {
-  const done = spawnSync(process.execPath, [CLI, "run", "--json", "--store", world.store], {
+  const done = spawnSync(process.execPath, [CLI, "run", "--all", "--json", "--store", world.store], {
     env: world.env,
     encoding: "utf8",
     timeout: BLENDER_RUN_TIMEOUT_MS,

@@ -3,6 +3,7 @@ import { stagesHeldAfter } from "../runner/queue.ts";
 import { Refusal } from "../runner/queue.ts";
 import type { QueueEntry } from "../runner/schema.ts";
 import { queueAsRun } from "../runner/stage-settings.ts";
+import { isAskedFor, type WhichBatches } from "../runner/which-batches.ts";
 import {
   batchLimitName,
   type GpuChoice,
@@ -46,14 +47,15 @@ const isLookedForFirst = ({ id, deleted_at }: RentalInstance) => id === null && 
 
 export function dryRun(
   store: string,
-  only?: string,
+  only?: WhichBatches,
   notQueuedYet: QueueEntry[] = [],
 ): { report: DryRun; lines: string[] } {
   const rentals = readSettings(store).rentals;
-  const entries = queueAsRun(store, notQueuedYet).filter((entry) =>
-    only === undefined ? entry.state !== "stopped" : entry.batch.name === only,
+  const entries = queueAsRun(store, notQueuedYet).filter(
+    ({ state, batch }) =>
+      (typeof only === "string" || state !== "stopped") && (only === undefined || isAskedFor(batch, only)),
   );
-  if (only !== undefined && entries.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);
+  if (typeof only === "string" && entries.length === 0) throw new Refusal(`no batch named ${only} is in the queue`);
   for (const entry of entries) {
     const problems = entryProblems(store, entry.batch, { rentalGate: false });
     if (problems.length) throw new Refusal(`batch ${entry.batch.name} is refused: ${problems.join("; ")}`);

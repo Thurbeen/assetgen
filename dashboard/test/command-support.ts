@@ -2,15 +2,24 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { makeWorld, tempDir, type World } from "../../core/test/runner/support.ts";
+import { batchesToRun, makeWorld, tempDir, type World } from "../../core/test/runner/support.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 
 const CLI = join(import.meta.dirname, "..", "src", "launch.mjs");
 
 export type Side = { world: World; config: string };
 
+export function withItsBatches(store: string, args: string[]): string[] {
+  const at = args.findIndex((arg, index) => arg === "batch" && args[index + 1] === "run") + 2;
+  const next = args[at];
+  if (at === 1 || (next !== undefined && !next.startsWith("--"))) return args;
+  if (args.includes("--all") || args.includes("--dry-run")) return args;
+  const chosen = batchesToRun(store);
+  return [...args.slice(0, at), "all" in chosen ? "--all" : chosen.batch, ...args.slice(at)];
+}
+
 export function thurcast(at: Side, ...args: string[]) {
-  const done = spawnSync(process.execPath, [CLI, "--config", at.config, ...args], {
+  const done = spawnSync(process.execPath, [CLI, "--config", at.config, ...withItsBatches(at.world.store, args)], {
     env: at.world.env,
     encoding: "utf8",
     timeout: 300_000,

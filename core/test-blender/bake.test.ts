@@ -96,7 +96,7 @@ before(
     assert.equal(addBatch(world, orbBatch("unwrapped", "orb", "uvs/unwrapped.glb")).code, 0);
     assert.equal(addBatch(world, orbBatch("bare", "bare-orb", "retopo/model.glb")).code, 0);
     assert.equal(addBatch(world, orbBatch("stray", "stray-orb", "uvs/unwrapped.glb", "stray_orb_model.py")).code, 0);
-    const done = spawnSync(process.execPath, [CLI, "run", "--json", "--store", world.store], {
+    const done = spawnSync(process.execPath, [CLI, "run", "--all", "--json", "--store", world.store], {
       env: world.env,
       encoding: "utf8",
       timeout: BAKE_RUN_TIMEOUT_MS,

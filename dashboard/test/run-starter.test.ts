@@ -50,7 +50,7 @@ async function dashboardOf(t: TestContext, world: World, env: NodeJS.ProcessEnv 
   return base;
 }
 
-const startOnThePage = (base: string, more: Record<string, string> = {}) =>
+const startOnThePage = (base: string, batch: string, more: Record<string, string> = {}) =>
   fetch(`${base}/api/runs/start`, {
     method: "POST",
     headers: {
@@ -60,7 +60,7 @@ const startOnThePage = (base: string, more: Record<string, string> = {}) =>
       Origin: base,
       ...more,
     },
-    body: "{}",
+    body: JSON.stringify({ batch }),
   });
 
 async function rentedWork(t: TestContext) {
@@ -74,7 +74,7 @@ async function rentedWork(t: TestContext) {
 
 function batchRun(world: World, env: NodeJS.ProcessEnv, ...more: string[]) {
   const config = configured(world);
-  return spawnSync(process.execPath, [CLI, "batch", "run", ...more, "--config", config, "--store", world.store], {
+  return spawnSync(process.execPath, [CLI, "batch", "run", "b1", ...more, "--config", config, "--store", world.store], {
     env: { ...world.env, ...env },
     encoding: "utf8",
     timeout: 60_000,
@@ -86,7 +86,7 @@ const asked = async (provider: Provider) => creations(await provider.state()).le
 test("a run a person starts on the page rents with the cap at 0, and its record names them", async (t) => {
   const { world, provider } = await rentedWork(t);
   const base = await dashboardOf(t, world);
-  const started = await startOnThePage(base);
+  const started = await startOnThePage(base, "b1");
   assert.equal(started.status, 200, await started.text());
   await until(() => Boolean(instanceRecords(world)[0]?.deleted_at), "the machine to be rented and deleted");
   assert.equal(await asked(provider), 1);
@@ -96,7 +96,7 @@ test("a run a person starts on the page rents with the cap at 0, and its record 
 test("a start whose request names a Fleet Task starts nothing", async (t) => {
   const { world, provider } = await rentedWork(t);
   const base = await dashboardOf(t, world);
-  assert.equal((await startOnThePage(base, { "x-thurcast-task": "crate-builder" })).status, 403);
+  assert.equal((await startOnThePage(base, "b1", { "x-thurcast-task": "crate-builder" })).status, 403);
   assert.equal(await asked(provider), 0);
 });
 
@@ -140,7 +140,7 @@ test("a worker and an event of a run started on the page do not see who started 
   const added = addBatch(world, batch(world, "b1", ["crate"], [stage("concept")], { workers }));
   assert.equal(added.code, 0, added.stderr);
   const base = await dashboardOf(t, world);
-  const started = await startOnThePage(base);
+  const started = await startOnThePage(base, "b1");
   assert.equal(started.status, 200, await started.text());
   await until(() => workerNotes(world).some(({ event }) => event === "end"), "the worker to end");
   await until(() => existsSync(seenByFleet), "an event to be published");
