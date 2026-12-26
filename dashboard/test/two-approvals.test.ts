@@ -397,6 +397,68 @@ describe("beside other gates", () => {
     cli(world, "run");
     return world;
   };
+  const picture = (name: string, file: string, gate: "owner" | "checks" = "owner", needs: string[] = []) =>
+    stage(name, { gate, needs, params: { files: [file] } });
+  const olderVersion = [picture("concept", "one.png")];
+  const joinsTheOlderOne = [
+    picture("concept", "one.png", "checks"),
+    picture("final", "final.png", "owner", ["concept"]),
+  ];
+  const game = model("game", "owner");
+  const designs = stage("preview", { gate: "owner", params: { files: ["design-1.png", "design-2.png"] } });
+
+  for (const [how, before, approved, later, asks] of [
+    ["in its version", [[drawn(), game]], "r1", [picture("final", "final.png")], "kettle r1 final"],
+    ["in its version, beside designs nobody picked", [[designs, game]], "r1", [drawn()], "kettle r1 concept"],
+    [
+      "in an older version, the newer one with an undecided picture",
+      [olderVersion, [picture("concept", "two.png"), game]],
+      "r1-2",
+      joinsTheOlderOne,
+      "kettle r1 final",
+    ],
+    [
+      "in an older version, the newer one with the same step",
+      [
+        olderVersion,
+        [picture("concept", "two.png", "checks"), picture("final", "two-final.png", "checks", ["concept"]), game],
+      ],
+      "r1-2",
+      joinsTheOlderOne,
+      "kettle r1 final",
+    ],
+  ] as const) {
+    test(`a picture drawn after the approved 3D result still asks: ${how}`, () => {
+      const world = makeWorld();
+      const run = (name: string, stages: Parameters<typeof batch>[3]) => {
+        assert.equal(addBatch(world, batch(world, name, ["kettle"], stages)).code, 0);
+        cli(world, "run");
+      };
+      for (const [index, stages] of before.entries()) run(`kettle-${index + 1}`, [...stages]);
+      run("kettle-later", [...later]);
+      const outputs = readManifestJson(world, "kettle").rounds[approved]?.stages.game?.outputs ?? {};
+      assert.equal(Object.keys(outputs).length, 1);
+      review(world, [{ asset: "kettle", round: approved, stage: "game", decision: "approved", outputs }]);
+      cli(world, "run");
+      assert.deepEqual(asked(configOf(world)), [asks]);
+    });
+  }
+
+  test("the picture to send back is the one drawn after the approved 3D result, not the designs nobody picked", () => {
+    const world = storeWith([designs, game]);
+    const approve = (stageName: string) => {
+      const outputs = readManifestJson(world, "kettle").rounds.r1?.stages[stageName]?.outputs ?? {};
+      assert.ok(Object.keys(outputs).length > 0);
+      review(world, [{ asset: "kettle", round: "r1", stage: stageName, decision: "approved", outputs }]);
+      cli(world, "run");
+    };
+    approve("game");
+    assert.equal(addBatch(world, batch(world, "kettle-later", ["kettle"], [drawn()])).code, 0);
+    cli(world, "run");
+    approve("concept");
+    assert.deepEqual(sentBack(world, "picture"), ["concept"]);
+  });
+
   const sentBack = (world: World, what: "picture" | "model") => {
     answer({ world, config: configFileOf(world) }, "review", "redo", "kettle", "--what", what, "--comment", "wider");
     return readReviews(world.store)

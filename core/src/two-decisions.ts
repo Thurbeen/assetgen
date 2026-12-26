@@ -56,22 +56,34 @@ export const modelThatAsks = ({ steps }: AssetVersion, gateOf: GateOf): VersionS
 export const resultIn3d = (version: AssetVersion, gateOf: GateOf): VersionStep | undefined =>
   modelThatAsks(version, gateOf) ?? modelOf(version);
 
-const holdsOneOf = ({ steps }: AssetVersion, results: StepOfRound[]) =>
-  steps.some((step) => !step.kept && results.some(isSame(step)));
+const startOf = ({ record }: VersionStep) => Date.parse(record.run?.started_at ?? "");
+
+function isDrawnAfter(picture: VersionStep, model: VersionStep, { steps }: AssetVersion): boolean {
+  const [drawn, made] = [startOf(picture), startOf(model)];
+  return Number.isNaN(drawn - made) ? steps.findIndex(isSame(picture)) > steps.findIndex(isSame(model)) : drawn > made;
+}
+
+const settles = (version: AssetVersion, approvedIn3d: StepOfRound[], picture: VersionStep) =>
+  version.steps.some((step) => !step.kept && approvedIn3d.some(isSame(step)) && !isDrawnAfter(picture, step, version));
 
 export function coveringVersion(
   versions: AssetVersion[],
   approvedIn3d: StepOfRound[],
   picture: StepOfRound,
 ): number | undefined {
-  const drawnIn = versions.find(({ steps }) => steps.some((step) => !step.kept && isSame(picture)(step)));
-  return (
-    drawnIn && versions.find((version) => version.number >= drawnIn.number && holdsOneOf(version, approvedIn3d))?.number
-  );
+  for (const { number, steps } of versions) {
+    const drawn = steps.find((step) => !step.kept && isSame(picture)(step));
+    if (drawn)
+      return versions.find((version) => version.number >= number && settles(version, approvedIn3d, drawn))?.number;
+  }
+  return undefined;
 }
 
 export const isCoveredInItsVersion = (
   versions: AssetVersion[],
   approvedIn3d: StepOfRound[],
   picture: StepOfRound,
-): boolean => versions.some((version) => holdsOneOf(version, approvedIn3d) && version.steps.some(isSame(picture)));
+): boolean =>
+  versions.some((version) =>
+    version.steps.some((step) => isSame(picture)(step) && settles(version, approvedIn3d, step)),
+  );

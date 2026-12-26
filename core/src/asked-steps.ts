@@ -30,6 +30,7 @@ import {
   pictureOf,
   resultIn3d,
   willMakeAModel,
+  coveringVersion,
 } from "./two-decisions.ts";
 import { alreadyTextured, texturedTry } from "./textured-try.ts";
 import { type AssetVersion, type VersionStep, versionsOf } from "./versions.ts";
@@ -104,11 +105,21 @@ function howToContinue(
   return { next: `${NAME} review approve ${asset} ${round} ${stage}${choice} --comment "WHY"` };
 }
 
-function undecidedAmong(manifest: Manifest, planned: Planned[], decisions: Reviewed["decisions"]): Undecided[] {
+function pictureToDecide(versions: AssetVersion[], approvedIn3d: StepOfRound[], gateOf: GateOf) {
+  const isCovered = (step: VersionStep) => coveringVersion(versions, approvedIn3d, step) !== undefined;
+  return (version: AssetVersion): VersionStep | undefined =>
+    pictureOf({ ...version, steps: version.steps.filter((step) => !isCovered(step)) }, gateOf) ??
+    pictureOf(version, gateOf);
+}
+
+type Decided = { decisions: Reviewed["decisions"]; approvedIn3d: StepOfRound[] };
+
+function undecidedAmong(manifest: Manifest, planned: Planned[], { decisions, approvedIn3d }: Decided): Undecided[] {
   const versions = versionsOf(manifest);
   const made = doneIn(planned);
   const gateOf = gatesOf(planned);
-  const pictures = versions.flatMap((version) => pictureOf(version, gateOf) ?? []);
+  const pictureIn = pictureToDecide(versions, approvedIn3d, gateOf);
+  const pictures = versions.flatMap((version) => pictureIn(version) ?? []);
   const models = versions.flatMap((version) => modelThatAsks(version, gateOf) ?? []);
   const isTheResult = (step: StepOfRound) =>
     models.some(isSameStep(step)) && !planned.some((entry) => stagesThatFollow(entry, step));
@@ -153,8 +164,9 @@ function settledAmong(planned: Planned[], undecided: StepOfRound[]): StepOfRound
 }
 
 export function undecidedIn(manifest: Manifest, planned: Planned[], decisions: Reviewed["decisions"]): UndecidedSteps {
+  const approvedIn3d = resultsApproved(manifest, planned, decisions);
   const undecidedOf = (isWanted: (entry: Planned) => boolean) =>
-    undecidedAmong(manifest, planned.filter(isWanted), decisions);
+    undecidedAmong(manifest, planned.filter(isWanted), { decisions, approvedIn3d });
   const waiting = undecidedOf(({ state }) => state !== "stopped");
   const stopped = undecidedOf(({ state }) => state === "stopped");
   const chosen = doneIn(planned)
@@ -165,7 +177,7 @@ export function undecidedIn(manifest: Manifest, planned: Planned[], decisions: R
     waiting: [...waiting, ...notContinued],
     settled: settledAmong(planned, [...waiting, ...stopped, ...chosen]),
     chosen,
-    approvedIn3d: resultsApproved(manifest, planned, decisions),
+    approvedIn3d,
   };
 }
 
@@ -212,8 +224,11 @@ export function isOneOfTheTwoDecisions(store: string, asset: string, step: StepO
   if (!reviewed || !record || isAPlainPicture(step.stage, record)) return true;
   const planned = plannedFrom(store, reviewed.manifest, reviewed.decisions, entriesOf(store, asset));
   const gateOf = gatesOf(planned);
-  return versionsOf(reviewed.manifest).some((version) =>
-    [pictureOf(version, gateOf), resultIn3d(version, gateOf)].some(
+  const versions = versionsOf(reviewed.manifest);
+  const approvedIn3d = resultsApproved(reviewed.manifest, planned, reviewed.decisions);
+  const pictureIn = pictureToDecide(versions, approvedIn3d, gateOf);
+  return versions.some((version) =>
+    [pictureIn(version), resultIn3d(version, gateOf)].some(
       (result) => result && isSameStep(step)(result) && !planned.some((entry) => stagesThatFollow(entry, step)),
     ),
   );
@@ -237,6 +252,7 @@ export function stepToDecide(store: string, asset: string, what: DecisionOfAnAss
     (item) => item.group === type && isForAPerson(item),
   );
   const gateOf = gatesOf(planned);
+  const pictureIn = pictureToDecide(versions, undecided.approvedIn3d, gateOf);
   const orOnlyChecked: GateOf = (step) => (gateOf(step) === "qa" ? "qa" : "owner");
   const newest = (inVersion: (version: AssetVersion) => VersionStep | undefined) =>
     versions.map(inVersion).findLast((step) => step !== undefined);
@@ -244,7 +260,7 @@ export function stepToDecide(store: string, asset: string, what: DecisionOfAnAss
     asked ??
     (what === "model"
       ? newest((version) => resultIn3d(version, gateOf))
-      : newest((version) => pictureOf(version, gateOf) ?? pictureOf(version, orOnlyChecked)));
+      : newest((version) => pictureIn(version) ?? pictureOf(version, orOnlyChecked)));
   if (!found) throw nothing;
   return { round: found.round, stage: found.stage };
 }

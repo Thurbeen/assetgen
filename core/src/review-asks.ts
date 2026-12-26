@@ -57,6 +57,8 @@ export function whatReviewAsks(
   { waiting, settled, approvedIn3d, chosen = [] }: UndecidedSteps,
 ): ReviewAsks {
   const askable = waiting.filter(({ goesOn }) => goesOn === undefined);
+  const coveredBy = (step: VersionStep) =>
+    groupOf(step) === "2d" ? coveringVersion(versions, approvedIn3d, step) : undefined;
   const hasIt = (step: VersionStep) =>
     hasItsResult(asset, step) &&
     ((isDecided(step) && !chosen.some(isSameStep(step))) || [...askable, ...settled].some(isSameStep(step)));
@@ -71,12 +73,16 @@ export function whatReviewAsks(
       continue;
     }
     const item = { round, stage, version: own.number, group: groupOf(step), ...forQa };
+    const standsForIt = (each: VersionStep) => gate === "qa" || coveredBy(each) === undefined;
     const asksItself = (version: AssetVersion) =>
-      version.steps.some((each) => !each.kept && groupOf(each) === item.group && askable.some(isSameStep(each)));
+      version.steps.some(
+        (each) => !each.kept && groupOf(each) === item.group && askable.some(isSameStep(each)) && standsForIt(each),
+      );
+    const replacesIt = (each: VersionStep) => hasIt(each) && standsForIt(each);
     const newest = versions.findLast(
-      (version) => version.number > own.number && (asksItself(version) || replaces(version, own, step, hasIt)),
+      (version) => version.number > own.number && (asksItself(version) || replaces(version, own, step, replacesIt)),
     );
-    const covering = item.group === "2d" && gate !== "qa" ? coveringVersion(versions, approvedIn3d, step) : undefined;
+    const covering = gate === "qa" ? undefined : coveredBy(step);
     if (covering !== undefined)
       found.asksNothing.push({ ...item, by: covering, why: `covered by the 3D approval of Version ${covering}` });
     else if (newest && !newest.steps.some(isIt))

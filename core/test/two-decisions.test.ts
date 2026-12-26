@@ -4,6 +4,7 @@ import type { Manifest, StageRecord } from "../src/documents.ts";
 import {
   coveringVersion,
   isAPlainPicture,
+  isCoveredInItsVersion,
   modelOf,
   modelThatAsks,
   pictureOf,
@@ -185,6 +186,36 @@ describe("a picture is covered", () => {
 
     assert.deepEqual(["r1", "r2", "r3", "r4"].map(covering), [3, 3, 3, undefined]);
   });
+
+  const lateIn = (undated: string[]) => {
+    const made = manifest({
+      r1: [
+        { stage: "concept", files: ["concept.png"] },
+        { stage: "game", files: ["game.glb"], from: ["concept/r1/concept.png"] },
+        { stage: "final", files: ["final.png"], from: ["concept/r1/concept.png"] },
+      ],
+      r2: [{ stage: "shape", files: ["shape.glb"], from: ["final/r1/final.png"] }],
+    });
+    for (const stage of undated) delete made.rounds.r1?.stages[stage]?.run;
+    return versionsOf(made);
+  };
+
+  for (const undated of [[], ["concept"], ["game"], ["concept", "game", "final"]])
+    test(`only when it was drawn before the model, with no time on: ${undated.join(", ") || "none"}`, () => {
+      const approved = [{ round: "r1", stage: "game" }];
+      const at = (stage: string) => ({ round: "r1", stage });
+      const covered = (stage: string) => [
+        coveringVersion(lateIn(undated), approved, at(stage)),
+        isCoveredInItsVersion(lateIn(undated), approved, at(stage)),
+      ];
+      assert.deepEqual(
+        [covered("concept"), covered("final")],
+        [
+          [1, true],
+          [undefined, false],
+        ],
+      );
+    });
 
   test("not by an old approval of a model that a later one follows", () => {
     assert.equal(
