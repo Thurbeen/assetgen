@@ -74,7 +74,7 @@ function costOf(
   try {
     const { rentals, projected_cost, would_refuse } = dryRun(store, batch.name).report;
     const overTheCap = () => rentals.flatMap((rental) => machineRefusal(store, rental, rental.projected_cost) ?? [])[0];
-    const problem = would_refuse ?? entryProblems(store, batch)[0] ?? (heldToTheAgentCap ? overTheCap() : undefined);
+    const problem = would_refuse ?? (heldToTheAgentCap ? overTheCap() : undefined);
     return { projected_cost, problem: problem ?? null };
   } catch (error) {
     if (!(error instanceof Refusal || error instanceof ContractError)) throw error;
@@ -89,8 +89,8 @@ function readyOrRefused(
 ): Omit<ReadyBatch, "title" | "command"> | undefined {
   const { batch } = entry;
   const row = { batch: batch.name, rents: rentsAMachine(batch) };
-  const broken = entryProblems(store, batch, { rentalGate: false });
-  if (broken.length) return { ...row, jobs: 0, where: [], projected_cost: null, problem: broken.join("; ") };
+  const refusals = entryProblems(store, batch);
+  if (refusals.length) return { ...row, jobs: 0, where: [], projected_cost: null, problem: refusals.join("; ") };
   const plans = plansOf(store, entry);
   const jobs = plans.filter(canStart).length;
   if (jobs === 0) return undefined;

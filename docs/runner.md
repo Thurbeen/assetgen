@@ -53,7 +53,7 @@ Each takes `--json`. `--store` defaults to `THURCAST_STORE`.
 
 With `--json`, `started` tells the two answers apart:
 
-- **Listed, exit 4:** `{"started": false, "ready": [...], "projected_cost": 0.18, "next": {"one": "...", "all_local": "..."}}`. Each entry of `ready` has `batch`, `title`, `jobs` (those that can start now), `where` (the places its steps run), `rents`, `projected_cost`, `problem` (why a run would refuse it, the agent cap included, or why its cost is not known; else `null`) and `command`, which starts it. `projected_cost` is `null` when no price is known, and the total leaves that batch out: such a batch can still start, at the price the provider gives then. A batch that is refused before any job is planned has `jobs` 0.
+- **Listed, exit 4:** `{"started": false, "ready": [...], "projected_cost": 0.18, "next": {"one": "...", "all_local": "..."}}`. Each entry of `ready` has `batch`, `title`, `jobs` (those that can start now), `where` (the places its steps run), `rents`, `projected_cost`, `problem` (why a run would refuse it, the agent cap included, or why its cost is not known; else `null`) and `command`, which starts it. `projected_cost` is `null` when no price is known, and the total leaves that batch out: such a batch can still start, at the price the provider gives then. A batch that a run would refuse whole, such as one that rents while rentals are off, has `jobs` 0 and no cost.
 - **Started, exit 0 or 1:** the report of the run with `"started": true`. With `--all` it also has `left`, the ready batches that rent, in the shape of `ready`.
 
 ## A batch

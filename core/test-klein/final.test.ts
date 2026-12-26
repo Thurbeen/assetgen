@@ -484,14 +484,15 @@ test("a held rental runs nothing until it is released, and an agent that release
   const held = queueFinal(world, project, "--hold");
   assert.equal(held.code, 0, held.stderr);
 
-  cli(world, "run");
+  cli(world, "run", "--batch", held.report.added);
+  assert.equal(creations(await provider.state()).length, 0);
   const released = cli(world, "resume", "--batch", held.report.added);
   assert.match(released.stdout, /warning: this would be refused at the start: .*agent cap/);
-  cli(world, "run");
+  cli(world, "run", "--batch", held.report.added);
   assert.equal(creations(await provider.state()).length, 0);
 
   writeSettings(world, enabled(provider));
-  assert.equal(cli(world, "run").code, 0);
+  assert.equal(cli(world, "run", "--batch", held.report.added).code, 0);
   assert.equal((await provider.state()).completed.length, 1);
 });
 
