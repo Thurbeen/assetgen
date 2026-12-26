@@ -70,7 +70,10 @@ test("a file that no longer fits the contract is refused on every read, until it
   const world = worldWith("lantern-1");
   assert.deepEqual(namesIn(world), ["lantern-1"]);
   const right = readFileSync(fileOf(world, "lantern-1"), "utf8");
-  change(world, "lantern-1", (entry) => ({ ...entry, state: "dances" }));
+  const wrong = right.replace('"queued"', '"dances"');
+  assert.notEqual(wrong, right);
+  assert.equal(wrong.length, right.length);
+  writeFileSync(fileOf(world, "lantern-1"), wrong);
   assert.throws(() => readQueue(world.store), /state/);
   assert.throws(() => readQueue(world.store), /state/);
   writeFileSync(fileOf(world, "lantern-1"), right);
