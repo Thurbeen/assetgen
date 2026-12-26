@@ -1,5 +1,7 @@
+import { MODEL_STILL } from "./model-preview.ts";
+
 export type Tile = { key: string; asset: string; when: string };
-export type TilePicture = { large: string; inGame: string };
+export type TilePicture = { large: string; inGame: string; isModelStill?: true };
 
 export const IN_GAME_SIZES = [48, 64, 96] as const;
 
@@ -16,8 +18,9 @@ root.append(grid, gridBar);
 
 const tiles = new Map<string, HTMLElement>();
 
-function lazyImage(src: string): HTMLImageElement {
+function lazyImage(src: string, { isModelStill }: TilePicture): HTMLImageElement {
   const image = document.createElement("img");
+  if (isModelStill) image.className = MODEL_STILL;
   image.loading = "lazy";
   image.decoding = "async";
   image.alt = "";
@@ -38,8 +41,8 @@ function makeTile({ key, asset, when }: Tile, picture: TilePicture | undefined):
   if (picture) {
     const inGame = document.createElement("span");
     inGame.className = "rv-in-game";
-    inGame.append(lazyImage(picture.inGame));
-    pictures.append(lazyImage(picture.large), inGame);
+    inGame.append(lazyImage(picture.inGame, picture));
+    pictures.append(lazyImage(picture.large, picture), inGame);
   }
   const name = document.createElement("span");
   name.className = "rv-tile-name";

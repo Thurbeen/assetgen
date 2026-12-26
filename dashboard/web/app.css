@@ -41,6 +41,7 @@
   --bg: var(--g0);
   --bg-2: var(--g1);
   --surface: var(--g1);
+  --preview-ground: radial-gradient(circle at 50% 30%, var(--field-line), var(--g3) 75%);
   --surface-2: var(--g2);
   --line: var(--hair);
   --line-2: var(--g3);
@@ -5642,6 +5643,9 @@ body:has(.rv-bar) .toasts {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+.model-still {
+  background: var(--preview-ground);
 }
 .pic-blank {
   color: var(--muted);

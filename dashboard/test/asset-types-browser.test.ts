@@ -94,8 +94,8 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
       assert.equal(await browser.evaluate("document.getElementById('asset-search').placeholder"), "Search 3 assets");
       const pictures = await browser.evaluate<string[]>(PICTURES);
       assert.ok(
-        pictures.every((path) => path.includes("still.png")),
-        `a 3D tile shows its render: ${pictures}`,
+        pictures.every((path) => path.includes("/model.glb?")),
+        `a 3D tile asks for the preview of its model: ${pictures}`,
       );
       assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), "no sideways scroll");
     });

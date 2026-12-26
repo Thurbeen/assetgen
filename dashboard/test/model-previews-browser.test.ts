@@ -68,8 +68,6 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
       blender.hold();
       await browser.open(`${page}/assets?type=3d`, isDrawn(tile(DENSE)));
       assert.equal(await browser.evaluate(says(tile(DENSE))), NOT_YET);
-      assert.equal(await browser.evaluate(says(tile(RENDERED))), "");
-      assert.match(await browser.evaluate(source(tile(RENDERED))), /still\.png/);
       assert.equal(
         await browser.evaluate(says(tile(LOST))),
         "The picture, not the model: the model file is not on this computer",
@@ -81,11 +79,37 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
       await browser.until(IS_QUIET, "the page to have loaded all it needs");
       const asked = await browser.evaluate<number>(boardsAsked);
       blender.release();
-      for (const asset of [DENSE, SECOND]) {
+      for (const asset of [DENSE, SECOND, RENDERED]) {
+        await browser.evaluate(`${tile(asset)}.scrollIntoView({ block: "center" })`);
         await browser.until(`${source(tile(asset))}?.includes('&still=')`, `the still of ${asset}`, 20_000);
         assert.equal(await browser.evaluate(says(tile(asset))), "");
       }
       assert.equal(await browser.evaluate(boardsAsked), asked, "the list was not asked for again");
+    });
+
+    test("a model that brought a still and one that did not have the same ground, in light and in dark", async () => {
+      const ground = (place: string) => `(() => {
+        const style = getComputedStyle(${place}.querySelector('img'));
+        return style.backgroundColor + ' ' + style.backgroundImage;
+      })()`;
+      const film = (asset: string) => `document.querySelector('.rv-film .inbox-item[data-asset="${asset}"]')`;
+      const seen = new Set<string>();
+      for (const theme of ["light", "dark"]) {
+        await browser.send("Emulation.setEmulatedMedia", {
+          features: [{ name: "prefers-color-scheme", value: theme }],
+        });
+        for (const [address, place] of [
+          [`${page}/assets?type=3d`, tile],
+          [`${page}/review?type=3d`, film],
+        ] as const) {
+          await browser.open(address, `${isDrawn(place(DENSE))} && Boolean(${place(RENDERED)}?.querySelector('img'))`);
+          for (const asset of [DENSE, RENDERED]) seen.add(await browser.evaluate<string>(ground(place(asset))));
+        }
+      }
+      await browser.send("Emulation.setEmulatedMedia", { features: [] });
+      assert.equal(seen.size, 1, [...seen].join("\n"));
+      assert.match([...seen][0] ?? "", /radial-gradient/);
+      await browser.open(`${page}/assets?type=3d`, isDrawn(tile(DENSE)));
     });
 
     test("every card says something: a still, or a picture or a placeholder with its reason", async () => {

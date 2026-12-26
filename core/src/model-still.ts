@@ -16,14 +16,21 @@ const STILL_PIXELS = 640;
 const LONGEST_MINUTES = 15;
 const LONGEST_REASON = 160;
 const LOWEST_PRIORITY = ["/usr/bin/nice", "-n", "19"];
-const VIEW = "view_front.png";
+const STILL = "still.png";
+export const STILL_MAKER = "look-2";
 const LOCK_NAME = `${NAME}-model-still`;
 const SHA256 = /^[0-9a-f]{64}$/;
+const ANY_STILL = /^[0-9a-f]{64}\.(?:([^.]+)\.)?(?:png|json)$/;
+
+function isOfAnotherMaker(name: string): boolean {
+  const found = ANY_STILL.exec(name);
+  return found !== null && found[1] !== STILL_MAKER;
+}
 
 export const stillFolder = () => join(cacheRoot(), "model-stills");
 const jobFolders = () => join(cacheRoot(), "model-still-jobs");
-export const stillFile = (sha256: string) => join(stillFolder(), `${sha256}.png`);
-const failureFile = (sha256: string) => join(stillFolder(), `${sha256}.json`);
+export const stillFile = (sha256: string) => join(stillFolder(), `${sha256}.${STILL_MAKER}.png`);
+const failureFile = (sha256: string) => join(stillFolder(), `${sha256}.${STILL_MAKER}.json`);
 
 const markOf = (file: string): string | undefined => {
   const found = statSync(file, { throwIfNoEntry: false, bigint: true });
@@ -77,9 +84,9 @@ function jobOf(sha256: string, { tool }: Worker): Job {
     job_key: sha256,
     asset: "model",
     round: "still",
-    stage: STAGE_OF_OPERATION.render,
+    stage: STAGE_OF_OPERATION.still,
     inputs: { "model.glb": { path: "inputs/model.glb", sha256 } },
-    params: { operation: "render", size: STILL_PIXELS, turntable_frames: 0 },
+    params: { operation: "still", size: STILL_PIXELS },
     tool,
     image: null,
     assetgen_commit: "",
@@ -108,6 +115,12 @@ async function clearWhatAKilledProcessLeft() {
   }
 }
 
+async function removeStillsOfOlderMakers() {
+  await mkdir(stillFolder(), { recursive: true });
+  const older = (await readdir(stillFolder())).filter(isOfAnotherMaker);
+  await Promise.all(older.map((name) => rm(join(stillFolder(), name), { force: true })));
+}
+
 async function draw({ sha256, file }: ModelFile): Promise<void> {
   const dir = await mkdtemp(join(jobFolders(), "job-"));
   const stopped = new AbortController();
@@ -130,7 +143,7 @@ async function draw({ sha256, file }: ModelFile): Promise<void> {
       signal,
     });
     if (status !== "ok") throw new Error(error);
-    await keepInFolder(stillFile(sha256), (temporary) => rename(join(dir, job.output_dir, VIEW), temporary));
+    await keepInFolder(stillFile(sha256), (temporary) => rename(join(dir, job.output_dir, STILL), temporary));
   } catch (error) {
     throw limit.aborted ? new Error(`it took longer than ${LONGEST_MINUTES} minutes`) : error;
   } finally {
@@ -153,6 +166,7 @@ export async function makeStill(model: ModelFile): Promise<string | undefined> {
     if (known) return known;
     const mark = markOf(model.file);
     await clearWhatAKilledProcessLeft();
+    await removeStillsOfOlderMakers();
     try {
       await draw(model);
       await forgetFailure(model.sha256);

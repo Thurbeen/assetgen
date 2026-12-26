@@ -15,10 +15,11 @@ import { fileIn } from "../../core/src/bulk.ts";
 import { clipsOfModel } from "../../core/src/model-clips.ts";
 import { modelOf, type ResultType, typesOf } from "../../core/src/result-type.ts";
 import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
+import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
 import { reportOf } from "./steps.ts";
-import { previewsInStore } from "./model-previews.ts";
+import { currentModelOf, previewsInStore } from "./model-previews.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 
 const PLACE_NAMES = {
@@ -129,7 +130,9 @@ export function checkDraft(body: unknown) {
   }
 }
 
-export function board(config: Config) {
+export const board = (config: Config) => readingManifestsOnce(() => readBoard(config));
+
+function readBoard(config: Config) {
   const { pipeline, version } = pipelineOf(config.store, config.project);
   const made = reportOf(config);
   const report = boardOf(made, pipeline);
@@ -143,7 +146,7 @@ export function board(config: Config) {
     ...report,
     assets: report.assets.map((row) => {
       const asset = assets.get(row.asset);
-      const model = asset && modelOf(asset, finishing);
+      const model = asset && modelOf(asset, finishing, currentModelOf(config, row.asset));
       const picture = newestPicture(config, row.asset) ?? model?.made_from;
       return {
         ...row,

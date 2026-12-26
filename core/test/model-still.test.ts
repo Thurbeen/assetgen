@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
-import { failureOf, lightEnough, makeStill, whyNothingCanDraw } from "../src/model-still.ts";
+import { failureOf, isStillMade, lightEnough, makeStill, stillFolder, whyNothingCanDraw } from "../src/model-still.ts";
 import { tempDir } from "./runner/support.ts";
 
 const STARTED_AT_FIELD = 19;
@@ -63,6 +63,20 @@ test("what a killed dashboard left is stopped and removed before the next model 
   } finally {
     drawing.kill("SIGKILL");
   }
+});
+
+test("a still or a failure of an older maker is not used, and is removed when the next model is drawn", async () => {
+  const folder = stillFolder();
+  mkdirSync(folder, { recursive: true });
+  const older = ["png", "json", "look-1.png"].map((ending) => join(folder, `${model.sha256}.${ending}`));
+  for (const file of older) writeFileSync(file, JSON.stringify({ why: "an older reason", model: "" }));
+  const notAStill = join(folder, "notes.png");
+  writeFileSync(notAStill, "");
+  assert.equal(isStillMade(model.sha256), false);
+  blenderThat("exit 3");
+  assert.match((await makeStill(model)) ?? "", /^Blender could not draw the model: /);
+  assert.deepEqual(older.filter(existsSync), []);
+  assert.ok(existsSync(notAStill));
 });
 
 test("a mesh too large to draw gives way to the lighter model beside it, or says its size", () => {

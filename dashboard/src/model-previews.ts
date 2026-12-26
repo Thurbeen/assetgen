@@ -8,13 +8,20 @@ import {
   isStillMade,
   lightEnough,
   type ModelFile,
+  STILL_MAKER,
   stillFile,
   stillFolder,
   whyNothingCanDraw,
 } from "../../core/src/model-still.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
 import { readManifest } from "../../core/src/store.ts";
-import { modelsIn, modelsInLiveRecord, type PinnedInputs, type RecordedModel } from "../../core/src/version-line.ts";
+import {
+  currentModel,
+  modelsIn,
+  modelsInLiveRecord,
+  type PinnedInputs,
+  type RecordedModel,
+} from "../../core/src/version-line.ts";
 import type { Config } from "./config.ts";
 import { pictureTag, storedPicture, versionOf } from "./small-pictures.ts";
 
@@ -62,14 +69,12 @@ export function drawingOf({ store }: Config, path: string, { sha256, lighter }: 
 
 function previewOfModel(config: Config, path: string, recorded: RecordedModel | undefined): ModelPreview {
   if (!recorded) return { shows: "nothing", address: null, tag: null, says: `${NO_PREVIEW}: ${NOT_RECORDED}` };
-  const still = recorded.still === null ? undefined : smallOf(config, recorded.still);
-  if (still) return { shows: "model", ...still, says: null };
   const drawing = drawingOf(config, path, recorded);
   const address = `/p/${encodeURIComponent(config.id)}/thumb/${inAddress(path)}?w=${PREVIEW_WIDTH}`;
   if ("made" in drawing)
     return {
       shows: "model",
-      address: `${address}&still=${recorded.sha256.slice(0, KEY_SHOWN)}`,
+      address: `${address}&still=${recorded.sha256.slice(0, KEY_SHOWN)}-${STILL_MAKER}`,
       tag: pictureTag(versionOf(drawing.made, PREVIEW_WIDTH)),
       says: null,
     };
@@ -98,15 +103,25 @@ export function previewsOf(config: Config, manifest: Manifest, entries: QueueEnt
   return (path) => previewOfModel(config, path, models.get(path));
 }
 
-function modelsOf(store: string, asset: string, pinned: PinnedInputs[]): Map<string, RecordedModel> {
-  if (!existsSync(join(store, asset, "manifest.json"))) return new Map();
+function storedManifest(store: string, asset: string): ReturnType<typeof readManifest> | undefined {
+  if (!existsSync(join(store, asset, "manifest.json"))) return undefined;
   try {
-    const stored = readManifest(store, asset);
-    return stored.contract === "v1" ? modelsInLiveRecord(stored.manifest) : modelsIn(stored.manifest, pinned);
+    return readManifest(store, asset);
   } catch (error) {
-    if (error instanceof ContractError) return new Map();
+    if (error instanceof ContractError) return undefined;
     throw error;
   }
+}
+
+function modelsOf(store: string, asset: string, pinned: PinnedInputs[]): Map<string, RecordedModel> {
+  const stored = storedManifest(store, asset);
+  if (!stored) return new Map();
+  return stored.contract === "v1" ? modelsInLiveRecord(stored.manifest) : modelsIn(stored.manifest, pinned);
+}
+
+export function currentModelOf({ store }: Config, asset: string): string | null {
+  const stored = storedManifest(store, asset);
+  return stored && stored.contract !== "v1" ? currentModel(stored.manifest) : null;
 }
 
 export function previewsInStore(config: Config, entries: QueueEntry[]): PreviewOf {
