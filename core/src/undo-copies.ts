@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { bulkRootOf } from "./bulk.ts";
 import { sha256OfFileSync } from "./runner/file-hash.ts";
@@ -15,7 +15,8 @@ const asideOf = (copy: string) => `${copy}.being-removed`;
 function putBackWhatAStoppedUndoMoved(copy: string, sha256: string | undefined) {
   if (!existsSync(asideOf(copy))) return;
   if (!existsSync(copy)) renameSync(asideOf(copy), copy);
-  else if (isTheFile(copy, sha256) && isTheFile(asideOf(copy), sha256)) rmSync(asideOf(copy));
+  else if (lstatSync(copy).isFile() && isTheFile(copy, sha256) && isTheFile(asideOf(copy), sha256))
+    rmSync(asideOf(copy));
 }
 
 function canStillBeRead(path: string, sha256: string | undefined): boolean {
@@ -57,10 +58,12 @@ function whyItFailed(error: unknown): string {
   return error instanceof AnotherIsRecorded ? "another decision was being recorded" : (error as Error).message;
 }
 
-const whereItIsNow = (copy: string) =>
-  existsSync(asideOf(copy)) && !existsSync(copy)
-    ? `; it is at ${asideOf(copy)} now, and the same undo puts it back first`
-    : "";
+function whatIsAside(copy: string): string {
+  if (!existsSync(asideOf(copy))) return "";
+  return existsSync(copy)
+    ? `; ${asideOf(copy)} is beside it`
+    : `; it is at ${asideOf(copy)} now, and the same undo puts it back first`;
+}
 
 export function takeBackCopies(store: string, withdrawn: Copied[]): CopiesTakenBack {
   const taken: CopiesTakenBack = { copies_removed: [], copies_left: [] };
@@ -77,9 +80,9 @@ export function takeBackCopies(store: string, withdrawn: Copied[]): CopiesTakenB
       try {
         stays = withReviewsLocked(store, () => takeBack(path, outputs[path.slice(asset.length + 1)]));
       } catch (error) {
-        stays = whyItFailed(error) + whereItIsNow(join(store, path));
+        stays = whyItFailed(error);
       }
-      if (stays) taken.copies_left.push({ asset, reason: `${path}: ${stays}` });
+      if (stays) taken.copies_left.push({ asset, reason: `${path}: ${stays}${whatIsAside(join(store, path))}` });
     }
   return taken;
 }
