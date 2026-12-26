@@ -642,7 +642,7 @@ export function handler(dashboard: Dashboard, names: Set<string>, port: number) 
       const route = `${req.method} ${path}`;
       if (isPersonalWrite(route)) return await personalWrite(route, scope, url, req, res);
       if (req.method === "POST" && path === "/api/decisions")
-        return await postDecision(req, res, config, async (body) => recordDecision(config, body));
+        return await postDecision(req, res, config, async (body) => recordDecision(config, body, scope.agentTask));
       if (req.method === "POST" && path === "/api/stage-reviews")
         return await postDecision(req, res, config, async (body) => ROUTES["POST /api/stage-reviews"](scope, body));
       if (req.method === "POST" && path === "/api/stage-reviews/bulk")

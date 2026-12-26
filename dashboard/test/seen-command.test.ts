@@ -136,7 +136,7 @@ test("files that are replaced between the first check and the write are refused 
   assert.equal(reads, 2);
 });
 
-test("the commands for the seed and the try take the value too, and need none for the caller's own choice", () => {
+test("the commands for the seed and the try need the value with the words of the person, and none for the caller's own choice", () => {
   const at = made(
     stage("cutout", { gate: "owner", params: { files: ["seed-1.cutout.png", "seed-2.cutout.png"] } }),
     stage("winner", { gate: "owner", params: { files: ["scores.json"] } }),
@@ -144,35 +144,12 @@ test("the commands for the seed and the try take the value too, and need none fo
   const template = join(tempDir("template"), "batch-b.json");
   writeFileSync(template, "{}");
   const inATask = { ...at.world, env: { ...at.world.env, FLEET_TASK: "lantern-builder" } };
-  const seed = [
-    "gate-2",
-    "approve",
-    "lantern",
-    "r1",
-    template,
-    "--seed",
-    "1",
-    "--comment",
-    "clean",
-    ...PROPS,
-    "--words",
-    "that one",
-  ];
-  const pick = [
-    "winner",
-    "approve",
-    "lantern",
-    "r1",
-    "--try",
-    "1",
-    "--comment",
-    "clean",
-    ...PROPS,
-    "--words",
-    "that one",
-  ];
+  const seed = ["gate-2", "approve", "lantern", "r1", template, "--seed", "1", "--comment", "clean"];
+  const pick = ["winner", "approve", "lantern", "r1", "--try", "1", "--comment", "clean"];
+  const said = [...PROPS, "--words", "that one"];
   for (const command of [seed, pick]) {
-    assert.match(cli(inATask, ...command, "--seen", "000000000000").stderr, /drawn again since it was shown/);
-    assert.doesNotMatch(cli(inATask, ...command).stderr, /--seen/);
+    assert.match(cli(inATask, ...command, ...said, "--seen", "000000000000").stderr, /drawn again since it was shown/);
+    assert.match(cli(inATask, ...command, ...said).stderr, /needs --seen VALUE/);
+    assert.doesNotMatch(cli(at.world, ...command).stderr, /--seen/);
   }
 });

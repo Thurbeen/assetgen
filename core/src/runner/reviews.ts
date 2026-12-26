@@ -30,14 +30,14 @@ export function copyItsImages(store: string, { asset, outputs }: Pick<NotedRevie
 }
 
 export const recordReview = (...given: Parameters<typeof judgedReview>): NotedReview & NotCopied & NotQueued => {
-  const [store, request, at, how] = given;
-  const judged = judgedReview(...given);
+  const [store, request, at = new Date(), how] = given;
+  const judged = judgedReview(store, request, at, how);
   const { entry, ...notQueued } = withReviewsLocked(store, () => {
     const { outputs } = judgedReview(store, request, at, { ...how, filesAreChecked: true });
     if (!isDeepStrictEqual(outputs, judged.outputs))
       throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
     const recorded = how?.choosesOne ? theSameChoice(store, judged) : undefined;
-    if (recorded) return { entry: recorded, ...queueRoundsAfter(store, recorded) };
+    if (recorded) return { entry: recorded, ...queueRoundsAfter(store, recorded, at) };
     const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
     return { entry: judged, ...kept };
@@ -62,12 +62,12 @@ export function keepReviews(store: string, entries: NotedReview[]): { lost: Note
       : entry;
   const { lost } = appendReviews(store, entries.map(withItsCopies));
   const last = entries.findLast((entry) => isAnApproval(entry) && !lost.some(isTheSameEntry(entry)));
-  return { lost, ...queueRoundsAfter(store, last) };
+  return { lost, ...(last ? queueRoundsAfter(store, last, new Date(last.at)) : {}) };
 }
 
-function queueRoundsAfter(store: string, approval: NotedReview | undefined): NotQueued {
+function queueRoundsAfter(store: string, approval: NotedReview, at: Date): NotQueued {
   try {
-    if (approval && isAnApproval(approval)) queueDueRounds(store, new Date(approval.at));
+    if (isAnApproval(approval)) queueDueRounds(store, at);
     return {};
   } catch (error) {
     return { rounds_not_queued: (error as Error).message };

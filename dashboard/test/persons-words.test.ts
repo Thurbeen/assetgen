@@ -55,11 +55,26 @@ for (const [decision, extra] of [
     assert.deepEqual(recorded(at), [["concept", THROUGH, WORDS]]);
   });
 
-test("a Fleet Task picks a design only with the session and the words of the person", () => {
-  const at = designs();
-  const command = ["gate", "pick", "lantern", "r1", "2", ...shownNow(at, "lantern", "preview", "previews")];
-  refusedWithoutBoth(at, ...command);
+for (const decision of ["pick", "repick", "restore"])
+  test(`a Fleet Task records gate ${decision} only with the session and the words of the person`, () => {
+    const at = designs();
+    const command = ["gate", decision, "lantern", "r1", "2", ...shownNow(at, "lantern", "preview", "previews")];
+    refusedWithoutBoth(at, ...command);
+    assert.deepEqual(recorded(at), []);
+  });
+
+test("a Fleet Task approves a list and goes on only with the session and the words of the person", () => {
+  const at = picture();
+  const { listed } = answer<{ listed: string }>(at, "approve", "lantern", "--dry-run");
+  for (const command of [
+    ["approve", "lantern", "--listed", listed],
+    ["asset", "go-on", "lantern"],
+  ]) {
+    assert.match(refusal(at, ...command).error, /needs --session NAME/);
+    assert.match(refusal(at, ...command, ...SESSION).error, /needs --words/);
+  }
   assert.deepEqual(recorded(at), []);
+  assert.equal(existsSync(join(at.world.store, "_pipeline", "go-on.json")), false);
 });
 
 test("a step that is neither the picture nor the 3D result stays the Task's own choice, unless the person said it", () => {

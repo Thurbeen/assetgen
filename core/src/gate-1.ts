@@ -201,7 +201,7 @@ export function pickDesign(store: string, request: DesignPick): Picked {
     writeEntry(store, {
       ...supersedes,
       state: "stopped",
-      stop: { reason: `replaced by the pick of design ${design} of round ${round}`, at: review.at },
+      stop: { reason: `replaced by the pick of design ${design} of round ${round}`, at: new Date().toISOString() },
     });
   if (!earlier) return { review, queued: addToQueue(store, batch, "batch A"), ...forecast };
   const queued: QueueEntry = { version: 2, state: "queued", added_at: new Date().toISOString(), batch };

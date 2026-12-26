@@ -88,7 +88,7 @@ const USAGE = `usage: node core/src/cli.ts <command> [--store PATH] [--json]
                      approve the shape try that batch B textures: the try whose silhouette
                      best matches the approved views, or try N when given;
                      for both, --seen is the value that sheet asset printed: it refuses files
-                     made again since. It is optional here: the choice is the caller's own.
+                     made again since. It is needed with --words, and optional for the caller's own choice.
                      In a Fleet Task both need --session NAME --words "what the person said";
                      without the person, "thurcast review approve" records the Task's own choice
   adapters           the rounds of every adapter loop: verdict, adapter sha256, the kept one
@@ -252,7 +252,7 @@ if (values.all && (command !== "run" || values.batch))
 const batchAsked = (nameOrTitle: string) => batchNamed(readQueue(store as string), nameOrTitle);
 
 const asItWasShown = (asset: string, round: string, stage: string) =>
-  onlyAsShown(store as string, { asset, round, stage, seen: values.seen, isRequired: false });
+  onlyAsShown(store as string, { asset, round, stage, seen: values.seen, isRequired: Boolean(values.words?.trim()) });
 
 const { FLEET_TASK: fleetTask } = process.env;
 
