@@ -1,4 +1,5 @@
 import { type Planned, undecidedIn } from "../../core/src/asked-steps.ts";
+import { keptVersion } from "../../core/src/current-version.ts";
 import { jobsOf } from "../../core/src/queued-work.ts";
 import { modelSteps } from "../../core/src/result-type.ts";
 import { isSameStep, type StepOfRound, whatReviewAsks } from "../../core/src/review-asks.ts";
@@ -43,7 +44,11 @@ export function asksAboutFailed(store: string, { runner, assets }: Report): (fai
       if (!entry) return [];
       return [{ ...entry, plans: state === "refused" ? [] : jobsOf(store, entry, manifest, decisions) }];
     });
-    return { versions: versionsOf(manifest), undecided: undecidedIn(manifest, planned, decisions) };
+    return {
+      versions: versionsOf(manifest),
+      undecided: undecidedIn(manifest, planned, decisions),
+      kept: keptVersion(store, asset)?.version,
+    };
   };
   const known = new Map<string, ReturnType<typeof read>>();
   return ({ asset, run, step }) => {
@@ -57,6 +62,6 @@ export function asksAboutFailed(store: string, { runner, assets }: Report): (fai
     const failed = { round: step.round ?? run.round, stage: step.stage };
     const versions = asIfMade(found.versions, failed, makesAModel(step.stage) ? "model.glb" : "picture.png");
     const waiting = [...found.undecided.waiting, failed];
-    return whatReviewAsks(asset, versions, { ...found.undecided, waiting }).asks.some(isSameStep(failed));
+    return whatReviewAsks(asset, versions, { ...found.undecided, waiting }, found.kept).asks.some(isSameStep(failed));
   };
 }

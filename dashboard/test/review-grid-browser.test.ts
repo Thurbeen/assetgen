@@ -46,7 +46,7 @@ describe("Review decides many images at once in a grid", {
   let drawn: (name: string, file: string) => ReturnType<typeof stage>;
   let dashboard: { server: ChildProcess; base: string };
   const page = (path: string) => `${dashboard.base}/p/demo${path}`;
-  const open = (path = "/review", ready = GRID) => browser.open(page(path), ready);
+  const open = (path = "/review?list=Concept", ready = GRID) => browser.open(page(path), ready);
   const entries = (): Entry[] => {
     const file = join(world.store, "_pipeline", "reviews.json");
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { entries: Entry[] }).entries : [];
@@ -123,9 +123,7 @@ describe("Review decides many images at once in a grid", {
     await open();
     assert.equal((await tiles()).length, ICONS.length);
     assert.match(await text(".rv-counts"), new RegExp(`: 0 decided, ${ICONS.length} waiting for you, 0 failed$`));
-    await browser.evaluate(
-      `[...document.querySelectorAll('[data-gate-tab]')].find((b) => b.querySelector("em").textContent === "3").click()`,
-    );
+    await browser.evaluate(`document.querySelector('[data-gate-tab][data-list="Final"]').click()`);
     await browser.until(ONE, "the posters one by one");
     assert.equal(await browser.evaluate("document.querySelectorAll('.rv-tile').length"), 0);
   });
@@ -135,7 +133,7 @@ describe("Review decides many images at once in a grid", {
     assert.equal(await text(`${button("review-mode")}[aria-pressed="true"]`), "Grid");
     await browser.key("g");
     await browser.until(ONE, "one by one after G");
-    await open("/review", ONE);
+    await open("/review?list=Concept", ONE);
     assert.equal(await text(`${button("review-mode")}[aria-pressed="true"]`), "One by one");
     await browser.clickAt(`${button("review-mode")}[data-mode="grid"]`);
     await browser.until(GRID, "the grid from the switch");
@@ -659,8 +657,7 @@ describe("Review decides many images at once in a grid", {
     const file = picture("badge", 128, 128);
     assert.equal(addBatch(world, batch(world, "badges-1", small, [drawn("final", file)])).code, 0);
     assert.equal(cli(world, "run").code, 0);
-    const list = new URLSearchParams((await listOf(small[0] as string)).split("?")[1]).get("list");
-    const tab = `document.querySelector('[data-gate-tab][data-list="${list}"]')`;
+    const tab = `document.querySelector('[data-gate-tab][data-list="Final"]')`;
     await browser.until(tab, "the list again", 15_000);
     await browser.evaluate(`${tab}.click()`);
     await browser.until(`document.querySelector('.rv-tile[data-asset="pear_badge"]')`, "the badges in the grid");

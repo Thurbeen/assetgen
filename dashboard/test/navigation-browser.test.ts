@@ -188,7 +188,7 @@ describe("the left menu, its six places and the Review inbox", {
     }
   });
 
-  test("Review shows each waiting asset once, grouped by gate stage, and deciding removes it", async () => {
+  test("Review shows each waiting asset once, with a filter per step, and deciding removes it", async () => {
     await browser.open(page("/review"), "document.querySelectorAll('[data-gate-tab]').length === 2");
     const items: { asset: string; stage: string }[] = [];
     for (const tab of [1, 2]) {

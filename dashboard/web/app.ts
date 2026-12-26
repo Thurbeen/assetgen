@@ -4,6 +4,7 @@ import {
   countTypes,
   otherType,
   type ResultType,
+  RESULT_TYPES,
   TYPE_LABEL,
   type TypeCounts,
   typeSwitch,
@@ -1824,7 +1825,7 @@ function setFilter(key: string, value: string | undefined) {
   const params = withPresetStatus(filters());
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
   else params.set(key, value);
-  if (key === "type") for (const opened of ["asset", "batch", "stage", "model"]) params.delete(opened);
+  if (key === "type") for (const opened of ["asset", "batch", "stage", "model", "list"]) params.delete(opened);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.findingsShown = FINDINGS_PAGE;
   assetsShown = ASSET_PAGE;
@@ -3253,7 +3254,7 @@ function stepInboxView(delta: number) {
 function stepInboxItem(delta: number) {
   const listed = listedInInbox();
   if (!listed) return;
-  const queue = gateQueue(listed);
+  const queue = waitingInList();
   const shown = queue.indexOf(listed.item);
   const at = shown < 0 ? placeOfNewer(queue, listed.item) - (delta > 0 ? 1 : 0) : shown;
   const next = queue[Math.min(Math.max(at + delta, 0), queue.length - 1)];
@@ -3264,7 +3265,7 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
   const listed = listedInInbox();
   if (!listed || state.asking) return;
   state.asking = true;
-  const after = neighbourOf(listed);
+  const after = neighbourOf(listed.item);
   const place = location.search;
   let holds = true;
   const letGo = () => {
@@ -3283,15 +3284,19 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
 const placeOfNewer = (queue: InboxItem[], item: InboxItem) =>
   queue.findIndex((each) => decisionOf(each) === decisionOf(item));
 
-function neighbourOf(listed: Listed): InboxItem | undefined {
-  const queue = gateQueue(listed);
-  const at = queue.indexOf(listed.item);
-  return at < 0 ? (queue[placeOfNewer(queue, listed.item)] ?? queue[0]) : (queue[at + 1] ?? queue[at - 1]);
+function neighbourOf(item: InboxItem): InboxItem | undefined {
+  const queue = waitingInList();
+  const at = queue.indexOf(item);
+  return at < 0 ? (queue[placeOfNewer(queue, item)] ?? queue[0]) : (queue[at + 1] ?? queue[at - 1]);
 }
 
 function forgetEmptyLists() {
-  const waiting = new Set(waitingItems().map(({ label }) => label));
-  for (const label of defaultModes.keys()) if (!waiting.has(label)) defaultModes.delete(label);
+  const waiting = new Set(
+    everythingThatWaits().flatMap(({ item, label }) => [EVERYTHING, TYPE_LABEL[item.type], label]),
+  );
+  for (const scope of defaultModes.keys()) if (!waiting.has(scope)) defaultModes.delete(scope);
+  if (route() === "inbox" && filters().has("list") && reviewStep() === undefined)
+    history.replaceState(null, "", hrefHere({ list: null }));
 }
 
 const imageCount = (n: number) => `${n} ${n === 1 ? "image" : "images"}`;
@@ -3497,7 +3502,7 @@ function decideShown(image: Omit<HeldImage, "label">, comment = "") {
   const listed = listedInInbox();
   if (!listed) return;
   if (onItsWay.has(tileKey(image.item))) return refuseWhileUnanswered(image.item.asset);
-  const after = neighbourOf(listed);
+  const after = neighbourOf(listed.item);
   const params = filters();
   if (!params.has("batch")) pointAt(params, listed.item);
   state.compared = undefined;
@@ -3547,8 +3552,7 @@ async function askOnce(ask: () => Promise<boolean>): Promise<boolean> {
 }
 
 function selectedInGrid(): Listed[] {
-  const listed = listedInInbox();
-  return waitingItems().filter(({ item, label }) => label === listed?.label && state.gridSelected.has(tileKey(item)));
+  return waitingItems().filter(({ item }) => state.gridSelected.has(tileKey(item)));
 }
 
 function decideSelected(
@@ -3628,16 +3632,16 @@ function clearSelection() {
 
 function showList(label: string | undefined, list: ReviewList = "waiting") {
   state.inboxAt = undefined;
-  const params = new URLSearchParams(label ? { list: label } : {});
-  const isEmpty = !waitingItems().some((listed) => listed.label === label);
-  if (label && (list !== "waiting" || isEmpty)) params.set("show", list);
+  const params = new URLSearchParams({ ...typeAsked(), ...(label ? { list: label } : {}) });
+  const isEmpty = !everythingThatWaits().some((listed) => listed.label === label);
+  if (list !== "waiting" || (label && isEmpty)) params.set("show", list);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.inboxView = 0;
   render();
 }
 
 async function redoDecided(key: string) {
-  const image = groupsOf(shownLabel())
+  const image = inboxGroups()
     .flatMap(({ decided }) => decided)
     .find((each) => tileKey(each) === key);
   if (!image || state.asking) return;
@@ -3685,9 +3689,8 @@ async function redoDecided(key: string) {
 }
 
 function chooseMode(mode: ReviewMode) {
-  const listed = listedInInbox();
   localStorage.setItem(REVIEW_MODE_KEY, mode);
-  showList(listed?.label);
+  showList(reviewStep());
 }
 
 function moveOnFrom(decided: InboxItem, next: InboxItem | undefined) {
@@ -3925,11 +3928,13 @@ document.addEventListener("click", (event) => {
       if (holder) void (route() === "inbox" ? pickInReview(holder, clicked) : pickDesign(holder, clicked));
       return;
     }
-    case "review-list":
-      return showList(target.closest<HTMLElement>("[data-list]")?.dataset.list, shownList());
+    case "review-list": {
+      const label = target.closest<HTMLElement>("[data-list]")?.dataset.list;
+      return showList(label === reviewStep() ? undefined : label, shownList());
+    }
     case "review-show":
       return showList(
-        shownLabel(),
+        reviewStep(),
         REVIEW_LISTS.find((list) => list === target.closest<HTMLElement>("[data-show]")?.dataset.show),
       );
     case "decided-redo":
@@ -6081,35 +6086,69 @@ function inboxPictures(item: InboxItem): Picture[] {
     }));
 }
 
-function reviewType(): ResultType | undefined {
-  const type = askedType(filters());
+const itemsOfAsked = () => {
   const asset = filters().get("asset");
-  const own = (state.inbox?.groups ?? []).flatMap((group) => group.items).filter((item) => item.asset === asset);
-  return own.length && !own.some((item) => item.type === type) ? undefined : type;
+  return (state.inbox?.groups ?? []).flatMap(({ label, items }) =>
+    items.flatMap((item) => (item.asset === asset ? [{ item, label }] : [])),
+  );
+};
+
+const LISTED_IN = { waiting: "items", decided: "decided", failed: "failed" } as const;
+
+function reviewStep(): string | undefined {
+  const asked = filters().get("list");
+  const own = itemsOfAsked();
+  if (asked === null || (own.length && !own.some(({ label }) => label === asked))) return undefined;
+  const groups = (state.inbox?.groups ?? []).filter(({ label }) => label === asked);
+  const list = shownList();
+  const holds =
+    list === "waiting"
+      ? everythingThatWaits().some(({ label }) => label === asked)
+      : groups.some((group) => group[LISTED_IN[list]].length > 0);
+  return holds || (groups.length && filters().has("show")) ? asked : undefined;
 }
 
-function inboxGroups(): InboxGroup[] {
-  const groups = state.inbox?.groups ?? [];
-  const type = reviewType();
-  if (!type) return groups;
-  const ofType = (image: { type: ResultType }) => image.type === type;
-  return groups.map((group) => ({
-    ...group,
-    items: group.items.filter(ofType),
-    decided: group.decided.filter(ofType),
-    failed: group.failed.filter(ofType),
-  }));
+function typeOfStep(step: string | undefined): ResultType | undefined {
+  const [type, ...others] = new Set(
+    (state.inbox?.groups ?? [])
+      .filter(({ label }) => label === step)
+      .flatMap(({ items, decided, failed }) => [...items, ...decided, ...failed].map((image) => image.type)),
+  );
+  return others.length ? undefined : type;
 }
 
-function reviewTypes(): string {
+function reviewType(): ResultType | undefined {
+  const type = askedType(filters()) ?? typeOfStep(reviewStep());
+  const own = itemsOfAsked();
+  return own.length && !own.some(({ item }) => item.type === type) ? undefined : type;
+}
+
+function inboxGroups(type = reviewType(), step = reviewStep()): InboxGroup[] {
+  const ofType = (image: { type: ResultType }) => !type || image.type === type;
+  return (state.inbox?.groups ?? [])
+    .filter(({ label }) => step === undefined || label === step)
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(ofType),
+      decided: group.decided.filter(ofType),
+      failed: group.failed.filter(ofType),
+    }));
+}
+
+const imagesIn = (list: ReviewList): { type: ResultType; label: string }[] =>
+  list === "waiting"
+    ? everythingThatWaits().map(({ item, label }) => ({ type: item.type, label }))
+    : (state.inbox?.groups ?? []).flatMap((group) => group[list].map(({ type }) => ({ type, label: group.label })));
+
+function reviewTypes(images: { type: ResultType }[]): string {
   const shown = reviewType();
-  const counts = countTypes((state.inbox?.groups ?? []).flatMap((group) => group.items.map(({ type }) => type)));
+  const counts = countTypes(images.map(({ type }) => type));
   return shown || (counts["2d"] && counts["3d"]) ? typeSwitch(shown, counts) : "";
 }
 
 const decisionOf = ({ asset, type }: Pick<InboxItem, "asset" | "type">) => `${asset}|${type}`;
 
-function waitingItems(): Listed[] {
+function everythingThatWaits(): Listed[] {
   const decided = new Set(
     [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
       images.filter(({ item }) => item.why === undefined).map(({ item }) => decisionOf(item)),
@@ -6119,20 +6158,34 @@ function waitingItems(): Listed[] {
     !decided.has(decisionOf({ asset, type })) &&
     !(state.pending?.asset === asset && state.pending.round === round) &&
     !onItsWay.has(`${asset}|${round}`);
-  return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
+  const listed = (state.inbox?.groups ?? []).flatMap(({ label, items }) =>
+    items.filter(waits).map((item) => ({ item, label })),
+  );
+  return RESULT_TYPES.flatMap((type) => listed.filter(({ item }) => item.type === type));
 }
 
-function replacedItems(): (InboxItem & ReplacedImage)[] {
+function waitingItems(): Listed[] {
+  const type = reviewType();
+  const step = reviewStep();
+  return everythingThatWaits().filter(
+    ({ item, label }) => (!type || item.type === type) && (step === undefined || label === step),
+  );
+}
+
+function everythingLeftOut(): (InboxItem & ReplacedImage)[] {
   const deciding = new Set(
     [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
       images.map(({ item }) => tileKey(item)),
     ),
   );
-  const type = reviewType();
   return (state.inbox?.replaced ?? []).filter(
-    (item) =>
-      !deciding.has(tileKey(item)) && !onItsWay.has(`${item.asset}|${item.round}`) && (!type || item.type === type),
+    (item) => !deciding.has(tileKey(item)) && !onItsWay.has(`${item.asset}|${item.round}`),
   );
+}
+
+function replacedItems(): (InboxItem & ReplacedImage)[] {
+  const type = reviewType();
+  return everythingLeftOut().filter((item) => !type || item.type === type);
 }
 
 const listedReplaced = (item: InboxItem): Listed => ({
@@ -6142,14 +6195,15 @@ const listedReplaced = (item: InboxItem): Listed => ({
 
 function stillShown(items: Listed[]): Listed | undefined {
   const params = filters();
-  const [asset, batch, stage, list] = ["asset", "batch", "stage", "list"].map((key) => params.get(key));
+  const [asset, batch, stage] = ["asset", "batch", "stage"].map((key) => params.get(key));
+  const step = reviewStep();
   return [...items, ...replacedItems().map(listedReplaced)].find(
     ({ item, label }) =>
       tileKey(item) === state.inboxAt &&
       (asset === null || asset === item.asset) &&
       (batch === null || batch === item.batch) &&
       (stage === null || stage === item.stage) &&
-      (asset !== null || list === null || list === label),
+      (asset !== null || step === undefined || step === label),
   );
 }
 
@@ -6170,32 +6224,27 @@ function listedInInbox(): Listed | undefined {
     if (stage !== null && replaced) return listedReplaced(replaced);
     return own.find(({ item }) => item.batch === batch) ?? (replaced ? listedReplaced(replaced) : own[0]);
   }
-  return items.find(({ label }) => label === filters().get("list")) ?? items[0];
+  return items[0];
 }
 
 const tileKey = ({ asset, round, stage }: Pick<InboxItem, "asset" | "round" | "stage">) => `${asset}|${round}|${stage}`;
 
 const shownList = (): ReviewList => REVIEW_LISTS.find((list) => list === filters().get("show")) ?? "waiting";
 
-const groupsOf = (label: string | undefined) => inboxGroups().filter((group) => group.label === label);
+const EVERYTHING = "All";
 
-function shownLabel(): string | undefined {
-  const asked = filters().get("list") ?? undefined;
-  const isKnown = groupsOf(asked).length > 0;
-  if (isKnown && filters().has("show")) return asked;
-  return listedInInbox()?.label ?? (isKnown ? asked : state.inbox?.groups[0]?.label);
+function reviewScope(): string {
+  const type = reviewType();
+  return reviewStep() ?? (type ? TYPE_LABEL[type] : EVERYTHING);
 }
 
-function reviewCounts(label: string): ReviewCounts {
-  const groups = groupsOf(label);
-  const count = (list: "items" | "decided" | "failed") => groups.reduce((sum, group) => sum + group[list].length, 0);
-  return { waiting: count("items"), decided: count("decided"), failed: count("failed") };
+function reviewCounts(): ReviewCounts {
+  const groups = inboxGroups();
+  const count = (list: "decided" | "failed") => groups.reduce((sum, group) => sum + group[list].length, 0);
+  return { waiting: waitingItems().length, decided: count("decided"), failed: count("failed") };
 }
 
-function waitingInList(): InboxItem[] {
-  const listed = listedInInbox();
-  return listed ? gateQueue(listed) : [];
-}
+const waitingInList = (): InboxItem[] => waitingItems().map(({ item }) => item);
 
 type ReviewMode = "one" | "grid";
 const REVIEW_MODE_KEY = `review-mode:${PROJECT_ID}`;
@@ -6207,20 +6256,21 @@ const defaultModes = new Map<string, ReviewMode>();
 const inGameSize = () =>
   IN_GAME_SIZES.find((size) => String(size) === localStorage.getItem(IN_GAME_SIZE_KEY)) ?? DEFAULT_IN_GAME_SIZE;
 
-function defaultMode({ label }: Listed, queue: InboxItem[]): ReviewMode {
-  const known = defaultModes.get(label);
+function defaultMode(queue: InboxItem[]): ReviewMode {
+  const scope = reviewScope();
+  const known = defaultModes.get(scope);
   if (known) return known;
   const isSmall = ({ width, height }: InboxItem) =>
     width !== null && height !== null && Math.max(width, height) <= GRID_DEFAULT_MAX_PX;
   const mode = queue.every(isSmall) ? "grid" : "one";
-  defaultModes.set(label, mode);
+  defaultModes.set(scope, mode);
   return mode;
 }
 
-function reviewMode(listed: Listed, queue: InboxItem[]): ReviewMode {
+function reviewMode(queue: InboxItem[]): ReviewMode {
   if (filters().has("asset")) return "one";
   const kept = localStorage.getItem(REVIEW_MODE_KEY);
-  return kept === "one" || kept === "grid" ? kept : defaultMode(listed, queue);
+  return kept === "one" || kept === "grid" ? kept : defaultMode(queue);
 }
 
 function needsOneByOne(runs: Map<string, Run[]>, item: InboxItem): boolean {
@@ -6315,25 +6365,27 @@ function gridBarHtml(queue: InboxItem[]): string {
     ${runnerAway ? `<p class="note rv-bar-why">${RUNNER_AWAY}</p>` : ""}`;
 }
 
-function gateQueue(listed: Listed): InboxItem[] {
-  return waitingItems()
-    .filter(({ label }) => label === listed.label)
-    .map(({ item }) => item);
-}
-
-function gateTabs(shown: string): string {
-  const labels = [...new Set((state.inbox?.groups ?? []).map(({ label }) => label))];
-  return `<div class="rv-gates" role="group" aria-label="Gates">${labels
+function stepFilter(list: ReviewList): string {
+  const images = imagesIn(list);
+  const [only, ...others] = new Set(images.map((image) => image.type));
+  const type = reviewType() ?? (others.length ? undefined : only);
+  if (!type) return "";
+  const shown = reviewStep();
+  const counts = new Map<string, number>();
+  for (const image of images) if (image.type === type) counts.set(image.label, (counts.get(image.label) ?? 0) + 1);
+  if (counts.size < 2 && shown === undefined) return "";
+  if (shown !== undefined && !counts.has(shown)) counts.set(shown, 0);
+  return `<div class="rv-gates" role="group" aria-label="Steps">${[...counts]
     .map(
-      (label) =>
-        `<button type="button" data-gate-tab data-action="review-list" data-list="${esc(label)}" aria-pressed="${label === shown}">${esc(label)} <em>${reviewCounts(label).waiting}</em></button>`,
+      ([label, count]) =>
+        `<button type="button" data-gate-tab data-action="review-list" data-list="${esc(label)}" aria-pressed="${label === shown}">${esc(label)} <em>${count}</em></button>`,
     )
     .join("")}</div>`;
 }
 
-function reviewHead(label: string, list: ReviewList, tools = ""): string {
-  const counts = reviewCounts(label);
-  return `${head(`${countsLine(label, counts)}${gateTabs(label)}${tools}${progressBar(counts)}`)}<div class="rv-switches">${reviewTypes()}${listSwitch(list, counts)}</div>`;
+function reviewHead(list: ReviewList, tools = ""): string {
+  const counts = reviewCounts();
+  return `${head(`${countsLine(reviewScope(), counts)}${stepFilter(list)}${tools}${progressBar(counts)}`)}<div class="rv-switches">${reviewTypes(imagesIn(list))}${listSwitch(list, counts)}</div>`;
 }
 
 const rowPicture = (path: string | null, preview?: ModelPreview) =>
@@ -6402,14 +6454,14 @@ const settledLinks = (asset: string | null): string =>
     )
     .join("");
 
-function settledList(label: string, list: "decided" | "failed"): string {
-  const groups = groupsOf(label);
+function settledList(list: "decided" | "failed"): string {
+  const groups = inboxGroups();
   const rows =
     list === "decided"
       ? decidedList(groups.flatMap(({ decided }) => decided).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)))
       : failedList(groups.flatMap(({ failed }) => failed));
   const name = list === "decided" ? "Decided images" : "Failed images";
-  return rows.length ? listRows(name, rows) : nothingIn(list, label);
+  return rows.length ? listRows(name, rows) : nothingIn(list, reviewScope());
 }
 
 const thumbnailOf = (path: string) => (path.endsWith(".png") ? small(path, 160) : fileUrl(path));
@@ -6559,31 +6611,27 @@ function replacedList(): string {
   );
   const back = `<a class="btn ghost" data-nav href="${esc(routeHref("inbox", typeAsked()))}">${icon("back")} Back to the queue</a>`;
   const count = `<p class="rv-counts">${rows.length} ${rows.length === 1 ? "result" : "results"} left out, newest first. None is approved or rejected.</p>`;
-  return `${head(count)}<div class="rv-switches">${reviewTypes()}${back}</div>${rows.length ? listRows("Results left out", rows) : ""}`;
+  return `${head(count)}<div class="rv-switches">${reviewTypes(everythingLeftOut())}${back}</div>${rows.length ? listRows("Results left out", rows) : ""}`;
 }
 
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
-  const label = shownLabel();
   const list = shownList();
   if (filters().get("show") === REPLACED_LIST) return replacedList();
-  if (!label) return `${head()}${leftOut()}${caughtUp()}`;
-  if (list !== "waiting") return `${reviewHead(label, list)}${settledList(label, list)}`;
-  const type = reviewType();
-  if (!listedInInbox() && !waitingItems().length && !filters().has("show"))
-    return `${reviewHead(label, list)}${leftOut()}${type ? nothingIn(list, TYPE_LABEL[type]) : caughtUp()}`;
-  if (filters().has("show") && !waitingItems().some((each) => each.label === label))
-    return `${reviewHead(label, list)}${leftOut()}${nothingIn(list, label)}`;
+  if (!state.inbox.groups.length) return `${head()}${leftOut()}${caughtUp()}`;
+  if (list !== "waiting") return `${reviewHead(list)}${settledList(list)}`;
+  if (!listedInInbox() && !waitingItems().length)
+    return `${reviewHead(list)}${leftOut()}${reviewType() || reviewStep() !== undefined ? nothingIn(list, reviewScope()) : caughtUp()}`;
   const asked = filters().get("asset");
   const listed = listedInInbox();
   const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
   if (!listed || !picked)
     return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided.</p>${settledLinks(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
   state.inboxAt = tileKey(listed.item);
-  const queue = gateQueue(listed);
+  const queue = waitingInList();
   const offersGrid = canShowGrid(queue);
-  const mode = offersGrid ? reviewMode(listed, queue) : "one";
-  const top = `${reviewHead(label, list, offersGrid ? modeSwitch(mode) : "")}${leftOut()}`;
+  const mode = offersGrid ? reviewMode(queue) : "one";
+  const top = `${reviewHead(list, offersGrid ? modeSwitch(mode) : "")}${leftOut()}`;
   if (mode === "grid" && isReplacedImage(listed.item)) {
     state.inboxAt = undefined;
     return inboxView();

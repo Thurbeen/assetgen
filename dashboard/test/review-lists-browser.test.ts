@@ -122,9 +122,9 @@ describe("Review counts from the store and lists what is decided and what failed
 
   test("the first line, the lists and the progress bar say what the store holds, in any browser", async () => {
     const stored = {
-      line: "Final images: 3 decided, 3 waiting for you, 2 failed",
-      lists: ["To decide 3", "Decided 3", "Failed 2"],
-      progress: "3 of 8",
+      line: "All: 3 decided, 5 waiting for you, 2 failed",
+      lists: ["To decide 5", "Decided 3", "Failed 2"],
+      progress: "3 of 10",
     };
     await browser.open(page("/review"), "document.querySelector('.rv-tile img')");
     assert.deepEqual(await shown(), stored);
@@ -348,13 +348,13 @@ describe("Review counts from the store and lists what is decided and what failed
     await browser.clickAt(`.rv-tile[data-asset="${WAITING[0]}"]`);
     await browser.key("a");
     await browser.until("document.querySelector('[data-held]')", "the hold");
-    assert.equal(await text(".rv-counts"), "Final images: 3 decided, 3 waiting for you, 2 failed");
+    assert.equal(await text(".rv-counts"), "All: 3 decided, 4 waiting for you, 2 failed");
     await browser.decisionWritten();
     await browser.until("document.querySelector('.rv-counts').textContent.includes('4 decided')", "the counts");
     assert.deepEqual(await shown(), {
-      line: "Final images: 4 decided, 2 waiting for you, 2 failed",
-      lists: ["To decide 2", "Decided 4", "Failed 2"],
-      progress: "4 of 8",
+      line: "All: 4 decided, 4 waiting for you, 2 failed",
+      lists: ["To decide 4", "Decided 4", "Failed 2"],
+      progress: "4 of 10",
     });
     const answer = await fetch(page("/api/stage-reviews"), {
       method: "POST",
@@ -400,9 +400,12 @@ describe("Review counts from the store and lists what is decided and what failed
         }),
       });
     await browser.open(page("/review"), "document.querySelector('.empty-state')");
-    assert.equal(await text(".rv-counts"), "Final images: 6 decided, 0 waiting for you, 2 failed");
+    assert.equal(await text(".rv-counts"), "All: 8 decided, 0 waiting for you, 2 failed");
     await browser.until(`!document.querySelector('#side [data-entry="Review"] .count')?.textContent`, "no badge");
-    await browser.clickAt('[data-gate-tab][data-list="Posters"]');
+    await browser.open(
+      page(`/review?${new URLSearchParams({ list: "Posters", show: "waiting" })}`),
+      "document.querySelector('.rv-nothing')",
+    );
     await browser.until("document.querySelector('.rv-counts').textContent.startsWith('Posters')", "the posters");
     assert.equal(await text(".rv-counts"), "Posters: 2 decided, 0 waiting for you, 0 failed");
     assert.equal(await text(".rv-nothing"), "Nothing waits for you in Posters.");

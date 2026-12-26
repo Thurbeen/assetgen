@@ -15,6 +15,7 @@ import {
   type World,
 } from "../../core/test/runner/support.ts";
 import { pipelineSavedByAnEarlierRelease } from "../../core/test/saved-pipeline.ts";
+import { keepVersion } from "../../core/src/current-version.ts";
 import { loadManifest } from "../../core/src/runner/plan.ts";
 import { versionsOf } from "../../core/src/versions.ts";
 import { loadDashboard } from "../src/config.ts";
@@ -177,4 +178,15 @@ test("a picture that failed its checks stays a picture where the same step made 
     inbox(config).groups.flatMap(({ failed }) => failed.map(({ stage, type }) => [stage, type])),
     [["polish", "2d"]],
   );
+});
+
+test("a failed step of the version a person keeps stays on the list when a newer version has gone past it", () => {
+  const { world, config } = storeWhere("views", [step("concept"), step("views", after("concept"))]);
+  runAgain(world, "lamps-2", "r2", { concept: { seed: 2 } }, [
+    step("concept"),
+    step("poster", after("concept", OWNER)),
+  ]);
+  assert.deepEqual(failedIn(config), []);
+  keepVersion(world.store, "lantern", { version: 1, kept_by: "owner", was: 2 });
+  assert.deepEqual(failedIn(config), [{ asset: "lantern", stage: "views", reason: REASON }]);
 });
