@@ -4,13 +4,14 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { successorsOf } from "../src/replaced-batches.ts";
 import type { Run, Step, StepFile } from "../src/steps.ts";
-import { ruleOfPullRequest291 } from "./rule-of-pull-request-291.ts";
+import { finishedElsewhere } from "../src/finished-elsewhere.ts";
 import { tempDir } from "./runner/support.ts";
 
 const CURRENT = "current";
 const BESIDE = "beside the current one";
 const OLDER = "older";
 const OF_NO_VERSION = "of no version";
+const TWO_PICTURES = "current+older";
 const NONE = "none";
 const PICTURES = [CURRENT, BESIDE, OLDER, OF_NO_VERSION, NONE];
 const DRAWN = { current: [CURRENT], besideIt: [CURRENT, BESIDE], ofOtherVersions: [OLDER] };
@@ -21,7 +22,8 @@ const fileAt = (path: string, sha256: string, media: StepFile["media"], name = p
   writeFileSync(join(store, path), sha256);
   return { name, path, sha256, media };
 };
-const taking = (picture: string) => (picture === NONE ? [] : [fileAt(`${picture}.png`, picture, "image")]);
+const taking = (picture: string) =>
+  picture === NONE ? [] : picture.split("+").map((each) => fileAt(`${each}.png`, each, "image"));
 
 const step = (stage: string, change: Partial<Step>): Step => ({
   id: stage,
@@ -60,7 +62,7 @@ type Shape = { jobs: string[]; redo: boolean; later: { stage: string; picture: s
 
 function shapes(): Shape[] {
   const laterOnes = ["sculpt", "mesh", "game"].flatMap((stage) =>
-    PICTURES.flatMap((picture) =>
+    [...PICTURES, TWO_PICTURES].flatMap((picture) =>
       [undefined, "sculpt work"].flatMap((work) =>
         ["2026-01-02", "2025-12-31"].map((at) => ({ stage, picture, at, ...(work ? { work } : {}) })),
       ),
@@ -118,9 +120,7 @@ test("no shape that main keeps from a paid start is offered, but for the current
   for (const shape of shapes())
     for (const together of [true, false]) {
       const report = reportOf(shape, together);
-      const main = ruleOfPullRequest291(report as unknown as Parameters<typeof ruleOfPullRequest291>[0], store).get(
-        "old",
-      );
+      const main = finishedElsewhere(report, store).get("old");
       if (!main) continue;
       heldByMain += 1;
       if (successorsOf(report, store, { picturesOf: () => DRAWN }).get("old")) continue;
@@ -140,3 +140,168 @@ test("a redo that a person asked for is always offered", () => {
   for (const shape of shapes().filter(({ redo }) => redo))
     assert.equal(successorsOf(reportOf(shape, true), store, { picturesOf: () => DRAWN }).get("old"), undefined);
 });
+
+type Known = Parameters<typeof successorsOf>[2];
+type Case = {
+  shape: string;
+  runs: Run[];
+  known?: Known;
+  outcome: "made again" | "in doubt" | "offered";
+  exception?: "a redo asked for since" | "only other versions came later";
+};
+
+const later = (picture: string, change: Partial<Step> = {}) => run("newer", [model("newer", "mesh", picture, change)]);
+const old = (steps: Step[], change: Partial<Run> = {}) => run("old", steps, change);
+const lost = (stage: string) => {
+  const step = model("newer", stage, NONE);
+  return { ...step, outputs: step.outputs.map((file) => ({ ...file, path: `away/${file.path}` })) };
+};
+const approval = (stage: string, state: Step["state"]) => step(stage, { id: `${stage}.gate`, kind: "gate", state });
+const trimmed = (gate: Step["state"]) => [
+  model("old", "trim", NONE, { ended_at: "2025-12-30" }),
+  approval("trim", gate),
+];
+const queuedBehindTrim = step("rig", { needs: ["trim"], work: { chain: "rig" } });
+
+const FOUND_BY_REVIEWS: Case[] = [
+  {
+    shape: "an added model with the picture of the job",
+    runs: [old([failed("sculpt", CURRENT)]), run("newer", [model("newer", "game", CURRENT)])],
+    outcome: "made again",
+  },
+  {
+    shape: "an added model with that picture, and a repaired one with a picture file of its own",
+    runs: [
+      old([failed("sculpt", CURRENT)]),
+      run("newer", [model("newer", "game", CURRENT)]),
+      run("repaired", [model("repaired", "game", OF_NO_VERSION)]),
+    ],
+    outcome: "made again",
+  },
+  {
+    shape: "a model of another version, while the job takes the current picture",
+    runs: [old([failed("sculpt", CURRENT)]), later(OLDER)],
+    outcome: "offered",
+    exception: "only other versions came later",
+  },
+  {
+    shape: "a model of an earlier picture of the same version",
+    runs: [old([failed("sculpt", CURRENT)]), later(BESIDE)],
+    outcome: "in doubt",
+  },
+  {
+    shape: "a model of the pinned current picture and an older one",
+    runs: [old([failed("sculpt", CURRENT)]), later(TWO_PICTURES)],
+    known: { picturesOf: () => ({ current: [CURRENT], besideIt: [], ofOtherVersions: [OLDER] }) },
+    outcome: "in doubt",
+  },
+  {
+    shape: "a job of an overtaken picture",
+    runs: [old([failed("sculpt", OLDER)]), later(CURRENT)],
+    outcome: "in doubt",
+  },
+  { shape: "no picture on record", runs: [old([failed("sculpt", NONE)]), later(NONE)], outcome: "in doubt" },
+  {
+    shape: "a picture file of no version",
+    runs: [old([failed("sculpt", CURRENT)]), later(OF_NO_VERSION)],
+    outcome: "in doubt",
+  },
+  {
+    shape: "the same plan over other files",
+    runs: [
+      old([failed("sculpt", NONE, { work: { files: "slim", chain: "plan" } })]),
+      later(NONE, { work: { files: "fat", chain: "plan" } }),
+    ],
+    outcome: "in doubt",
+  },
+  {
+    shape: "the same step, whose file is not here",
+    runs: [old([failed("sculpt", CURRENT)]), run("newer", [lost("sculpt")])],
+    outcome: "in doubt",
+  },
+  {
+    shape: "a job cut short",
+    runs: [
+      old([failed("sculpt", CURRENT, { state: "stopped", cut_short: "its runner ended" })]),
+      run("newer", [model("newer", "sculpt", CURRENT)]),
+    ],
+    outcome: "made again",
+  },
+  {
+    shape: "a held batch",
+    runs: [
+      old([step("sculpt", { inputs: taking(CURRENT) })], { state: "stopped", stop: "a person releases it" }),
+      run("newer", [model("newer", "game", CURRENT)]),
+    ],
+    outcome: "made again",
+  },
+  {
+    shape: "a batch refused a machine",
+    runs: [old([step("sculpt", {})]), run("newer", [model("newer", "sculpt", CURRENT)])],
+    known: { firstRefusedAMachineAt: (batch) => (batch === "old" ? "2026-01-01" : undefined) },
+    outcome: "made again",
+  },
+  {
+    shape: "a refusal from before a step of its own, which is newer than the later work",
+    runs: [
+      old([model("old", "trim", NONE, { ended_at: "2026-01-03" }), step("sculpt", { needs: ["trim"] })]),
+      run("newer", [model("newer", "sculpt", CURRENT)]),
+    ],
+    known: { firstRefusedAMachineAt: (batch) => (batch === "old" ? "2026-01-01" : undefined) },
+    outcome: "offered",
+  },
+  {
+    shape: "a failed check and the step behind it, beside a covered job",
+    runs: [
+      old([failed("sculpt", CURRENT), ...trimmed("failed"), queuedBehindTrim]),
+      run("newer", [model("newer", "sculpt", CURRENT)]),
+    ],
+    outcome: "made again",
+  },
+  {
+    shape: "a job that waits for an approval, beside a covered job",
+    runs: [
+      old([failed("sculpt", CURRENT), ...trimmed("queued"), queuedBehindTrim]),
+      run("newer", [model("newer", "sculpt", CURRENT)]),
+    ],
+    outcome: "made again",
+  },
+  {
+    shape: "the same, once it is approved",
+    runs: [
+      old([failed("sculpt", CURRENT), ...trimmed("done"), queuedBehindTrim]),
+      run("newer", [model("newer", "sculpt", CURRENT)]),
+    ],
+    outcome: "offered",
+  },
+  {
+    shape: "a redo asked for since",
+    runs: [old([failed("sculpt", CURRENT, { asks_redo: true })]), run("newer", [model("newer", "sculpt", CURRENT)])],
+    outcome: "offered",
+    exception: "a redo asked for since",
+  },
+  {
+    shape: "a failure that the store cannot date",
+    runs: [
+      old([failed("sculpt", CURRENT, { ended_at: undefined } as object)]),
+      run("newer", [model("newer", "sculpt", CURRENT)]),
+    ],
+    outcome: "offered",
+  },
+  { shape: "nothing later", runs: [old([failed("sculpt", CURRENT)])], outcome: "offered" },
+];
+
+for (const { shape, runs, known, outcome, exception } of FOUND_BY_REVIEWS)
+  test(`${shape}: ${outcome}, and never offered against main's rule but for the two exceptions`, () => {
+    const seen = run("seen", [model("seen", "sculpt", NONE), model("seen", "rig", NONE)]);
+    const report = {
+      assets: [
+        { id: "lamp", kind: "prop", runs },
+        { id: "fan", kind: "prop", runs: [seen] },
+      ],
+    };
+    const found = successorsOf(report, store, { picturesOf: () => DRAWN, ...known }).get("old");
+    assert.equal(found?.redone_by ? "made again" : found?.maybe_by ? "in doubt" : "offered", outcome);
+    if (finishedElsewhere(report, store).get("old") && outcome === "offered")
+      assert.ok(exception, "main holds it back");
+  });

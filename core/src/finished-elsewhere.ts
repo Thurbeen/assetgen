@@ -1,23 +1,20 @@
-import { placeOf } from "../src/bulk.ts";
-import type { StandingReport } from "../src/standing.ts";
-import type { Step } from "../src/steps.ts";
-
-type Run = StandingReport["assets"][number]["runs"][number];
+import { placeOf } from "./bulk.ts";
+import type { Run, Step } from "./steps.ts";
 
 const NAMED_IN_A_STOP = /^replaced by (\S+?)[,:;.]?(?:\s|$)/i;
 
-const stagesOf = ({ steps }: Run) => steps.filter(({ kind }) => kind === "stage");
-const isModel = ({ outputs }: Step) => outputs.some(({ media }) => media === "model");
-const lastTried = (steps: Step[]) =>
+export const stagesOf = ({ steps }: Run) => steps.filter(({ kind }) => kind === "stage");
+export const isModel = ({ outputs }: Step) => outputs.some(({ media }) => media === "model");
+export const lastTried = (steps: Step[]) =>
   steps
     .flatMap(({ ended_at, started_at }) => ended_at ?? started_at ?? [])
     .toSorted()
     .at(-1);
 
-const endedAtAnUnknownTime = ({ state, started_at, ended_at }: Step) =>
+export const endedAtAnUnknownTime = ({ state, started_at, ended_at }: Step) =>
   (state === "failed" || state === "stopped") && !started_at && !ended_at;
 
-const isAccepted = (run: Run, { stage, state, outputs, refused }: Step) =>
+export const isAccepted = (run: Run, { stage, state, outputs, refused }: Step) =>
   state === "done" &&
   outputs.length > 0 &&
   !refused &&
@@ -29,7 +26,7 @@ function stepsThatMakeOnlyModels(runs: Run[]): Set<string> {
   return new Set(made.map(({ stage }) => stage).filter((stage) => !others.has(stage)));
 }
 
-const pathsOfRun = (run: Run) => stagesOf(run).flatMap(({ outputs }) => outputs.map(({ path }) => path));
+export const pathsOfRun = (run: Run) => stagesOf(run).flatMap(({ outputs }) => outputs.map(({ path }) => path));
 
 function finishedAlone(run: Run, runs: Run[], since: string, store: string): boolean {
   const steps = stagesOf(run);
@@ -50,13 +47,10 @@ function covers(run: Run, left: Step[], makesModels: Set<string>): boolean {
   );
 }
 
-type Successor = { replaced_by?: string; redone_by?: string[] };
+export type FinishedBy = { replaced_by?: string; redone_by?: string[] };
 
-export function ruleOfPullRequest291(
-  { assets }: Pick<StandingReport, "assets">,
-  store: string,
-): Map<string, Successor> {
-  const successors = new Map<string, Successor>();
+export function finishedElsewhere({ assets }: { assets: { runs: Run[] }[] }, store: string): Map<string, FinishedBy> {
+  const successors = new Map<string, FinishedBy>();
   const runs = assets.flatMap((asset) => asset.runs);
   const names = new Set(runs.map(({ batch }) => batch));
   const failed = new Set(

@@ -40,6 +40,6 @@ export function picturesOfAsset(manifest: Manifest, gateOf: GateOf, kept: number
       .filter(({ record }) => !makesAModel(record))
       .flatMap(({ record }) => picturesIn(record.outputs, fileWithinRound)),
   );
-  const besideIt = drawn.filter((pictures) => pictures.some((each) => current.includes(each))).flat();
+  const besideIt = [...current, ...drawn.filter((pictures) => pictures.some((each) => current.includes(each))).flat()];
   return { current, besideIt, ofOtherVersions: drawn.flat().filter((each) => !besideIt.includes(each)) };
 }

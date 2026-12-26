@@ -5685,7 +5685,7 @@ function batchText(batch: BatchStanding, wait: RentalWait | undefined): string {
   const { name, standing, reason, refusal, step, redone_by: newer, maybe_by: unsure } = batch;
   const refused = refusal ? refusedText(name, refusal) : "";
   if (newer) return `${refused}<p>${nothingToRunAgain(name, newer)}</p>${checksText(batch)}`;
-  if (unsure) return `${refused}<p>${inDoubt(name, unsure, state.steps?.maybe_made?.[name])}</p>`;
+  if (unsure) return `${refused}<p>${inDoubt(name, unsure, state.steps?.maybe_made?.[name])}</p>${checksText(batch)}`;
   if (refused) return refused;
   if (standing === "waiting for a machine" && wait) return waitingText(wait);
   if (standing === "failed") return failedText(batch);

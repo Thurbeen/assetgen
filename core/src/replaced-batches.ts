@@ -1,34 +1,23 @@
 import { placeOf } from "./bulk.ts";
 import { type AssetPictures, NO_PICTURES } from "./current-picture.ts";
 import { ADDED_MODEL_STAGE, RENDER } from "./result-type.ts";
+import {
+  endedAtAnUnknownTime,
+  type FinishedBy,
+  finishedElsewhere,
+  isAccepted,
+  isModel,
+  lastTried,
+  pathsOfRun,
+  stagesOf,
+} from "./finished-elsewhere.ts";
 import type { Run, Step } from "./steps.ts";
-
-const NAMED_IN_A_STOP = /^replaced by (\S+?)[,:;.]?(?:\s|$)/i;
-
-export const stagesOf = ({ steps }: Run) => steps.filter(({ kind }) => kind === "stage");
-const isModel = ({ outputs }: Step) => outputs.some(({ media }) => media === "model");
-export const lastTried = (steps: Step[]) =>
-  steps
-    .flatMap(({ ended_at, started_at }) => ended_at ?? started_at ?? [])
-    .toSorted()
-    .at(-1);
-
-const endedAtAnUnknownTime = ({ state, started_at, ended_at }: Step) =>
-  (state === "failed" || state === "stopped") && !started_at && !ended_at;
-
-export const isAccepted = (run: Run, { stage, state, outputs, refused }: Step) =>
-  state === "done" &&
-  outputs.length > 0 &&
-  !refused &&
-  !run.steps.some((step) => step.kind === "gate" && step.stage === stage && step.state === "failed");
-
-const pathsOfRun = (run: Run) => stagesOf(run).flatMap(({ outputs }) => outputs.map(({ path }) => path));
 
 const isLost = (store: string, { outputs }: Step) => outputs.some(({ path }) => placeOf(store, path) === "missing");
 
 type IsAfter = (step: Step, run: Run) => boolean;
 
-function finishedAlone(run: Run, runs: Run[], isAfter: IsAfter, store: string): boolean {
+function finishedAfter(run: Run, runs: Run[], isAfter: IsAfter, store: string): boolean {
   const steps = stagesOf(run);
   const paths = pathsOfRun(run);
   const elsewhere = new Set(runs.filter((other) => other !== run).flatMap(pathsOfRun));
@@ -65,8 +54,9 @@ export type Judged = {
   pictures?: PicturesCompared;
   takesTheCurrent?: boolean;
   isLost?: boolean;
+  isOfferedInAnyCase?: true;
 };
-export type Successor = { replaced_by?: string; redone_by?: string[]; maybe_by?: string[] };
+export type Successor = FinishedBy & { maybe_by?: string[] };
 export type Known = {
   picturesOf?: (asset: string) => AssetPictures;
   wasReleased?: (batch: string) => boolean;
@@ -79,8 +69,15 @@ const meets = (some: Iterable<string>, others: Iterable<string>) => {
   return [...some].some((each) => known.has(each));
 };
 
-const isAlike = (one: Set<string>, other: Set<string>) =>
-  one.size === other.size && [...one].every((each) => other.has(each));
+function picturesUsed(step: Step, run: Run, runs: Run[]): Set<string> {
+  const taken = new Set(picturesTaken(step));
+  return taken.size ? taken : picturesBehind(step, run, runs);
+}
+
+const isARedoAskedForSince = ({ asks_redo }: Step) => asks_redo === true;
+
+const isKnownToBeOfOtherVersions = (pictures: Set<string>, { ofOtherVersions }: AssetPictures) =>
+  pictures.size > 0 && [...pictures].every((each) => ofOtherVersions.includes(each));
 
 function judgeRun(
   { id: asset, runs }: AssetRuns,
@@ -102,7 +99,9 @@ function judgeRun(
   const left = stagesOf(run).filter((step) => !isAccepted(run, step));
   if (left.some(endedAtAnUnknownTime)) return left.map((missing) => ({ asset, missing, outcome: "to make" }));
   const firstRefused = left.flatMap((step) => firstRefusedAt(step) ?? []).toSorted()[0];
-  const since = lastTried(left) ?? batchTried ?? firstRefused;
+  const lastOwnTry = lastTried(stagesOf(run)) ?? "";
+  const refusedSince = firstRefused && firstRefused < lastOwnTry ? lastOwnTry : firstRefused;
+  const since = lastTried(left) ?? batchTried ?? refusedSince;
   const at = runs.indexOf(run);
   const isAfter: IsAfter = ({ ended_at }, other) =>
     since === undefined ? runs.indexOf(other) > at : (ended_at ?? "") > since;
@@ -114,7 +113,7 @@ function judgeRun(
       .filter(({ outputs }) => outputs.every(({ path }) => !own.has(path)))
       .map((step) => ({ batch: other.batch, step, run: other })),
   );
-  const finished = others.filter((other) => !other.stop && finishedAlone(other, runs, isAfter, store));
+  const finished = others.filter((other) => !other.stop && finishedAfter(other, runs, isAfter, store));
   const used = new Set<Step>();
   const makers = new Map<Step, Later>();
   const isMissing = (step: Step) => !step.asks_redo && !makers.has(step);
@@ -162,24 +161,32 @@ function judgeRun(
     const placeInItsBatch = left.length === stagesOf(run).length ? left.indexOf(missing) : undefined;
     const alike = unused.filter(({ step, run: other }) => stagesOf(other).indexOf(step) === placeInItsBatch);
     const newest = alike.at(-1) ?? unused.at(-1);
-    if (!newest || makesNoModel(missing.stage)) return { asset, missing, outcome: "to make" };
+    if (!newest || makesNoModel(missing.stage))
+      return {
+        asset,
+        missing,
+        outcome: "to make",
+        ...(isARedoAskedForSince(missing) ? { isOfferedInAnyCase: true } : {}),
+      };
     const wanted = picturesBehind(missing, run, runs);
     const takesTheCurrent = meets(wanted, drawn.current);
-    const behind = models.map(({ step, run: other }) => picturesBehind(step, other, runs));
-    const isOfAnother = (pictures: Set<string>) =>
-      meets(pictures, drawn.ofOtherVersions) && !meets(pictures, drawn.besideIt);
-    const isPlain = missing.asks_redo || (takesTheCurrent && behind.every(isOfAnother));
-    const pictures = picturesBehind(newest.step, newest.run, runs);
+    const pictures = picturesUsed(newest.step, newest.run, runs);
+    const onlyOtherVersionsCameLater = models.every(({ step, run: other }) =>
+      isKnownToBeOfOtherVersions(picturesUsed(step, other, runs), drawn),
+    );
     const comparedPictures = (): PicturesCompared => {
-      if (!pictures.size || !wanted.size) return "unknown";
-      if (meets(picturesTaken(newest.step), picturesTaken(missing)) || isAlike(pictures, wanted)) return "the same";
-      if (meets(pictures, wanted) || meets(pictures, drawn.besideIt)) return "related";
+      const own = picturesUsed(missing, run, runs);
+      if (!pictures.size || !own.size) return "unknown";
+      if (meets(pictures, own)) return "the same";
+      if (meets(pictures, drawn.besideIt)) return meets(own, drawn.besideIt) ? "related" : "another";
       return meets(pictures, drawn.ofOtherVersions) ? "another" : "of no version";
     };
     return {
       asset,
       missing,
-      outcome: isPlain ? "to make" : "in doubt",
+      ...(isARedoAskedForSince(missing) || (takesTheCurrent && onlyOtherVersionsCameLater)
+        ? { outcome: "to make", isOfferedInAnyCase: true }
+        : { outcome: "in doubt" }),
       later: { batch: newest.batch, step: newest.step },
       pictures: comparedPictures(),
       takesTheCurrent,
@@ -190,10 +197,15 @@ function judgeRun(
 
 function whatARunWouldStart(run: Run): (step: Step) => boolean {
   const left = stagesOf(run).filter((step) => !isAccepted(run, step));
+  const waitsForAnApproval = (stage: string) =>
+    run.steps.some((step) => step.kind === "gate" && step.stage === stage && step.state === "queued") &&
+    !left.some((step) => step.stage === stage);
   const isStuck = (step: Step): boolean =>
     !step.asks_redo &&
     (step.state === "done" ||
-      (step.needs ?? []).some((need) => left.some((other) => other.stage === need && isStuck(other))));
+      (step.needs ?? []).some(
+        (need) => waitsForAnApproval(need) || left.some((other) => other.stage === need && isStuck(other)),
+      ));
   return (step) => !isStuck(step);
 }
 
@@ -208,6 +220,13 @@ const mayBeStarted = (runs: Run[], { wasReleased = () => false, firstRefusedAMac
         (step) => !isAccepted(run, step) && firstRefusedAMachineAt(run.batch, step.stage) !== undefined,
       ),
   );
+
+function neverOfferedAgainstTheFirstRule(job: Judged, runs: Run[], finishedBy: string[] | undefined): Judged {
+  if (!finishedBy || job.outcome !== "to make" || job.isOfferedInAnyCase) return job;
+  const maker = runs.findLast(({ batch }) => finishedBy.includes(batch));
+  const step = maker && (stagesOf(maker).find(({ stage }) => stage === job.missing.stage) ?? stagesOf(maker).at(-1));
+  return { ...job, outcome: "in doubt", ...(maker && step ? { later: { batch: maker.batch, step } } : {}) };
+}
 
 const batchesOf = (judged: Judged[], outcomes: Outcome[]) => [
   ...new Set(judged.flatMap(({ outcome, later }) => (later && outcomes.includes(outcome) ? [later.batch] : []))),
@@ -229,6 +248,7 @@ export function judgeBatches({ assets }: { assets: AssetRuns[] }, store: string,
     ({ stage }) => stage,
   );
   const makesNoModel = (stage: string) => made.has(stage) && !made.get(stage)?.some(isModel);
+  const finished = finishedElsewhere({ assets }, store);
   const successors = new Map<string, Successor>();
   const judged = new Map<string, Judged[]>();
   for (const [batch, runsOfBatch] of Map.groupBy(all, (run) => run.batch)) {
@@ -245,7 +265,9 @@ export function judgeBatches({ assets }: { assets: AssetRuns[] }, store: string,
             firstRefusedAt: ({ stage }) => known.firstRefusedAMachineAt?.(batch, stage),
             makesNoModel,
             drawn: known.picturesOf?.(asset.id) ?? NO_PICTURES,
-          }).map((job) => ({ ...job, wouldStart: wouldStart(job.missing) }));
+          })
+            .map((job) => neverOfferedAgainstTheFirstRule(job, asset.runs, finished.get(batch)?.redone_by))
+            .map((job) => ({ ...job, wouldStart: wouldStart(job.missing) }));
         }),
     );
     const startable = jobs.filter(({ wouldStart }) => wouldStart);
@@ -254,11 +276,7 @@ export function judgeBatches({ assets }: { assets: AssetRuns[] }, store: string,
     const successor = successorOf(counted);
     if (successor) successors.set(batch, successor);
   }
-  const names = new Set(all.map(({ batch }) => batch));
-  for (const { batch, stop = "" } of all) {
-    const named = NAMED_IN_A_STOP.exec(stop)?.[1];
-    if (named !== undefined && named !== batch && names.has(named)) successors.set(batch, { replaced_by: named });
-  }
+  for (const [batch, { replaced_by }] of finished) if (replaced_by) successors.set(batch, { replaced_by });
   return { successors, judged };
 }
 

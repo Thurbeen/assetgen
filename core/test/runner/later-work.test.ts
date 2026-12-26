@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { keepVersion } from "../../src/current-version.ts";
+import { loadManifest } from "../../src/runner/plan.ts";
+import { versionsOf } from "../../src/versions.ts";
 import { stepsReport } from "../../src/steps.ts";
 import {
   creations,
@@ -49,6 +53,10 @@ const outputOf = (world: World, round: string, step: string) => {
 const pinned = (step: string, inputs: Pins, params: Record<string, unknown>) => [
   { id: "lantern", kind: "prop", params: { [step]: params }, inputs: { [step]: inputs } },
 ];
+const approve = (world: World, asset: string, round: string, step: string) => {
+  const outputs = readManifestJson(world, asset).rounds[round]?.stages[step]?.outputs ?? {};
+  review(world, [{ asset, round, stage: step, decision: "approved", outputs }]);
+};
 const refusesOld = (world: World, said: RegExp) => {
   const had = started(world).length;
   const refused = run(world, "old");
@@ -106,6 +114,45 @@ describe("a job that did not end by itself", () => {
   });
 });
 
+test("a refusal does not date a batch that made a step of its own since", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t);
+  const allow = (more = {}) =>
+    writeSettings(world, enabled(provider, { prices: { [RTX_4090]: PRICE_PER_HOUR }, ...more }));
+  const onGpu = (step: string, more = {}) => stage(step, { worker: "gpu", placement: "rented", ...more });
+  allow({ agentCap: 0 });
+  const both = [onGpu("trim", { gate: "owner" }), onGpu("sculpt", { needs: ["trim"] })];
+  addBatch(world, rentedBatch("old", ["lantern"], {}, { round: "old", stages: both }));
+  run(world, "old");
+  allow();
+  const alone = [onGpu("sculpt", { params: { seed: 2 } })];
+  addBatch(world, rentedBatch("newer", ["lantern"], {}, { round: "newer", stages: alone }));
+  run(world, "newer");
+  run(world, "old");
+  approve(world, "lantern", "old", "trim");
+  assert.equal(run(world, "old").code, 0, "its sculpt is newer work than the one of newer");
+  const madeBy = Object.values(readManifestJson(world, "lantern").rounds).map(
+    ({ stages }) => stages.sculpt?.run?.batch,
+  );
+  assert.ok(madeBy.includes("old"));
+});
+
+test("a job that waits for an approval, beside a covered job, starts nothing until it is approved", () => {
+  const world = makeWorld();
+  const sculpt = (id: string, params: Record<string, unknown>) => ({ id, kind: "prop", params: { sculpt: params } });
+  const assets = [sculpt("anvil", { files: ["a.glb"] }), sculpt("lantern", { files: ["a.glb"], fail_in_round: "old" })];
+  const trim = stage("trim", { gate: "owner", params: { files: ["t.png"] } });
+  make(world, "old", assets, [trim, stage("sculpt", { needs: ["trim"] })]);
+  approve(world, "lantern", "old", "trim");
+  run(world, "old");
+  make(world, "newer", ["lantern"], madeModel());
+  refusesOld(world, /made by newer/);
+  approve(world, "anvil", "old", "trim");
+  const had = started(world).length;
+  run(world, "old");
+  assert.ok(started(world).length > had, "the approved one is still to make");
+});
+
 test("a failed check beside a covered job starts nothing: a run does not repeat the check", () => {
   const world = makeWorld();
   const sculpt = (id: string, params: Record<string, unknown>) => ({ id, kind: "prop", params: { sculpt: params } });
@@ -137,10 +184,7 @@ describe("pictures and files that are only alike", () => {
     queue(world, "art", ["lantern"], [drawn("concept"), drawn("paint", ["concept"])]);
     for (const step of ["concept", "paint"]) {
       run(world, "art");
-      const { file, sha256 } = outputOf(world, "art", step);
-      review(world, [
-        { asset: "lantern", round: "art", stage: step, decision: "approved", outputs: { [file]: sha256 } },
-      ]);
+      approve(world, "lantern", "art", step);
     }
     return { world, concept: outputOf(world, "art", "concept"), paint: outputOf(world, "art", "paint") };
   };
@@ -153,6 +197,40 @@ describe("pictures and files that are only alike", () => {
     refusesOld(world, /newer may have made/);
     const said = stepsReport(world.store).maybe_made?.old?.join(" ") ?? "";
     assert.match(said, /another picture of the same version/);
+  });
+
+  test("a model of the current picture is never one of another picture, whoever drew that picture", () => {
+    const world = makeWorld();
+    queue(world, "art", ["lantern"], [stage("paint", { gate: "owner", params: { files: ["paint.png"] } })]);
+    run(world, "art");
+    approve(world, "lantern", "art", "paint");
+    const older = outputOf(world, "art", "paint");
+    writeFileSync(join(world.store, "lantern", "given.png"), "given");
+    const given = { file: "given.png", sha256: createHash("sha256").update("given").digest("hex") };
+    for (const name of ["first", "kept"])
+      make(world, name, pinned("sculpt", { "picture.png": given }, { files: [`${name}.glb`] }), [stage("sculpt")]);
+    const version = versionsOf(loadManifest(world.store, "lantern")).at(-1)?.number ?? 0;
+    keepVersion(world.store, "lantern", { version, was: 1, kept_by: "owner" });
+    const params = { files: ["a.glb"], fail_in_round: "old" };
+    make(world, "old", pinned("sculpt", { "picture.png": given }, params), [stage("sculpt")]);
+    const both = { "front.png": given, "back.png": older };
+    make(world, "newer", pinned("mesh", both, { files: ["b.glb"] }), [stage("mesh")]);
+    refusesOld(world, /newer may have made/);
+  });
+
+  test("two paints of one concept are pictures of two versions, so the job of the newer one is offered", () => {
+    const { world, concept, paint } = withPictures();
+    const drawn = pinned("paint", { "concept.png": concept }, { files: ["second.png"] });
+    make(world, "art-2", drawn, [stage("paint", { gate: "owner" })]);
+    approve(world, "lantern", "art-2", "paint");
+    const params = { files: ["a.glb"], fail_in_round: "old" };
+    make(world, "old", pinned("sculpt", { "picture.png": outputOf(world, "art-2", "paint") }, params), [
+      stage("sculpt"),
+    ]);
+    make(world, "newer", pinned("mesh", { "picture.png": paint }, { files: ["b.glb"] }), [stage("mesh")]);
+    const { made_again, maybe_made } = stepsReport(world.store);
+    assert.equal(made_again.old, undefined);
+    assert.match(maybe_made?.old?.join(" ") ?? "", /made from another picture; the missing one takes the current/);
   });
 
   test("two inputs with one file name are both compared", () => {
