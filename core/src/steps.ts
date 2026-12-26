@@ -18,6 +18,9 @@ import {
   runOrder,
   type StagePlan,
 } from "./runner/plan.ts";
+import { isSameStep, type NotAsked, whatReviewAsks } from "./review-asks.ts";
+import { isUndecidedGate } from "./undecided.ts";
+import { versionsOf } from "./versions.ts";
 import { own } from "./runner/files.ts";
 import { jobsToSendWith } from "./runner/runner.ts";
 import { jobsSentTogether } from "./runner/transport.ts";
@@ -63,6 +66,7 @@ export type Step = {
   gate?: Gate;
   needs?: string[];
   state: StepState;
+  notAsked?: NotAsked;
   detail: string;
   round?: string;
   job_key?: string;
@@ -411,6 +415,33 @@ function queuePositions(entries: QueueEntry[], plansByEntry: Map<QueueEntry, Sta
   return positions;
 }
 
+function gatesWhere(runs: Run[], isWanted: (steps: Step[], gate: Step) => boolean) {
+  return runs.flatMap(({ steps }) =>
+    steps.flatMap((step) =>
+      step.kind === "gate" && step.round !== undefined && isWanted(steps, step)
+        ? [{ step, round: step.round, stage: step.stage }]
+        : [],
+    ),
+  );
+}
+
+function markWhatIsNotAsked({ id, runs }: AssetSteps, manifest: Manifest | undefined) {
+  const waiting = gatesWhere(
+    runs.filter(({ state }) => state !== "stopped"),
+    isUndecidedGate,
+  );
+  if (!manifest || !waiting.length) return;
+  const settled = gatesWhere(runs, (_, { state }) => state === "done");
+  const { asksNothing } = whatReviewAsks(id, versionsOf(manifest), { waiting, settled });
+  for (const { step, ...at } of waiting) {
+    const found = asksNothing.find(isSameStep(at));
+    if (!found) continue;
+    const { version, by, why } = found;
+    step.notAsked = { version, by, why };
+    step.detail = step.detail.replace(GATE_WAITS[step.gate ?? "owner"], why);
+  }
+}
+
 export const stepsReport = (store: string, now = Date.now(), live: LiveSources = {}): StepsReport =>
   keepingHashesOfUnchangedFiles(() => readingManifestsOnce(() => readSteps(store, now, live)));
 
@@ -491,6 +522,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     }
   }
   for (const asset of assets.values()) {
+    markWhatIsNotAsked(asset, manifests.get(asset.id));
     const previews = previewRoundsOf(asset.id, manifests.get(asset.id));
     if (previews.length) asset.previews = previews;
     const picks = picksOf(asset.id, reviews, manifests.get(asset.id));

@@ -30,7 +30,7 @@ The step kinds and the gate map to their icons in one table, `STAGE_ICONS` in `d
 | Command | Prints |
 | --- | --- |
 | `thurcast board show` | One block per [path](#paths): its label, `no approval asked` when none of its steps has an owner gate, its steps with their counts and where they run, and its batches in the words of `thurcast status`. A last line names the step that usually comes next. |
-| `thurcast gate list` | Each gate the pages name, then each other step that waits for a decision, under the step's own name. Every gate is the person's, also one that a saved pipeline gave to an agent. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, as the Review queue counts it. |
+| `thurcast gate list` | Each gate the pages name, then each other step that waits for a decision, under the step's own name. Every gate is the person's, also one that a saved pipeline gave to an agent. It lists the assets and the pictures their batch made, and the same decisions as `thurcast status`: both list a decision that waits in an older batch too, unless a newer version [replaced](#what-review-asks-for) it, and count each asset once for its pictures and once for its models, as the Review queue does. |
 | `thurcast status` | `no approval asked` on the line of a batch when none of its steps has an owner gate (`"approval": "none asked"` in the JSON). |
 
 ```console
@@ -89,7 +89,7 @@ An asset is the steps that were really run for it, read from its manifest alone:
 
 | Field | What it holds |
 | --- | --- |
-| `state` | `queued`, `running`, `failed`, `stopped`, `redo asked`, `checked` or `approved`. A step whose check did not pass makes the version `failed`, and a QA pass reads `checked`. |
+| `state` | `queued`, `running`, `failed`, `stopped`, `redo asked`, `checked`, `approved` or `replaced by Version N` ([what Review asks for](#what-review-asks-for)). A step whose check did not pass makes the version `failed`, and a QA pass reads `checked`. |
 | `results` | A list with a `kind` for each: today `picture` and `model`, and `furthest` marks the one that stands for the version. Each has its `tries`, such as two seeds, with the path of the file and of its preview; at most 8 are listed, and `try_count` counts all. On the route, `small` is the address of a small preview: for a model it is the [preview](dashboard.md#preview-of-a-3d-model) every card shows, `shows` tells the `model` from the `picture` it was made from, and `says` gives the words to show with it. Models that one program made in one batch by several steps are tries of one result, except a model that another step used. |
 | `kept` | The steps taken from an earlier version, which lists their results. |
 | `why` | The comment of a regenerate, else the redo comment this version answers, with where it was said. `null` when neither is recorded. |
@@ -99,6 +99,12 @@ An asset is the steps that were really run for it, read from its manifest alone:
 | `current` | For now the newest version that has a result, from `currentVersion`. |
 
 A batch that is queued shows as a version as soon as it would start one, dated when it was queued but never before a recorded run. A step that needs the result of another queued step shows once that one has run. The line trusts the hashes in the manifest and opens no picture or model, so an approval of a file that changed on disk still reads `approved` here, and a queued batch whose pinned file changed still reads `queued`; `asset steps` and `store verify` hash the files. Each preview has the `address` of its 160 px picture and the `tag` the server answers with, so a page asks again only for a preview whose tag changed. The route compresses its answer for a client that accepts gzip, as a browser does.
+
+### What Review asks for
+
+Review asks only for the newest version of an asset that has a result: the newest picture, and the newest model. An older version that still waits is neither approved nor rejected: it reads `replaced by Version N`, and no count of what waits includes it. A new picture replaces no model, and a new model no picture. A newer version replaces an older result once it asks for a result of its own, or has made that step or a later one; until then, and when it failed or its batch was stopped or refused before a decision, the older one still asks.
+
+`whatReviewAsks` in `core/src/review-asks.ts` holds the rule. The report of the steps writes its answer on each gate as `notAsked`, and the Review queue, the menu, the cards of the Assets page, `thurcast status`, `thurcast gate list` and `thurcast board show` read it there, so they give one number. Nothing is stored for a replaced version, and a gate never passes because of it: a later step still needs the approval of the version it uses. A person can still approve a replaced version or ask for a redo of it. A step that the newest version keeps from an older one is not replaced.
 
 ### Batch titles
 

@@ -47,11 +47,11 @@ export function chipText(
 
 export function stateChip(
   state: ChipState,
-  more: { count?: number; percent?: number; reason?: string; ahead?: number; startsIn?: number } = {},
+  more: { said?: string; count?: number; percent?: number; reason?: string; ahead?: number; startsIn?: number } = {},
 ): string {
   const title = more.reason ? ` title="${esc(more.reason)}"` : "";
   const count = more.count === undefined ? "" : ` data-count="${more.count}"`;
-  return `<span class="badge state-chip s-${state}" data-state="${state}"${count}${title}>${esc(chipText(state, more.count, more.percent, more.ahead, more.startsIn))}</span>`;
+  return `<span class="badge state-chip s-${state}" data-state="${state}"${count}${title}>${esc(more.said ?? chipText(state, more.count, more.percent, more.ahead, more.startsIn))}</span>`;
 }
 
 export function runChip<S extends { chip: ChipState }>(run: {
@@ -80,14 +80,21 @@ type ReviewStep = {
   kind: "stage" | "gate";
   stage: string;
   gate?: string;
-  decides?: string;
   state: string;
   chip: ChipState;
+  notAsked?: { why: string };
 };
+
+export const isLeftOut = (steps: ReviewStep[], gate: ReviewStep) =>
+  gate.notAsked !== undefined &&
+  steps.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");
+
+export const canBeReviewed = (steps: ReviewStep[], gate: ReviewStep) =>
+  awaitsReview(steps, gate) || isLeftOut(steps, gate);
 
 export const awaitsReview = (steps: ReviewStep[], gate: ReviewStep) =>
   gate.kind === "gate" &&
   gate.gate !== "checks" &&
-  gate.decides !== "agent" &&
+  gate.notAsked === undefined &&
   (gate.chip === "waiting-for-you" || gate.chip === "queued") &&
   steps.some((step) => step.kind === "stage" && step.stage === gate.stage && step.state === "done");

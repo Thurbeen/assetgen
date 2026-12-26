@@ -335,7 +335,7 @@ describe("Review one by one shows what a decision needs", {
         const [picture, approve] = await boxes([".rv-stage", decide[0] as string]);
         assert.ok((picture?.bottom ?? 0) <= (approve?.top ?? 0), JSON.stringify({ picture, approve }));
         await browser.evaluate("scrollTo(0, document.documentElement.scrollHeight)");
-        const [last, dock] = await boxes([".inbox-agent-note", ".rv-dock"]);
+        const [last, dock] = await boxes([".rv-film", ".rv-dock"]);
         assert.ok((last?.bottom ?? 0) <= (dock?.top ?? 0), "the end of the page scrolls clear of the buttons");
         await browser.evaluate("scrollTo(0, 0)");
         await browser.tap(decide[1] as string);

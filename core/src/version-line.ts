@@ -5,11 +5,13 @@ import { checksNotPassed, fileWithinRound } from "./runner/plan.ts";
 import { stepLabel } from "./runner/titles.ts";
 import { mediaOf } from "./steps.ts";
 import { type Changes, changesBetween, clipped, modelReported } from "./version-changes.ts";
+import { isSameStep, type NotAsked, type ReviewAsks, type ReviewItem } from "./review-asks.ts";
 import { type AssetVersion, lastOfEachStage, totalsOf, type VersionStep, versionsOf } from "./versions.ts";
 
 export const NOT_A_VIEW = /^turntable_\d+\.|\.matte\.png$/;
 
-export type VersionState = "queued" | "running" | "failed" | "stopped" | "redo asked" | "checked" | "approved";
+export type VersionState =
+  "queued" | "running" | "failed" | "stopped" | "redo asked" | "checked" | "approved" | NotAsked["why"];
 export type ResultFile = { path: string; preview: string | null };
 export type Try = ResultFile & { name: string | null };
 export type VersionResult = {
@@ -232,7 +234,13 @@ const lastRedoIn = ({ redo_comments }: StageRecord["params"]): string | undefine
   return typeof last === "string" ? last : undefined;
 };
 
-type Reading = { asset: string; manifest: Manifest; reviews: Review[]; versions: AssetVersion[] };
+type Reading = {
+  asset: string;
+  manifest: Manifest;
+  reviews: Review[];
+  versions: AssetVersion[];
+  asked: ReviewAsks;
+};
 
 function whyOf({ asset, manifest, reviews, versions }: Reading, steps: VersionStep[]): Why | null {
   const versionOfRound = (round: string, stage: string) =>
@@ -280,6 +288,13 @@ function madeWith(own: VersionStep[]): MadeWith | null {
   };
 }
 
+function stateShown({ asked }: Reading, own: VersionStep[]): VersionState {
+  const state = stateOf(own);
+  const isOwn = (step: ReviewItem) => own.some(isSameStep(step));
+  const notAsked = asked.asks.some(isOwn) ? undefined : asked.asksNothing.find(isOwn);
+  return state === "checked" && notAsked ? notAsked.why : state;
+}
+
 function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "current"> {
   const own = version.steps.filter(({ kept }) => !kept);
   const results = resultsOf(reading.asset, own);
@@ -287,7 +302,7 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
   return {
     version: version.number,
     at: version.at,
-    state: stateOf(own),
+    state: stateShown(reading, own),
     results,
     preview: previewOf(results),
     kept: version.steps
@@ -307,8 +322,17 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
 export const currentVersion = (entries: Pick<LineEntry, "version" | "results">[]): number | null =>
   entries.findLast(({ results }) => results.length > 0)?.version ?? null;
 
-export function versionLine(manifest: Manifest, reviews: Review[]): VersionLine {
-  const reading = { asset: manifest.id, manifest, reviews, versions: versionsOf(manifest) };
+const ENDED_WITHOUT_ITS_RESULT = new Set<VersionState>(["failed", "stopped"]);
+
+export const hasItsResult = (asset: string, step: VersionStep): boolean =>
+  !ENDED_WITHOUT_ITS_RESULT.has(stateOf([step])) && resultsOf(asset, [step]).length > 0;
+
+export function versionLine(
+  manifest: Manifest,
+  reviews: Review[],
+  asked: ReviewAsks = { asks: [], asksNothing: [] },
+): VersionLine {
+  const reading = { asset: manifest.id, manifest, reviews, versions: versionsOf(manifest), asked };
   const entries = reading.versions.map((version) => entryOf(reading, version));
   const current = currentVersion(entries);
   return {

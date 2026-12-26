@@ -1,4 +1,4 @@
-export type Tile = { key: string; asset: string };
+export type Tile = { key: string; asset: string; when: string };
 export type TilePicture = { large: string; inGame: string };
 
 export const IN_GAME_SIZES = [48, 64, 96] as const;
@@ -26,7 +26,7 @@ function lazyImage(src: string): HTMLImageElement {
   return image;
 }
 
-function makeTile({ key, asset }: Tile, picture: TilePicture | undefined): HTMLElement {
+function makeTile({ key, asset, when }: Tile, picture: TilePicture | undefined): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
   el.className = "rv-tile";
@@ -44,7 +44,10 @@ function makeTile({ key, asset }: Tile, picture: TilePicture | undefined): HTMLE
   const name = document.createElement("span");
   name.className = "rv-tile-name";
   name.textContent = asset;
-  el.append(pictures, name);
+  const date = document.createElement("span");
+  date.className = "rv-tile-date note";
+  date.textContent = when;
+  el.append(pictures, name, date);
   return el;
 }
 

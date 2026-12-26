@@ -7,11 +7,13 @@ export type ResultType = (typeof RESULT_TYPES)[number];
 
 export const isResultType = (value: unknown): value is ResultType => RESULT_TYPES.includes(value as ResultType);
 
-const isModel = ({ media }: StepFile) => media === "model";
+type Made = Pick<StepFile, "media">;
+
+const isModel = ({ media }: Made) => media === "model";
 const isImage = ({ media }: StepFile) => media === "image";
 const stagesOf = (asset: AssetSteps) => asset.runs.flatMap((run) => run.steps).filter(({ kind }) => kind === "stage");
 
-export const makesOrJudgesAModel = ({ inputs, outputs }: Pick<Step, "inputs" | "outputs">): boolean =>
+export const makesOrJudgesAModel = ({ inputs, outputs }: { inputs: Made[]; outputs: Made[] }): boolean =>
   outputs.some(isModel) || inputs.some(isModel);
 
 export const typeOfStage = (steps: Step[], stage: string): ResultType =>

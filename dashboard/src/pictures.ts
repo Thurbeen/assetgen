@@ -54,7 +54,10 @@ const firstLine = (text: string) => text.trim().split("\n")[0];
 const standingOf = (run: LocatedRun) =>
   run.refusal ??
   run.steps
-    .map(({ label, chip, error }) => `${label} ${chip.replaceAll("-", " ")}${error ? ` (${firstLine(error)})` : ""}`)
+    .map(
+      ({ label, chip, error, notAsked }) =>
+        `${label} ${notAsked ? notAsked.why : chip.replaceAll("-", " ")}${error ? ` (${firstLine(error)})` : ""}`,
+    )
     .join(", ") + (run.stop ? `; stopped: ${run.stop}` : "");
 
 export function stepLines(

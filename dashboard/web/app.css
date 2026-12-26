@@ -5000,9 +5000,6 @@ div.stage-col {
 .rv-keys {
   margin: 8px 0 0;
 }
-.inbox-agent-note {
-  margin: 14px 0 0;
-}
 .rv-grid-tools,
 .rv-sizes,
 .rv-bar-select,
@@ -5069,6 +5066,15 @@ div.stage-col {
   padding: 8px 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.rv-tile-date {
+  overflow: hidden;
+  padding: 0 10px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rv-tile[aria-pressed="true"] .rv-tile-date {
+  color: inherit;
 }
 .rv-tile[aria-pressed="true"] {
   background: var(--text);
@@ -5189,6 +5195,9 @@ body:has(.rv-bar) .toasts {
 }
 .rv-types button {
   gap: 6px;
+}
+.rv-left-out {
+  margin: 0 0 14px;
 }
 .rv-nothing {
   margin: 0;

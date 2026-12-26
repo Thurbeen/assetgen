@@ -177,7 +177,7 @@ A list beside or under the model gives its triangles, vertices, meshes, material
 
 `CAPABILITIES` in `core/src/capabilities.ts` lists each capability once. `test/capabilities.test.ts` reads the routes from `src/server.ts` and its sub-routers, and the verbs from both command lines. It fails when a route or a verb has no entry, or when an entry names something that does not exist. A route that only the page uses goes in `PAGE_PLUMBING`, and every POST route needs its body in `POST_BODIES`. `test/docs.test.ts` fails when a doc names a route that is not in the registry, or links to a missing file or heading.
 
-An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`). Each state's colours are four tokens in `:root` of `web/app.css`, and `test/state-tokens.test.ts` fails on a state rule that has a colour of its own.
+An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run; it is waiting for you before any other state when [Review asks](pipeline.md#what-review-asks-for) for one of its versions (`assetChip` in `core/src/workflow-graph.ts`). Each state's colours are four tokens in `:root` of `web/app.css`, and `test/state-tokens.test.ts` fails on a state rule that has a colour of its own.
 
 ### Pipeline page
 
@@ -255,6 +255,10 @@ Each account's key is its own keychain entry; the older single key lives under `
 ## Review page
 
 Review has one tab per gate. The line under the title names the shown gate and counts its images in the store, for instance "Final images: 8 decided, 19 waiting for you, 1 failed". The progress bar uses the same numbers. They are the same after a reload and in another browser, and move when a decision is written, not during its 6 seconds of Undo. The Review badge in the menu counts only what waits for you.
+
+Review asks only for the newest version of an asset that has a result: the newest picture, and the newest model. An older version that still waits is neither approved nor rejected: it reads `replaced by Version N`, and no count of what waits includes it. A new picture replaces no model, and a new model no picture. A newer version replaces an older result once it asks for a result of its own, or has made that step or a later one; until then, and when it failed or its batch was stopped or refused before a decision, the older one still asks. The rule is in [what Review asks for](pipeline.md#what-review-asks-for). One line says how many replaced versions are left out, and its link (`/review?show=replaced`) lists them, each with its date and an Open link to decide it all the same.
+
+The newest round comes first; the images of one round keep the order of their batch. A new result joins an open page by itself: a newer version takes the place of the older one in the list, any other goes to the end until you open Review again. The image you look at and the note you type stay, also when a newer version replaces that image: the page then says so, and a decision counts for the image shown. A hidden tab asks for nothing and catches up when you come back to it.
 
 Each gate has three lists, each with its count:
 
