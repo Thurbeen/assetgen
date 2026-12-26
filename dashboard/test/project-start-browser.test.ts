@@ -7,7 +7,8 @@ import { setTimeout } from "node:timers/promises";
 import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
 import { createAsset } from "../../core/src/references/create.ts";
 import { addReference, readLibrary } from "../../core/src/references/library.ts";
-import { inForce, readDirections } from "../../core/src/references/direction.ts";
+import { inForce, proposeDirection, readDirections } from "../../core/src/references/direction.ts";
+import { draftDirection } from "../../core/src/references/draft.ts";
 import { initStore, readQueue } from "../../core/src/runner/queue.ts";
 import { flatPng } from "../../core/test/references/pictures.ts";
 import { makeWorld, tempDir } from "../../core/test/runner/support.ts";
@@ -105,9 +106,12 @@ describe("starting a project", {
     await browser.until("document.querySelector('.idea-lead')", "the leading idea");
 
     await browser.clickAt('.idea-tabs a[href$="?tab=direction"]');
-    await browser.until(`document.querySelector('[data-action="direction-draft"]')`, "the Direction tab");
-    await press("direction-draft");
-    await browser.until(`document.querySelector('[data-action="direction-confirm"]')`, "the proposal");
+    await browser.until(
+      `/thurcast direction draft/.test(document.querySelector(".empty-state")?.textContent)`,
+      "the command",
+    );
+    await proposeDirection(store, await draftDirection(store, GENERIC_PROJECT), "agent painter");
+    await browser.until(`document.querySelector('[data-action="direction-confirm"]')`, "the proposal", 15_000);
     await press("direction-confirm");
     await browser.confirm("the direction");
     await browser.until(

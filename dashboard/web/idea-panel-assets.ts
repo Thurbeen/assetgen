@@ -41,6 +41,14 @@ async function copy(sentence: string) {
 
 export const copyToAddIdeas = () => void copy(`Add ideas to project ${projectName ?? projectId()}: `);
 
+export const copyToAskForDirection = () =>
+  void copy(
+    `Propose a direction for project ${projectName ?? projectId()} (thurcast direction draft, then thurcast direction propose FILE): `,
+  );
+
+export const copyAboutDirection = (version: number) =>
+  void copy(`Direction ${version} in project ${projectName ?? projectId()}: `);
+
 const linksTo = (asset: string) =>
   ideas()
     .filter(({ used_by: used }) => used?.links?.some((link) => link.asset === asset))
@@ -104,8 +112,8 @@ export function handlePanelAssetsAction(action: string | undefined, idea: Idea, 
 
 const icon = (key: "copy") => `<svg class="ic sm" aria-hidden="true"><use href="#${ICONS[key]}"/></svg>`;
 
-export const copyForTheChat = () =>
-  `<button type="button" class="btn idea-chat" data-action="idea-copy">${icon("copy")} Copy for the chat</button>`;
+export const copyForTheChat = (action = "idea-copy", value: string | number = "") =>
+  `<button type="button" class="btn idea-chat" data-action="${action}"${value === "" ? "" : ` data-value="${value}"`}>${icon("copy")} Copy for the chat</button>`;
 
 function assetRow(tile: Tile, linked: boolean): string {
   const { name, href, picture, says, state, type, by } = tile;

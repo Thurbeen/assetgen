@@ -15,7 +15,7 @@ assets, text                              │                 style, palette, do
                                           its reference files and direction
 ```
 
-The Ideas page (`/ideas`) shows the ideas, and is where a person marks them ready, picks the ones that lead and removes one. An agent adds, edits and groups them with `thurcast idea`. Its Direction tab (`/ideas?tab=direction`) drafts, edits, confirms and dismisses a direction and keeps the history. The [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve the same, and count as an agent: only a request that carries the page's three headers confirms (`thurcast capabilities --json` shows each body):
+The Ideas page (`/ideas`) shows the ideas, and is where a person marks them ready, picks the ones that lead and removes one. An agent adds, edits and groups them with `thurcast idea`. Its [Direction tab](#the-direction-tab) (`/ideas?tab=direction`) shows the direction in force and the one that waits, and is where a person confirms or dismisses it. The [command line](local-pipeline.md#the-app-from-the-command-line) and the API serve the same, and count as an agent: only a request that carries the page's three headers confirms (`thurcast capabilities --json` shows each body):
 
 ```sh
 curl -X POST http://127.0.0.1:8780/p/example/api/direction/decide \
@@ -58,6 +58,21 @@ A file is judged by its bytes, never by its name or the type it is sent with: PN
 A direction is a style sentence, a palette, what to do and what never to do. `thurcast direction draft` starts one from the rules in force and the main colours of the pinned pictures, cut to fit the image model; `thurcast direction propose rules.json` proposes it, and a person confirms or dismisses it. Pinning or unpinning after a proposal voids it: propose again. A direction holds about 190 words and signs in all; a longer one is refused.
 
 One style is in force at a time. The newest confirmed direction replaces `style.concept` and `style.edit` of the [project config](project-config.md) for new assets; with none confirmed, the project config applies. `asset create` and a created wanted asset add that text to the prompt. `final queue --list` does not: it adds the project config's style text only, so whoever writes the list writes the direction's style into each prompt ([final images](final-images.md#the-list)). Every version is kept in `_pipeline/direction.json`.
+
+### The Direction tab
+
+The tab (`/ideas?tab=direction`) shows a direction as text to read: its version, who proposed it and when, the style, the palette with the value of each colour, do and do not, and the leading ideas, each a link to the idea. A proposal that waits comes first, and marks each part that differs from the direction in force, which follows in full. History lists every version with its state.
+
+A person confirms or dismisses the proposal there. Confirm asks first. It is off when the ideas that lead changed since the proposal, and the tab says so. Copy for the chat copies `Direction VERSION in project NAME: `, to say in a chat what should change. With no direction and no proposal, the tab gives the two commands that propose one.
+
+The tab has no field and no control for what an agent does with a command:
+
+| To | Command |
+| --- | --- |
+| start from the rules in force and the colours of the pinned pictures | `thurcast direction draft` |
+| set the style, a colour's name or value, do and do not | `thurcast direction propose FILE`, with the keys `style`, `palette` (`name` and `hex` for each colour), `do` and `dont` |
+| choose the ideas that lead | `thurcast idea pin ID...` or `thurcast idea unpin ID...` once the person said so, then `direction propose FILE` |
+| go back to an earlier version | `thurcast direction show --json`, then `direction propose FILE` with the `rules` of that version |
 
 ## Creating an asset
 

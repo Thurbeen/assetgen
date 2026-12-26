@@ -369,7 +369,8 @@ function newPage(
   if (!ideaLibrary()) return `${head()}${loading}`;
   const shown = tabNow();
   if (shown !== "board") {
-    const { tools: act, body } = shown === "direction" ? directionTab(page, loading) : listTab(page, loading);
+    const { tools: act, body } =
+      shown === "direction" ? { tools: "", body: directionTab(page, loading) } : listTab(page, loading);
     return `${head(act)}<p class="place-lead">${lead()}</p>${tabs(shown)}${body}${doorsTo(shown === "direction" ? "assets.direction" : "assets.list")}`;
   }
   if (!ideas().length)
