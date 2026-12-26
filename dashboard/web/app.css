@@ -5052,6 +5052,16 @@ div.stage-col {
   height: 100%;
   object-fit: contain;
 }
+.rv-tile-says {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--g0);
+  color: var(--text);
+  font: 600 11px var(--sans);
+}
 .rv-in-game {
   position: absolute;
   right: 0;

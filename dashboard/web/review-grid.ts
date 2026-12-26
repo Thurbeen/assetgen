@@ -1,7 +1,13 @@
-import { MODEL_STILL } from "./model-preview.ts";
+import { MODEL_STILL, type ModelPreview } from "./model-preview.ts";
 
 export type Tile = { key: string; asset: string; when: string };
-export type TilePicture = { large: string; inGame: string; isModelStill?: boolean };
+export type TilePicture = {
+  sizes: { large: string; inGame: string } | null;
+  shows?: ModelPreview["shows"];
+  says?: string | null;
+};
+
+const MARKS = { model: "", picture: "picture", nothing: "no preview" };
 
 export const IN_GAME_SIZES = [48, 64, 96] as const;
 
@@ -18,9 +24,9 @@ root.append(grid, gridBar);
 
 const tiles = new Map<string, HTMLElement>();
 
-function lazyImage(src: string, { isModelStill }: TilePicture): HTMLImageElement {
+function lazyImage(src: string, { shows }: TilePicture): HTMLImageElement {
   const image = document.createElement("img");
-  if (isModelStill) image.className = MODEL_STILL;
+  if (shows === "model") image.className = MODEL_STILL;
   image.loading = "lazy";
   image.decoding = "async";
   image.alt = "";
@@ -33,16 +39,23 @@ function makeTile({ key, asset, when }: Tile, picture: TilePicture | undefined):
   const el = document.createElement("button");
   el.type = "button";
   el.className = "rv-tile";
-  el.title = asset;
-  Object.assign(el.dataset, { action: "grid-tile", asset, key });
+  el.title = picture?.says ? `${asset}: ${picture.says}` : asset;
+  Object.assign(el.dataset, { action: "grid-tile", asset, key, picture: JSON.stringify(picture) });
   el.setAttribute("aria-pressed", "false");
   const pictures = document.createElement("span");
   pictures.className = "rv-tile-picture";
-  if (picture) {
+  if (picture?.sizes) {
     const inGame = document.createElement("span");
     inGame.className = "rv-in-game";
-    inGame.append(lazyImage(picture.inGame, picture));
-    pictures.append(lazyImage(picture.large, picture), inGame);
+    inGame.append(lazyImage(picture.sizes.inGame, picture));
+    pictures.append(lazyImage(picture.sizes.large, picture), inGame);
+  }
+  const mark = MARKS[picture?.shows ?? "model"];
+  if (mark) {
+    const says = document.createElement("span");
+    says.className = "rv-tile-says";
+    says.textContent = mark;
+    pictures.append(says);
   }
   const name = document.createElement("span");
   name.className = "rv-tile-name";
@@ -55,7 +68,7 @@ function makeTile({ key, asset, when }: Tile, picture: TilePicture | undefined):
 }
 
 function hasAnotherPicture(el: HTMLElement, picture: TilePicture | undefined): boolean {
-  return picture !== undefined && el.querySelector("img")?.getAttribute("src") !== picture.large;
+  return picture !== undefined && el.dataset.picture !== JSON.stringify(picture);
 }
 
 function syncTiles(

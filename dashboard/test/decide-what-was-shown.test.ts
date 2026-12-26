@@ -80,14 +80,10 @@ describe("a decision counts only for the files that were on screen", () => {
       { id: "models", name: "Models", store: models.store },
     ];
     writeFileSync(config, JSON.stringify({ projects }));
-    blender.hold();
     dashboard = await startDashboard(["--config", config], { env: { ...world.env, ...blender.env } });
   });
 
-  after(() => {
-    blender.release();
-    dashboard?.server.kill();
-  });
+  after(() => dashboard?.server.kill());
 
   for (const decision of ["approved", "redo"])
     test(`${decision} is refused for a picture drawn again in the same round, and recorded for the shown one`, async () => {
@@ -273,6 +269,7 @@ describe("a decision counts only for the files that were on screen", () => {
         assert.equal(await live.evaluate("document.activeElement.dataset.asset"), redrawn);
       });
 
+      const filesShownBy = (item: string) => `new URL(${item}.querySelector('img').src).searchParams.get('v')`;
       const openModels = async (view: "one" | "grid", ready: string) => {
         const page = `${dashboard.base}/p/models/review`;
         await live.open(page, "document.querySelector('.rv-stage, .rv-tile')");
@@ -290,10 +287,15 @@ describe("a decision counts only for the files that were on screen", () => {
       ] as const)
         test(`the new render of a model drawn again is shown, view: ${view}`, async () => {
           const [redrawn = "", other = ""] = view === "grid" ? MODELS : MODELS.slice(2);
-          const picture = `${itemOf(redrawn)}.querySelector('img').getAttribute('src')`;
+          const picture = filesShownBy(itemOf(redrawn));
           await openModels(view, `${itemOf(redrawn)}?.querySelector('img')`);
           const before = await live.evaluate<string>(picture);
-          assert.match(before, /mesh\.glb/, "the preview all models have, not the still that came with this one");
+          assert.ok(before, "the picture names the files a decision counts for");
+          assert.match(
+            await live.evaluate<string>(`${itemOf(redrawn)}.querySelector('img').src`),
+            /mesh\.glb/,
+            "the preview all models have, not the still that came with this one",
+          );
           if (view === "grid") await live.evaluate(`${tileOf(redrawn)}.click()`);
           drawAgainInPlace(redrawn);
           await approvedModel(other);
@@ -304,7 +306,7 @@ describe("a decision counts only for the files that were on screen", () => {
 
       test("the grid shows no old render of a model while the list of images is still being read", async () => {
         const [, , , , redrawn = ""] = MODELS;
-        const picture = `${tileOf(redrawn)}.querySelector('img').getAttribute('src')`;
+        const picture = filesShownBy(tileOf(redrawn));
         const STEPS_READS =
           "performance.getEntriesByType('resource').filter(({ name }) => /api\\/steps/.test(name)).length";
         await openModels("grid", `${tileOf(redrawn)}?.querySelector('img')`);

@@ -291,7 +291,7 @@ To compare in place, click the thumbnail of the subject or of the earlier round:
 
 On a phone, Approve and Ask for a redo stay fixed above the menu. The first tap on Ask for a redo opens the note, the next one sends it.
 
-The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll.
+The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll. A tile of a 3D model that does not show the model is marked "picture" or "no preview", and its tooltip says why.
 
 | To do this | Do that |
 | --- | --- |
