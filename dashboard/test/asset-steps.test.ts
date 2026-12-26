@@ -17,6 +17,8 @@ import {
   whatMadeIt,
 } from "../web/asset-steps.ts";
 
+const WITHOUT_MODELS = { says: () => "", model: () => undefined, slot: () => "", row: () => "" };
+
 const GPU = { gpu: "NVIDIA A40", gpu_count: 1, gpu_memory_mib: 49_152 };
 const RENTED: StepFacts["where"] = { place: "rented", machine: "box-1", provider: "runpod", cpu: false, ...GPU };
 
@@ -302,7 +304,13 @@ test("a refresh that another version replaces leaves no outdated steps behind", 
 
 const DRAWING = { thumb: String, picture: String, blank: "L" };
 const compareShown = (pair: string) =>
-  plain(comparisonView("lantern", pair, DRAWING, { open: String, versions: [heading(1), heading(2), heading(3)] }));
+  plain(
+    comparisonView("lantern", pair, DRAWING, {
+      ...WITHOUT_MODELS,
+      open: String,
+      versions: [heading(1), heading(2), heading(3)],
+    }),
+  );
 const compared = (a: number, b: number) => ({ asset: "lantern", a: heading(a), b: heading(b), steps: [] });
 
 test("the comparison asked for last is the one shown, and one that failed is asked again", async () => {
@@ -375,7 +383,7 @@ async function secondCell(a: StepFacts, b: StepFacts, changed: object) {
     true,
     answers(() => report),
   );
-  const html = comparisonView("lantern", "1-2", DRAWING, { open: String, versions: [] });
+  const html = comparisonView("lantern", "1-2", DRAWING, { ...WITHOUT_MODELS, open: String, versions: [] });
   return html.slice(html.lastIndexOf('<div class="compare-cell">'));
 }
 
