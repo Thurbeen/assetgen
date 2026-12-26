@@ -82,7 +82,7 @@ type Waiting = { toApprove: ToApprove[]; toChoose: ToApprove[]; unreadable: Left
 type Asked = Omit<ToApprove, "picture" | "settles"> & { picture?: PictureDecidedToo; settles?: PictureDecidedToo[] };
 
 const askedNow = (store: string, { assets, what }: Selection): Asked[] =>
-  askedOfAPerson(store)
+  askedOfAPerson(store, assets.length === 0 ? undefined : assets)
     .map(
       ({ asset, round, stage, version, group, record, picture, settles }): Asked => ({
         asset,
@@ -183,12 +183,13 @@ export type Approved = {
 export function approveListed(store: string, asked: Selection, listed: string, said: Said, tell: Progress): Approved {
   const list = keptList(store, listed, asked);
   const before = askedNow(store, list.selection);
+  const itsAssets = { ...list.selection, assets: list.approves.map(({ asset }) => asset) };
   const checked = waitingIn(store, before, tell);
   const done = recordUnlessMoved(
     store,
     () => {
       keptList(store, listed, asked);
-      return askedNow(store, list.selection);
+      return list.approves.length === 0 ? [] : askedNow(store, itsAssets);
     },
     (now) => recordTheList(store, list, { before, checked, now }, { ...said, call: listed }),
     list.approves.map(({ asset }) => asset),
@@ -305,6 +306,7 @@ export function undoApprovals(store: string, call: string, by: string): Undone {
           not_recorded: overwritten([...notFinished, ...lost]),
         };
       },
+      notes.map(({ asset }) => asset),
     );
   try {
     return undoTheRest();

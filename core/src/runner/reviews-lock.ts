@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PIPELINE } from "./pipeline-folder.ts";
-import { assertRunnerStore, Refusal } from "./queue.ts";
+import { assertRunnerStore, queueFiles, Refusal } from "./queue.ts";
 
 const SQLITE_BUSY = 5;
 const MOST_READS = 5;
@@ -14,8 +14,8 @@ export const neverWaitForTheReviewsLock = () => {
 };
 
 export class AnotherIsRecorded extends Refusal {
-  constructor() {
-    super("another decision is being recorded: try again in a moment; nothing changed");
+  constructor(what = "another decision is being recorded") {
+    super(`${what}: try again in a moment; nothing changed`);
   }
 }
 
@@ -51,7 +51,10 @@ export function withReviewsLocked<Result>(store: string, work: () => Result): Re
 
 const stateOf = (store: string, assets: string[]) =>
   [
-    ...["reviews.json", "review-notes.json"].map((name) => join(store, PIPELINE, name)),
+    ...["reviews.json", "review-notes.json", "adapters.json", "current.json"].map((name) =>
+      join(store, PIPELINE, name),
+    ),
+    ...queueFiles(store),
     ...assets.map((asset) => join(store, asset, "manifest.json")),
   ]
     .map((path) => statSync(path, { bigint: true, throwIfNoEntry: false }))
@@ -72,5 +75,5 @@ export function recordUnlessMoved<Read, Result>(
     );
     if (done) return done.result;
   }
-  throw new AnotherIsRecorded();
+  throw new AnotherIsRecorded("the store kept changing while it was read");
 }
