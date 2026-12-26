@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fs, { readFileSync, writeFileSync } from "node:fs";
+import fs, { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { before, describe, mock, test } from "node:test";
@@ -8,7 +8,19 @@ import { sha256Of } from "../../core/src/references/library.ts";
 import type { Scope } from "../src/api.ts";
 import { type AssetLine, assetLine } from "../src/asset-line.ts";
 import { assetLineText } from "../src/asset-line-text.ts";
-import { CLIPLESS, NOT_HERE, storeOfClips, THREE_CLIPS, TWO_AGAIN, TWO_CLIPS } from "./version-store.ts";
+import {
+  addTriedAsset,
+  AFTER_THE_TRIES,
+  CLIPLESS,
+  FIRST_TRY,
+  NOT_HERE,
+  storeOfClips,
+  THREE_CLIPS,
+  TRIED,
+  TWO_AGAIN,
+  TWO_CLIPS,
+  TWO_TRIES,
+} from "./version-store.ts";
 
 const WITHOUT_ITS_KEYS = 40;
 const WALK = { name: "walk", seconds: 1 };
@@ -44,6 +56,7 @@ describe("the clips of the models in the line of versions", () => {
   before(async () => {
     const { world } = await storeOfClips();
     store = world.store;
+    await addTriedAsset(world);
     const config = { id: "demo", name: "Demo", store };
     scope = { dashboard: { projects: [config] }, config, env: {} } as unknown as Scope;
     const readLine = () => {
@@ -63,6 +76,7 @@ describe("the clips of the models in the line of versions", () => {
   test("each version says what moved since the model before it", () => {
     assert.deepEqual(entry(THREE_CLIPS).moved, {
       since: TWO_CLIPS,
+      tried: null,
       not_read: [],
       added: [WAVE],
       replaced: [{ name: "walk", old: 1, new: 1.5 }],
@@ -109,6 +123,36 @@ describe("the clips of the models in the line of versions", () => {
       writeFileSync(model, whole);
       writeFileSync(manifest, kept);
     }
+  });
+
+  test("of several tries it names the one it is about, and takes one whose file is here", () => {
+    const movedIn = (version: number) =>
+      assetLine(scope, TRIED).versions.find((each) => each.version === version)?.moved ?? assert.fail();
+    assert.deepEqual([movedIn(TWO_TRIES).tried, movedIn(TWO_TRIES).added], ["seed 2", [WAVE]]);
+    assert.match(assetLineText({ ...assetLine(scope, TRIED), sheet: "" }), /moved: seed 2: added: wave 0\.5 s/);
+    const model = join(store, FIRST_TRY);
+    const whole = readFileSync(model);
+    rmSync(model);
+    try {
+      const { tried, not_read, same } = movedIn(TWO_TRIES);
+      assert.deepEqual([tried, not_read, same], ["seed 3", [], [WALK, IDLE]]);
+      assert.deepEqual(movedIn(AFTER_THE_TRIES).not_read, []);
+    } finally {
+      writeFileSync(model, whole);
+    }
+  });
+
+  test("a model file that was another one for a while is read again", () => {
+    const model = join(store, "lantern", "move", `r${THREE_CLIPS}`, "model.glb");
+    const whole = readFileSync(model);
+    const clips = () => assetLine(scope, "lantern").versions[THREE_CLIPS - 1]?.results.at(-1)?.tries[0]?.clips;
+    copyFileSync(join(store, "lantern", "move", `r${CLIPLESS}`, "model.glb"), model);
+    try {
+      assert.deepEqual(clips(), []);
+    } finally {
+      writeFileSync(model, whole);
+    }
+    assert.deepEqual(clips(), [LONGER_WALK, IDLE, WAVE]);
   });
 
   test("the text of the line says the same", () => {

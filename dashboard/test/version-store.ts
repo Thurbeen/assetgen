@@ -281,6 +281,26 @@ const turning = (name: string, seconds: number): Clip => ({
   values: [0, 0, 0, 1, Math.SQRT1_2, 0, 0, Math.SQRT1_2],
 });
 
+export const TRIED = "weather-vane";
+export const TWO_TRIES = 2;
+export const AFTER_THE_TRIES = 3;
+export const FIRST_TRY = join(TRIED, "move", "r1-1", "model.glb");
+
+export async function addTriedAsset(world: World) {
+  const folder = scratchFolder();
+  const two = await writeRiggedModel(folder, [turning("walk", 1), turning("idle", 2)], "two");
+  const three = await writeRiggedModel(folder, [turning("walk", 1), turning("idle", 2), turning("wave", 0.5)], "three");
+  const at = (date: number) => new Date(Date.UTC(2026, 11, date, 12)).toISOString();
+  const moved = (seed: number, model: string): Made[] => [{ stage: "move", seed, files: { "model.glb": model } }];
+  writeAsset(world.store, TRIED, {
+    r1: { version: 1, at: at(1), steps: moved(1, two) },
+    "r1-1": { version: TWO_TRIES, at: at(2), steps: moved(2, three) },
+    "r1-2": { version: TWO_TRIES, at: at(2), steps: moved(3, two) },
+    "r1-3": { version: AFTER_THE_TRIES, at: at(3), steps: moved(4, two) },
+  });
+  listAssets(world, [TRIED]);
+}
+
 export async function storeOfClips(): Promise<{ world: World; config: string }> {
   const world = makeWorld();
   const { store } = world;

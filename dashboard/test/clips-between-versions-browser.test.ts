@@ -1,10 +1,24 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { keepVersion } from "../../core/src/current-version.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { CLIPLESS, NOT_HERE, storeOfClips, THREE_CLIPS, TWO_AGAIN, TWO_CLIPS, TWO_TWICE } from "./version-store.ts";
+import {
+  addTriedAsset,
+  CLIPLESS,
+  FIRST_TRY,
+  NOT_HERE,
+  storeOfClips,
+  THREE_CLIPS,
+  TRIED,
+  TWO_AGAIN,
+  TWO_CLIPS,
+  TWO_TRIES,
+  TWO_TWICE,
+} from "./version-store.ts";
 
 const chromium = findChromium();
 const viewportOf = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
@@ -31,6 +45,7 @@ describe("Assets: the movements of a model from one version to the next", {
   let browser: Browser;
   let dashboard: { server: ChildProcess; base: string };
   let assets: string;
+  let store: string;
 
   const open = async (viewport: Viewport, version: number) => {
     await browser.viewport(viewport);
@@ -60,6 +75,8 @@ describe("Assets: the movements of a model from one version to the next", {
 
   before(async () => {
     const { world, config } = await storeOfClips();
+    store = world.store;
+    await addTriedAsset(world);
     keepVersion(world.store, "lantern", { version: TWO_CLIPS, kept_by: "owner", was: NOT_HERE });
     dashboard = await startDashboard(["--config", config], { env: world.env });
     assets = `${dashboard.base}/p/demo/assets`;
@@ -92,6 +109,24 @@ describe("Assets: the movements of a model from one version to the next", {
       `document.querySelector('.version-row')?.dataset.shown === '${NOT_HERE}'`,
     );
     assert.equal(await browser.evaluate(row("Moved")), "clips not read: file not on this computer");
+  });
+
+  test("with several tries the row is about one whose file is here, and names it", async () => {
+    const address = `${assets}?type=3d&asset=${TRIED}&version=${TWO_TRIES}`;
+    await browser.viewport(LAPTOP);
+    await browser.open(address, viewsLoaded(1));
+    assert.match(await browser.evaluate<string>(small(TWO_TRIES)), /· 3 clips$/);
+    assert.match(await browser.evaluate<string>(row("Moved")), /^seed 2: added: wave 0\.5 s/);
+    const model = join(store, FIRST_TRY);
+    const whole = readFileSync(model);
+    rmSync(model);
+    try {
+      await browser.open(address, viewsLoaded(1));
+      assert.match(await browser.evaluate<string>(small(TWO_TRIES)), /· 2 clips$/);
+      assert.equal(await browser.evaluate(row("Moved")), "seed 3: same: walk 1.0 s, idle 2.0 s");
+    } finally {
+      writeFileSync(model, whole);
+    }
   });
 
   test("the row can show only the versions with clips", async () => {

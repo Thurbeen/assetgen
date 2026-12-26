@@ -32,6 +32,7 @@ export type Try = {
 type Clip = { name: string; seconds: number };
 type Moved = {
   since: number | null;
+  tried: string | null;
   not_read: { version: number; missing: boolean }[];
   added: Clip[];
   replaced: { name: string; old: number; new: number }[];
@@ -431,7 +432,14 @@ function readingRows(entry: LineEntry, view: RowView): [string, string, string?]
     ...(isKnown(entry.state)
       ? []
       : [["State", esc(entry.state), "version-state-row"] satisfies [string, string, string]]),
-    ...(entry.moved ? [["Moved", esc(movedWords(entry.moved))] satisfies [string, string]] : []),
+    ...(entry.moved
+      ? [
+          ["Moved", esc(`${entry.moved.tried ? `${entry.moved.tried}: ` : ""}${movedWords(entry.moved)}`)] satisfies [
+            string,
+            string,
+          ],
+        ]
+      : []),
     ["Changed", changedRow(entry, isFirst)],
     ...(isFirst && !entry.why ? [] : [["Why", whyRow(entry)] satisfies [string, string]]),
     ...(fault ? [["Fault", fault] satisfies [string, string]] : []),
@@ -456,7 +464,10 @@ function readingLine(entry: LineEntry, view: RowView): string {
 }
 
 type Filter = { id: string; label: string; has: (entry: LineEntry) => boolean };
-const clipsOf = (entry: LineEntry) => tryToPreview(entry)?.clips?.length ?? 0;
+function clipsOf(entry: LineEntry): number {
+  const tries = triesOf(entry, "model");
+  return (tries.find(({ preview }) => preview !== null && preview === entry.preview) ?? tries[0])?.clips?.length ?? 0;
+}
 const FILTERS: Filter[] = [
   { id: "model", label: "with a model", has: ({ results }) => results.some(({ kind }) => kind === "model") },
   { id: "clips", label: "with clips", has: (entry) => clipsOf(entry) > 0 },

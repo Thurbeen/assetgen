@@ -115,7 +115,7 @@ function entryLines(entry: PlacedEntry): string[] {
     `  ${String(entry.version).padEnd(3)}${dayOf(entry.at).padEnd(6)}  ${entry.state}  ${why}`,
     ...[
       ...(entry.changed ? [`changed: ${joined(changedText(entry.changed), ...kept)}`] : []),
-      ...(entry.moved ? [`moved: ${movedText(entry.moved)}`] : []),
+      ...(entry.moved ? [`moved: ${entry.moved.tried ? `${entry.moved.tried}: ` : ""}${movedText(entry.moved)}`] : []),
       ...(entry.fault ? [`fault: ${faultText(entry.fault)}${entry.results.length ? "" : " · no result"}`] : []),
       ...entry.results.flatMap(({ kind, tries, try_count }) => [
         ...tries.map((each) => tryText(kind, each)),
