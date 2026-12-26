@@ -33,7 +33,9 @@ export type ReviewItem = StepOfRound & {
   picture?: PictureDecidedToo;
   settles?: PictureDecidedToo[];
 };
-export const decidedToo = ({ picture, settles = [] }: ReviewItem): DecidedToo[] => [
+export const alsoDecides = ({ approves, stage, round, void: why }: DecidedToo): string =>
+  `also ${approves ? "approves" : "settles"} ${stage} of ${round}${why ? ` (${why})` : ""}`;
+export const decidedToo = ({ picture, settles = [] }: Pick<ReviewItem, "picture" | "settles">): DecidedToo[] => [
   ...(picture ? [{ ...picture, approves: true }] : []),
   ...settles.map((step) => ({ ...step, approves: false })),
 ];
@@ -69,6 +71,7 @@ export type UndecidedSteps = {
 const isDecided = ({ record }: VersionStep) => record.state === "approved" || record.state === "redo";
 
 const replacedBy = (by: number) => ({ by, why: `replaced by Version ${by}` as const });
+const decidedWith = (by: number) => ({ by, why: `decided with the 3D result of Version ${by}` as const });
 const askedAfter = (by: number) => ({ by, why: `asked after Version ${by}, which you keep` as const });
 
 function keptFirst(found: ReviewAsks, askedIfNewest: ReviewItem[], kept: AssetVersion): ReviewAsks {
@@ -134,28 +137,30 @@ function decidedTogether(found: ReviewAsks, versions: AssetVersion[], waiting: U
       if (item === picture) return [];
       return item === model ? [{ ...item, picture: itsPicture }] : [item];
     }),
-    asksNothing: [
-      ...found.asksNothing,
-      { ...picture, version, by, why: `decided with the 3D result of Version ${by}` },
-    ],
+    asksNothing: [...found.asksNothing, { ...picture, version, ...decidedWith(by) }],
   };
 }
 
 function sayingWhatItSettles({ asks, asksNothing }: ReviewAsks, versions: AssetVersion[]): ReviewAsks {
   const isAskedLater = ({ by, why }: NotAsked) => why === "file missing" || why === askedAfter(by).why;
+  const isWithItsModel = ({ by, why }: NotAsked) => why === decidedWith(by).why;
   const undecided = [...asks, ...asksNothing.filter(isAskedLater)];
+  const undecidedForAnother = [...undecided, ...asksNothing.filter(isWithItsModel)];
   const isSettledBy = (model: ReviewItem) => (item: ReviewItem) =>
     item.group === "2d" && item.gate !== "qa" && coveringVersion(versions, [model], item) !== undefined;
-  const settledWith = (model: ReviewItem) =>
+  const settledWith = (model: ReviewItem, open: ReviewItem[]) =>
     model.group === "3d" && model.gate !== "qa"
-      ? undecided.filter(isSettledBy(model)).map(({ round, stage }) => ({ round, stage }))
+      ? open.filter(isSettledBy(model)).map(({ round, stage }) => ({ round, stage }))
       : [];
-  return {
-    asks: asks.map((item) => {
-      const settles = settledWith(item);
+  const withWhatItSettles =
+    (open: ReviewItem[]) =>
+    <Item extends ReviewItem>(item: Item): Item => {
+      const settles = settledWith(item, open);
       return settles.length ? { ...item, settles } : item;
-    }),
-    asksNothing,
+    };
+  return {
+    asks: asks.map(withWhatItSettles(undecided)),
+    asksNothing: asksNothing.map(withWhatItSettles(undecidedForAnother)),
   };
 }
 

@@ -3006,6 +3006,8 @@ const ideasView = () =>
 
 type ToastAction = { label: string; icon?: IconKey; key?: string; run: () => void };
 
+const keepTheMessageInPlace = (event: MouseEvent) => event.preventDefault();
+
 function toast(message: string, tone = "", action?: ToastAction, lastsMs = action ? UNDO_MS : TOAST_MS): HTMLElement {
   const el = document.createElement("div");
   el.className = `toast ${tone}`;
@@ -3014,6 +3016,7 @@ function toast(message: string, tone = "", action?: ToastAction, lastsMs = actio
     const button = document.createElement("button");
     button.className = "btn ghost";
     button.innerHTML = `${icon(action.icon ?? "undo", "sm")} ${esc(action.label)}${action.key ? ` <kbd>${esc(action.key)}</kbd>` : ""}`;
+    button.onmousedown = keepTheMessageInPlace;
     button.onclick = () => {
       action.run();
       el.remove();
@@ -5320,10 +5323,12 @@ function decidesTooLine(asset: string, others: DecidedToo[] = []): string {
     .filter(({ kind }) => kind === "stage");
   return `<div class="decides-too">${others
     .map((other) => {
-      const file = made
-        .filter(({ round, stage }) => round === other.round && stage === other.stage)
-        .flatMap(({ outputs }) => outputs)
-        .find(({ media, url }) => media === "image" && url);
+      const file = other.void
+        ? undefined
+        : made
+            .filter(({ round, stage }) => round === other.round && stage === other.stage)
+            .flatMap(({ outputs }) => outputs)
+            .find(({ media, url }) => media === "image" && url);
       const picture = file
         ? `<img loading="lazy" src="${esc(versioned(thumbnailOf(file.path), file.sha256))}" alt="${esc(`${other.stage} of ${asset}, round ${other.round}`)}">`
         : "";
@@ -6042,7 +6047,7 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
   const gate = run?.steps.find((s) => canBeReviewed(run.steps, s));
   if (!run || !gate || (gate.stage === item.stage && run.batch === item.batch)) return listed;
   return {
-    item: { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round },
+    item: { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round, decidesToo: gate.decidesToo },
     label: state.inbox?.labels[gate.stage] ?? gate.label,
   };
 }
@@ -6397,7 +6402,7 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   const pictureOf = (key: string) => {
     const item = items.get(key) as InboxItem;
     const picture = tilePicture(item);
-    return picture && item.decidesToo ? { ...picture, decidesToo: tooOnATile(item.decidesToo) } : picture;
+    return item.decidesToo ? { sizes: null, ...picture, decidesToo: tooOnATile(item.decidesToo) } : picture;
   };
   dockGrid(
     slot,

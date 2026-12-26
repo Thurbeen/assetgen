@@ -36,6 +36,7 @@ import {
   NOT_CONTINUED,
 } from "./review-asks.ts";
 import { isAPlainPicture } from "./two-decisions.ts";
+import { whyNotToJudge } from "./files-as-made.ts";
 import { type AssetVersion, versionsOf } from "./versions.ts";
 import { own } from "./runner/files.ts";
 import { jobsToSendWith } from "./runner/runner.ts";
@@ -485,6 +486,14 @@ function checksOfTheStepsBetween(versions: AssetVersion[], model: StepOfRound): 
     );
 }
 
+const withItsFiles =
+  (store: string, { id: asset, rounds }: Manifest) =>
+  (step: DecidedToo): DecidedToo => {
+    const outputs = rounds[step.round]?.stages[step.stage]?.outputs ?? {};
+    const why = step.void ?? whyNotToJudge(store, { asset, stage: step.stage, outputs });
+    return why ? { ...step, void: why } : step;
+  };
+
 function sayWhyTheNextStepsWait(runs: AssetSteps["runs"], held: StepOfRound, manifest: Manifest) {
   const record = own(own(manifest.rounds, held.round)?.stages ?? {}, held.stage);
   if (!record) return;
@@ -509,8 +518,8 @@ function markWhatReviewAsks(
     const isIt = isSameStep(waiting);
     const isForQa = waiting.gate === "qa";
     const notAsked = asksNothing.find((item) => isIt(item) && (item.gate === "qa") === isForQa);
-    const inReview = isForQa ? undefined : asks.find((item) => item.group === "3d" && isIt(item));
-    const others = inReview ? decidedToo(inReview) : [];
+    const inReview = isForQa ? undefined : asks.find((item) => item.group === "3d" && item.gate !== "qa" && isIt(item));
+    const others = isForQa ? [] : decidedToo(inReview ?? notAsked ?? {}).map(withItsFiles(store, manifest));
     const checksBefore = inReview ? checksOfTheStepsBetween(versions, waiting) : [];
     const gates = runs
       .flatMap(({ steps }) => steps)

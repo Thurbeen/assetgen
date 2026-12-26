@@ -7707,6 +7707,12 @@ a.line-step:hover b {
   body:has(.rv-dock .decides-too) .toasts {
     bottom: calc(196px + var(--safe-bottom));
   }
+  body:has(.rv-dock .decides-too):has(.rv-dock textarea:is(:focus, :not(:placeholder-shown))) .toasts {
+    bottom: calc(300px + var(--safe-bottom));
+  }
+  body:has(.rv-bar .decides-too) .toasts {
+    bottom: calc(256px + var(--safe-bottom));
+  }
 }
 @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
   .mv-stage-tools button,

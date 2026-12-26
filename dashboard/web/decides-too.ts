@@ -13,7 +13,7 @@ function verbs(others: DecidedToo[], picture: string, pictures: string): string[
   const settled = others.length - approved;
   return [
     ...(approved ? [`approves ${counted(approved, picture, pictures)}`] : []),
-    ...(settled ? [`settles ${counted(settled, "open choice", "open choices")}`] : []),
+    ...(settled ? [`settles ${counted(settled, "other result", "other results")}`] : []),
   ];
 }
 
@@ -21,7 +21,7 @@ export const tooInTotal = (others: DecidedToo[]): string =>
   `This also ${verbs(others, "picture", "pictures").join(" and ")}.`;
 
 export const tooOnATile = (others: DecidedToo[]): string =>
-  approvedAmong(others) ? "+ its picture" : "+ an open choice";
+  approvedAmong(others) ? "+ its picture" : `+ ${others.map(({ stage }) => stage).join(", ")}`;
 
 export function tooInShort(others: DecidedToo[], isOne: boolean): string {
   if (!others.length) return "";

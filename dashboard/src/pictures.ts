@@ -1,3 +1,4 @@
+import { alsoDecides } from "../../core/src/review-asks.ts";
 import { resolve } from "node:path";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
 import { recordedSteps } from "../../core/src/recorded-steps.ts";
@@ -162,10 +163,7 @@ export const gateLines = (gates: ReturnType<typeof gatesWaiting>): string =>
       `${id}: ${waiting.map(({ asset }) => asset).join(", ")}`,
       ...waiting.flatMap(({ asset, pictures, decides_too }) => [
         ...pictures.map(({ path, file }) => `  ${asset}  ${file ?? `${path} is missing`}`),
-        ...decides_too.map(
-          ({ approves, stage, round, void: why }) =>
-            `  ${asset}  approving ${id} also ${approves ? "approves" : "settles"} ${stage} of ${round}${why ? ` (${why})` : ""}`,
-        ),
+        ...decides_too.map((each) => `  ${asset}  approving ${id} ${alsoDecides(each)}`),
       ]),
     ])
     .join("\n") || "no step waits for a decision";

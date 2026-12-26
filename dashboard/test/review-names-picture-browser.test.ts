@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
@@ -43,9 +43,19 @@ describe("Review names every picture that the approval of a model decides", {
       ["lantern", [drawn("concept", ["picture.png"]), model]],
       ["kettle", [drawn("preview", ["design-1.png", "design-2.png"]), model]],
       ["anvil", [model]],
+      ["crate", [drawn("concept", ["picture.png"]), model]],
+      ["barrel", [drawn("concept", ["picture.png"]), { ...model, gate: "qa" }]],
+      ["bucket", [drawn("concept", ["picture.png"]), model]],
+      ["stool", [drawn("concept", ["picture.png"]), model]],
     ] as const)
       assert.equal(addBatch(world, batch(world, `make-${asset}`, [asset], [...stages])).code, 0);
     assert.equal(cli(world, "run").code, 0);
+    const again = stage("game", { gate: "owner", params: { files: ["game-2.glb"], copies: { "still.png": png } } });
+    assert.equal(addBatch(world, batch(world, "again-crate", ["crate"], [again])).code, 0);
+    assert.equal(addBatch(world, batch(world, "owner-barrel", ["barrel"], [model])).code, 0);
+    assert.equal(cli(world, "run").code, 0);
+    writeFileSync(join(world.store, "bucket", "concept", "r1", "picture.png"), markedPng(32, 32));
+    rmSync(join(world.store, "stool", "concept", "r1", "picture.png"));
     config = join(tempDir("dashboard-review-names"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store: world.store }] }));
     dashboard = await startDashboard(["--config", config]);
@@ -61,7 +71,7 @@ describe("Review names every picture that the approval of a model decides", {
     const { groups } = (await (await fetch(page("/api/inbox"))).json()) as { groups: { items: Item[] }[] };
     const named = groups
       .flatMap(({ items }) => items)
-      .filter(({ stage: step }) => step === "game")
+      .filter(({ asset, stage: step }) => step === "game" && ["anvil", "kettle", "lantern"].includes(asset))
       .map(({ asset, decidesToo = [] }) => [
         asset,
         ...decidesToo.map(({ round, stage: step, approves }) => `${step} ${round} ${approves}`),
@@ -95,6 +105,66 @@ describe("Review names every picture that the approval of a model decides", {
     assert.equal(await text(LINE), "");
   });
 
+  test("a model that a newer version replaced still names the picture it settles", async () => {
+    await browser.viewport(LAPTOP);
+    await open("crate&batch=make-crate&stage=game");
+    assert.equal(await text(LINE), "This also settles concept of r1 without approving it.");
+  });
+
+  test("a model with a QA gate in one batch and a person's in another names the picture", async () => {
+    await browser.viewport(LAPTOP);
+    await open("barrel&batch=owner-barrel&stage=game");
+    assert.match(await text(LINE), /^This also (approves the picture|settles concept of r1 without approving it)\.$/);
+  });
+
+  test("a picture whose file changed or is gone says so and is not drawn as if it were the one made", async () => {
+    await browser.viewport(LAPTOP);
+    for (const [asset, why] of [
+      ["bucket", /its file changed since it was made/],
+      ["stool", /its file was not found/],
+    ] as const) {
+      await open(`${asset}&batch=make-${asset}&stage=game`);
+      assert.match(await text(LINE), why);
+      assert.equal(await browser.evaluate(`${LINE}.querySelector("img") === null`), true);
+    }
+  });
+
+  test("on a phone the message with Undo covers neither the line, also with a note open, nor the grid's buttons", async () => {
+    await browser.viewport(PHONE);
+    const overlap = (part: string) =>
+      browser.evaluate<boolean>(
+        `(() => { const a = document.querySelector('[data-held]').getBoundingClientRect(), b = document.querySelector(${JSON.stringify(part)}).getBoundingClientRect(); return a.bottom > b.top && a.top < b.bottom; })()`,
+      );
+    await open("anvil&type=3d");
+    await browser.clickAt(".inbox-detail [data-action=step-approve]");
+    await browser.until(`document.querySelector('[data-held]') && ${LINE}`, "the next model with its line");
+    assert.equal(await overlap(".inbox-detail .decides-too"), false);
+    await browser.evaluate("document.querySelector('.rv-dock textarea').focus()");
+    assert.equal(await overlap(".inbox-detail .decides-too"), false);
+    await browser.clickAt("[data-held] button");
+    await browser.until("!document.querySelector('[data-held]')", "Undo");
+    assert.equal(existsSync(join(world.store, "_pipeline", "reviews.json")), false, "Undo with a note open was missed");
+    await browser.until("document.querySelector('[data-mode=grid]')", "the switch to the grid");
+    await browser.clickAt("[data-mode=grid]");
+    await browser.until("document.querySelector('.rv-tile[data-asset=crate]')", "the tile");
+    await browser.tap(".rv-tile[data-asset=crate]");
+    await browser.until("document.querySelector('[data-action=grid-approve]:not([disabled])')", "one selected");
+    await browser.clickAt("[data-action=grid-approve]");
+    await browser.until("document.querySelector('[data-held]')", "the message with Undo");
+    await browser.clickAt("[data-action=grid-all]");
+    await browser.until("document.querySelector('.rv-bar .decides-too')", "the count");
+    assert.equal(await overlap("[data-action=grid-clear]"), false);
+    await browser.clickAt("[data-held] button");
+    await browser.until("!document.querySelector('[data-held]')", "the second Undo");
+    await browser.clickAt("[data-mode=one]");
+  });
+
+  test("status names the picture in the line that offers the approval", () => {
+    const told = lines({ world, config }, "status");
+    assert.match(told, /lantern .*also approves concept of r1/);
+    assert.doesNotMatch(told, /anvil .*also/);
+  });
+
   test("the grid marks the model and says before Approve how many pictures are decided too", async () => {
     await browser.viewport(LAPTOP);
     await open("lantern&type=3d");
@@ -105,6 +175,7 @@ describe("Review names every picture that the approval of a model decides", {
     await browser.clickAt("[data-action=grid-all]");
     const covered = await browser.evaluate<string[]>(
       `[...document.querySelectorAll('.rv-tile-too')].filter((label) => {
+        label.scrollIntoView({ block: "center" });
         const { left, right, top, bottom } = label.getBoundingClientRect();
         return [left + 12, (left + right) / 2].some((x) => document.elementFromPoint(x, (top + bottom) / 2) !== label);
       }).map((label) => label.textContent)`,
@@ -112,7 +183,7 @@ describe("Review names every picture that the approval of a model decides", {
     assert.deepEqual(covered, []);
     assert.match(
       await text("document.querySelector('.rv-bar .decides-too')"),
-      /^This also approves 1 picture and settles 1 open choice\.$/,
+      /^This also approves \d pictures and settles \d other results\.$/,
     );
   });
 
