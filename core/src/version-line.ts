@@ -213,9 +213,16 @@ function resultsOf(asset: string, steps: RecordedStep[]): VersionResult[] {
   return [...resultOf("picture", pictured, !modelled.length), ...resultOf("model", modelled, true)];
 }
 
+const lastModelStepOf = (own: VersionStep[]) => own.findLast((step) => filesOf(step).models.length > 0);
+
+function sinceTheApprovedModel(own: VersionStep[]): VersionStep[] {
+  const model = lastModelStepOf(own);
+  return model?.record.state === "approved" ? own.slice(own.indexOf(model)) : own;
+}
+
 function stateOf(own: VersionStep[]): VersionState {
   const states = own.map(({ record }) => record.state);
-  const last = [...lastOfEachStage(own).values()];
+  const last = [...lastOfEachStage(sinceTheApprovedModel(own)).values()];
   const isAt = (...wanted: StageRecord["state"][]) => last.some(({ record }) => wanted.includes(record.state));
   if (states.includes("running")) return "running";
   if (states.includes("queued")) return "queued";
@@ -307,11 +314,18 @@ function madeWith(own: VersionStep[]): MadeWith | null {
 const lastReviewOf = ({ asset, reviews }: Reading, step: VersionStep | undefined) =>
   step && reviews.findLast((review) => review.asset === asset && isSameStep(step)(review));
 
+const isRedoneSince = (reading: Reading, own: VersionStep[], { at }: Review) =>
+  own.some((step) => {
+    const newest = step.record.state === "redo" ? lastReviewOf(reading, step) : undefined;
+    return newest !== undefined && Date.parse(newest.at) > Date.parse(at);
+  });
+
 function stateShown(reading: Reading, own: VersionStep[]): VersionState {
   const { asked } = reading;
-  const review = lastReviewOf(reading, own.at(-1));
+  const last = lastModelStepOf(own) ?? own.at(-1);
+  const review = lastReviewOf(reading, last);
   const isChosen = stateOf(own) === "approved" && review && isAnAgentsChoice(review);
-  const last = own.at(-1);
+  if (stateOf(own) === "approved" && review && isRedoneSince(reading, own, review)) return "redo asked";
   if (isChosen && last && asked.asks.some(isSameStep(last))) return "checked";
   const state = isChosen ? "checked" : stateOf(own);
   const isOwn = (step: ReviewItem) => own.some(isSameStep(step));

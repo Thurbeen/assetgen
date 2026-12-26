@@ -187,6 +187,58 @@ describe("the versions of an asset as one line", () => {
     assert.deepEqual([only(later.versions, 3).why, only(later.versions, 3).fault], [null, null]);
   });
 
+  describe("a version whose 3D result is approved", () => {
+    const approvedOn = (day: number, stage = "shape"): Review => ({
+      ...redo("r1", ""),
+      stage,
+      decision: "approved",
+      at: `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`,
+    });
+    const shape: Step = { files: ["model.glb"], state: "approved" };
+    const stop = { at: "2026-11-02T10:00:00.000Z", reason: "the limit was reached" };
+    const besides: Record<string, Step> = {
+      "a redo of its picture": { ...picture(1), state: "redo" },
+      "a failed step": { state: "failed", error: "out of GPU memory" },
+      "a stopped step": { state: "stopped", stop },
+      "a step that only its checks passed": picture(1),
+    };
+
+    test("is approved, whatever a step before it says, and it is the current one", () => {
+      for (const [what, step] of Object.entries(besides)) {
+        const steps = { picture: step, shape };
+        const { versions, current } = lineOf(
+          { r1: { day: 1, version: 1, steps: { shape: { files: ["old.glb"] } } }, r2: { day: 2, version: 2, steps } },
+          [redo("r2", "taller"), { ...approvedOn(3), round: "r2" }],
+        );
+        assert.deepEqual([only(versions, 2).state, current], ["approved", 2], what);
+      }
+    });
+
+    test("has failed when a step after the approved model failed", () => {
+      const steps = { shape, polish: besides["a failed step"] as Step };
+      const [version] = lineOf({ r1: { day: 1, steps } }, [approvedOn(3)]).versions;
+      assert.deepEqual([version?.state, version?.fault?.said], ["failed", "out of GPU memory"]);
+    });
+
+    test("asks for a redo again when the redo of its picture came after the approval", () => {
+      const steps = { picture: besides["a redo of its picture"] as Step, shape };
+      const [version] = lineOf({ r1: { day: 1, steps } }, [approvedOn(1), redo("r1", "taller")]).versions;
+      assert.equal(version?.state, "redo asked");
+    });
+
+    test("runs while a step of it runs", () => {
+      const [version] = lineOf({ r1: { day: 1, steps: { shape, polish: { state: "running" } } } }, [
+        approvedOn(1),
+      ]).versions;
+      assert.equal(version?.state, "running");
+    });
+  });
+
+  test("an approved picture does not hide that the 3D step failed", () => {
+    const steps = { picture: { ...picture(1), state: "approved" as const }, shape: { state: "failed" as const } };
+    assert.equal(lineOf({ r1: { day: 1, steps } }).versions[0]?.state, "failed");
+  });
+
   test("a stopped step says why it was stopped", () => {
     const stop = { at: "2026-11-02T10:00:00.000Z", reason: "the limit was reached" };
     const { versions } = lineOf({
