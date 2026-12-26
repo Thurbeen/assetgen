@@ -341,6 +341,15 @@ export function batchPaths(config: Config): PathsReport {
   });
 }
 
+export function pathPictures(config: Config) {
+  const { paths, answers } = batchPaths(config);
+  const pictured = (assets: PathAsset[]) => assets.map((asset) => withPicture(config, asset));
+  return {
+    paths: paths.map(({ steps }) => ({ steps: steps.map(({ name, shown }) => ({ name, shown: pictured(shown) })) })),
+    answers: { finished: { shown: pictured(answers.finished.shown) } },
+  };
+}
+
 export function paths(config: Config): PathsReport {
   const found = batchPaths(config);
   const pictured = (assets: PathAsset[]) => assets.map((asset) => withPicture(config, asset));

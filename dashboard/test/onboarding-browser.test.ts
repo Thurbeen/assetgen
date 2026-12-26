@@ -112,13 +112,9 @@ describe("the onboarding wizard in a browser", {
         await snapshot(viewport, "2-project");
         await click('.wizard-form [type="submit"]');
         await browser.until(
-          `location.pathname === "/p/lantern-grove/ideas" && document.querySelector(".start-steps")`,
+          `location.pathname === "/p/lantern-grove/ideas" && document.querySelector("#main .empty-state")`,
           "Ideas of the new project",
         );
-        await browser.evaluate("document.querySelector('#idea-text').focus()");
-        await browser.type("A lamp on a mooring post");
-        await browser.evaluate("document.querySelector('#idea-save').click()");
-        await browser.until("document.querySelector('.idea-card')", "the first idea, saved with the launch token");
         await snapshot(viewport, "3-ideas");
 
         const config = JSON.parse(readFileSync(join(home, ".config", "thurcast", "dashboard.json"), "utf8"));

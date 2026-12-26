@@ -88,7 +88,7 @@ import {
   replacedText,
 } from "./review-lists.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
-import { saveOpenField } from "./idea-panel.ts";
+import { closeMore } from "./idea-panel.ts";
 import {
   handleRegenerateAction,
   initRegenerate,
@@ -100,7 +100,7 @@ import {
 } from "./regenerate.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
-import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
+import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
 import { type Modelled, type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
 import { showStill } from "./idea-assets.ts";
@@ -184,7 +184,10 @@ type Track = {
   problemBatches: number;
   firstProblems: Problem[];
 };
-type PathsReport = { paths: TrackPath[]; answers: { finished: { shown: PathAsset[] } } };
+type PathPictures = {
+  paths: { steps: { name: string; shown: PathAsset[] }[] }[];
+  answers: { finished: { shown: PathAsset[] } };
+};
 type NextDecision = { asset: string; round: string; label: string; pictures: string[] };
 type ProjectNames = Pick<Summary, "title" | "projects">;
 type Device = {
@@ -637,7 +640,7 @@ const state = {
   steps: undefined as StepsReport | undefined,
   workflow: undefined as WorkflowGraph | undefined,
   stages: undefined as PipelineState | undefined,
-  paths: undefined as PathsReport | undefined,
+  paths: undefined as PathPictures | undefined,
   wholeRow: undefined as { id: string; assets: string[] } | undefined,
   runFilter: "all" as RunFilter,
   runOpen: undefined as string | undefined,
@@ -1016,7 +1019,7 @@ async function loadTrackDetails() {
   const summary = JSON.stringify(state.summary);
   mustReadTrackAgain = false;
   trackShownFor = undefined;
-  state.paths = await getJson<PathsReport>("/api/paths");
+  state.paths = await getJson<PathPictures>("/api/paths?pictures");
   render();
   await loadOpenPanels();
   trackShownFor = summary;
@@ -1133,7 +1136,7 @@ let shownRoute: Route | undefined;
 const MACHINE_SECTIONS = ["gpu", "rentals"];
 let shownPath: string | undefined;
 function onRoute() {
-  saveOpenField();
+  closeMore();
   if (route() !== "ideas") stopWaitingForIdeas();
   if (route() === "runs" && MACHINE_SECTIONS.includes(location.hash.slice(1)))
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
@@ -1586,7 +1589,6 @@ function render() {
     state.scrollToRun = undefined;
     (run.querySelector(".step-actions") ?? run).scrollIntoView({ block: "center" });
   }
-  if (r === "ideas") showSentence();
   showHash();
   rememberWhatIsShown();
   refreshAgo();
@@ -2859,8 +2861,15 @@ function pipelineContext() {
 }
 
 const ideasView = () =>
-  ideasPage(head, waitingFor("ideas", "Loading the ideas…"), (capability) =>
-    doorsPanel(doorsOf([capability], { project: pipelineContext().project }), "The same for an agent"),
+  ideasPage(
+    head,
+    waitingFor("ideas", "Loading the ideas…"),
+    (capability) => doorsPanel(doorsOf([capability], { project: pipelineContext().project }), "The same for an agent"),
+    {
+      direction: Boolean(state.summary?.counts.directionsWaiting),
+      review: waitingForYou(),
+      reviewHref: ROUTE_PATH.inbox,
+    },
   );
 
 const pipelineView = () => settingsShell("pipeline", pipelineBody(pipelineContext()));
@@ -4270,7 +4279,6 @@ initIdeas({
   toast,
   render,
   navigate,
-  onPage: () => route() === "ideas",
   shownTab: () => (route() === "ideas" ? filters().get("tab") : null),
   openIdea: () => (route() === "ideas" ? filters().get("idea") : null),
   isSheet: () => sheetWindow.matches,

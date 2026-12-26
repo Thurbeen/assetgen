@@ -40,14 +40,6 @@ describe("the Ideas board: edit and organise", {
       await new Promise((r) => setTimeout(r, 25));
     }
   };
-  const fill = (field: string, value: string) =>
-    browser.evaluate(`(() => {
-      const field = document.querySelector(${JSON.stringify(field)});
-      field.value = ${JSON.stringify(value)};
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
-
   before(async () => {
     const by = "owner";
     for (let n = 0; n < 500; n++) {
@@ -99,29 +91,6 @@ describe("the Ideas board: edit and organise", {
     await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");
   });
 
-  test("the panel edits an idea, and what it saves is on the card with no reload", async () => {
-    await browser.evaluate("window.sameVisit = true");
-    await open("Crate");
-    await browser.until(PANEL, "the panel");
-    await fill("#idea-title", "Crate stack");
-    await fill("#idea-note", "Chunky planks");
-    await fill("#idea-source", "a sketch of mine");
-    await browser.evaluate(press("lighting", PANEL));
-    await eventually(() => stored("Crate stack")?.source === "a sketch of mine", "the edits to be stored");
-    await eventually(() => !stored("Crate stack").takes.includes("lighting"), "what to take to be stored");
-    assert.equal(stored("Crate stack").note, "Chunky planks");
-    assert.ok((await browser.evaluate<string[]>(CARDS)).includes("Crate stack"));
-
-    await browser.evaluate(press("Ready", PANEL));
-    await browser.until(
-      `[...document.querySelectorAll(".idea-group")].find((g) => g.dataset.group === "Dock").querySelector(".idea-count").textContent === "1 of 2 ready"`,
-      "the count to follow",
-    );
-    assert.equal(stored("Crate stack").state, "ready");
-    assert.match(await browser.evaluate<string>("document.querySelector('.place-lead').textContent"), /^7 ready/);
-    assert.equal(await browser.evaluate("window.sameVisit"), true);
-  });
-
   for (const viewport of [DESKTOP, PHONE])
     test(`a card and the panel show the short name an agent is given, and it opens the idea at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
@@ -141,115 +110,10 @@ describe("the Ideas board: edit and organise", {
         assert.deepEqual([shown.text, shown.selected, shown.inControl], [short, short, false]);
         assert.match(String(shown.face), /JetBrains Mono/);
       }
-      assert.equal(await browser.evaluate("document.querySelector('#idea-title').value"), "Rope");
+      assert.equal(await browser.evaluate("document.querySelector('.idea-panel h2').textContent"), "Rope");
       assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('idea')"), id);
       assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"));
     });
-
-  test("every picture card gives what to take one line of its own", async () => {
-    await browser.viewport(PHONE);
-    await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");
-    const heights = await browser.evaluate<number[]>(
-      `[...document.querySelectorAll(".idea-takes")].map((t) => Math.round(t.getBoundingClientRect().height))`,
-    );
-    assert.equal(heights.length, 8);
-    assert.equal(new Set(heights).size, 1, heights.join());
-    const under = await browser.evaluate<boolean>(
-      `[...document.querySelectorAll(".idea-takes")].every((t) => t.getBoundingClientRect().top >= t.previousElementSibling.getBoundingClientRect().bottom)`,
-    );
-    assert.ok(under);
-  });
-
-  const titled = async (title: string) => {
-    await open("Crate");
-    await browser.until(PANEL, "the panel");
-    await browser.clickAt("#idea-title");
-    await browser.evaluate(`document.querySelector("#idea-title").select()`);
-    await browser.type(title);
-  };
-  const slowEdits = (answer: string) =>
-    browser.evaluate(`(() => {
-      const send = window.fetch;
-      window.fetch = async (...asked) => String(asked[0]).endsWith("/references/edit") ? (${answer})(() => send(...asked)) : send(...asked);
-    })()`);
-
-  test("the first click and the first Tab after typing do their work", async () => {
-    await titled("Crate, clicked");
-    await browser.clickAt('.idea-panel [data-action="idea-state"][data-value="ready"]');
-    await eventually(
-      () => stored("Crate, clicked")?.state === "ready",
-      "one click to save the title and mark it ready",
-    );
-    await browser.clickAt("#idea-title");
-    await browser.type("!");
-    await browser.key("Tab");
-    await browser.type("typed after Tab");
-    await browser.clickAt('.idea-panel [data-action="idea-close"]');
-    await browser.until(`!${PANEL}`, "one click to close");
-    await eventually(() => readLibrary(store).some(({ note }) => note === "typed after Tab"), "the note after Tab");
-  });
-
-  test("a refused text stays in its field with the reason, and can be sent again", async () => {
-    await slowEdits("async (send) => { if (window.down) throw new Error('down'); return send(); }");
-    await browser.evaluate("window.down = true");
-    await titled("Kept through a refusal");
-    await browser.key("Tab");
-    await browser.until(`${PANEL}.querySelector("[role=alert]")`, "the reason");
-    assert.equal(await browser.evaluate(`document.querySelector("#idea-title").value`), "Kept through a refusal");
-    await browser.evaluate("window.down = false");
-    await browser.clickAt('.idea-panel [data-action="idea-retry"]');
-    await eventually(() => stored("Kept through a refusal") !== undefined, "the second try");
-    await browser.evaluate("window.down = true");
-    await browser.clickAt("#idea-title");
-    await browser.type("?");
-    await browser.key("Escape");
-    await browser.until("document.querySelector('.toast.error')", "the reason once the panel is closed");
-  });
-
-  test("a refused text corrected before Try again is saved as corrected", async () => {
-    await slowEdits("async (send) => { if (window.down) throw new Error('down'); return send(); }");
-    await browser.evaluate("window.down = true");
-    await titled("Refused once");
-    await browser.key("Tab");
-    await browser.until(`${PANEL}.querySelector("[role=alert]")`, "the reason");
-    await browser.evaluate("window.down = false");
-    await browser.clickAt("#idea-title");
-    await browser.evaluate(`document.querySelector("#idea-title").select()`);
-    await browser.type("Corrected");
-    await browser.clickAt('.idea-panel [data-action="idea-retry"]');
-    await eventually(() => stored("Corrected") !== undefined, "the corrected title");
-    await browser.until(`!${PANEL}.querySelector("[role=alert]")`, "the reason to go");
-    await new Promise((r) => setTimeout(r, 300));
-    assert.ok(stored("Corrected"), "nothing is sent over the corrected title");
-  });
-
-  test("an older refusal gives way to a newer text that was saved", async () => {
-    await slowEdits(
-      "async (send) => { const fails = !window.failed; window.failed = true; await new Promise((r) => setTimeout(r, 300)); if (fails) throw new Error('down'); return send(); }",
-    );
-    await titled("Older");
-    await browser.key("Tab");
-    await browser.clickAt("#idea-title");
-    await browser.evaluate(`document.querySelector("#idea-title").select()`);
-    await browser.type("Newer");
-    await browser.key("Tab");
-    await eventually(() => stored("Newer") !== undefined, "the newer title");
-    await browser.until(`!${PANEL}.querySelector("[role=alert]")`, "the older reason to go");
-    assert.equal(await browser.evaluate(`document.querySelector("#idea-title").value`), "Newer");
-  });
-
-  test("quick changes to what to take end as they were pressed", async () => {
-    await slowEdits("async (send) => { await new Promise((r) => setTimeout(r, 300)); return send(); }");
-    await open("Crate");
-    await browser.until(PANEL, "the panel");
-    const take = (name: string) => browser.clickAt(`.idea-panel [data-action="idea-take"][data-value="${name}"]`);
-    await take("palette");
-    await take("lighting");
-    await new Promise((r) => setTimeout(r, 450));
-    await take("shape");
-    await eventually(() => stored("Crate").takes.includes("shape"), "the last change");
-    assert.deepEqual([...stored("Crate").takes].sort(), ["material", "shape"]);
-  });
 
   test("a page load that ends during a press keeps the click", async () => {
     await browser.evaluate(`(() => {
@@ -263,9 +127,10 @@ describe("the Ideas board: edit and organise", {
     await addReference(store, { title: "Buoy", note: "Added by an agent", by: "agent" });
     await open("Crate");
     await browser.until(PANEL, "the panel");
-    const lighting = `document.querySelector('.idea-panel [data-action="idea-take"][data-value="lighting"]')`;
+    await browser.evaluate(press("More", PANEL));
+    const ready = `document.querySelector('.idea-panel [data-action="idea-state"][data-value="ready"]')`;
     const point = await browser.evaluate<{ x: number; y: number }>(
-      `(() => { ${lighting}.scrollIntoView({ block: "nearest" }); const r = ${lighting}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+      `(() => { ${ready}.scrollIntoView({ block: "nearest" }); const r = ${ready}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
     );
     const mouse = (type: string) =>
       browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
@@ -273,7 +138,7 @@ describe("the Ideas board: edit and organise", {
     await browser.evaluate("window.answer()");
     await new Promise((loaded) => setTimeout(loaded, 700));
     await mouse("mouseReleased");
-    await eventually(() => !stored("Crate").takes.includes("lighting"), "the click to be kept");
+    await eventually(() => stored("Crate").state === "ready", "the click to be kept");
     await browser.until(`${CARDS}.includes("Buoy")`, "the idea the load found");
   });
 
@@ -293,22 +158,6 @@ describe("the Ideas board: edit and organise", {
     );
   });
 
-  test("a selection acts only on the ideas the filters show", async () => {
-    await browser.evaluate(press("Select"));
-    for (const title of ["Crate", "Small boats"])
-      await browser.evaluate(
-        `[...document.querySelectorAll(".idea-card")].find((c) => c.textContent.includes("${title}")).querySelector("button").click()`,
-      );
-    await browser.evaluate(press("Text"));
-    const bar = "document.querySelector('.idea-bar')";
-    assert.match(await browser.evaluate<string>(`${bar}.textContent`), /1 selected/);
-    await browser.evaluate(press("Remove", bar));
-    await browser.confirm("the removal");
-    await eventually(() => readLibrary(store).length === 8, "the removal");
-    assert.ok(stored("Crate"), "the hidden idea stays");
-    await browser.evaluate(press("Text"));
-  });
-
   test("an idea removed elsewhere closes its panel and says so", async () => {
     await open("Rope");
     await browser.until(PANEL, "the panel");
@@ -321,7 +170,7 @@ describe("the Ideas board: edit and organise", {
     assert.equal(await browser.evaluate("location.search"), "");
   });
 
-  test("an idea removed elsewhere while a note is typed gives one notice, whichever refresh finds it", async () => {
+  test("an idea removed elsewhere gives one notice, whichever refresh finds it", async () => {
     await browser.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `(() => {
         const Source = window.EventSource;
@@ -344,8 +193,6 @@ describe("the Ideas board: edit and organise", {
           for (const node of addedNodes) if (node.classList?.contains("toast")) window.notices.push(node.textContent);
       }).observe(document.body, { childList: true, subtree: true });
     })()`);
-    await browser.clickAt("#idea-note");
-    await browser.type("half a note");
     await removeReference(store, stored("Rope").id);
     await browser.evaluate(`(() => {
       const update = JSON.parse(window.lastUpdate);
@@ -359,24 +206,10 @@ describe("the Ideas board: edit and organise", {
     assert.match(notices[0], /Rope/);
   });
 
-  test("an idea moves to a new group from the panel", async () => {
-    await open("Rope");
-    await browser.until(PANEL, "the panel");
-    await browser.evaluate(`(() => {
-      const field = document.querySelector("#idea-group");
-      field.selectedIndex = field.options.length - 1;
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
-    await browser.until("document.querySelector('dialog[open] input[name=group]')", "the name of the group");
-    await browser.evaluate("document.querySelector('dialog[open] input[name=group]').value = 'Rigging'");
-    await browser.confirm("the new group");
-    await eventually(() => stored("Rope").group === "Rigging", "the new group");
-    await browser.until(`document.querySelector('.idea-group[data-group="Rigging"]')`, "the group on the board");
-  });
-
   test("a seventh leading idea is refused with a sentence, and a draft or a written idea cannot lead", async () => {
     await open("Crate");
     await browser.until(PANEL, "the panel");
+    await browser.evaluate(press("More", PANEL));
     const lead = `[...${PANEL}.querySelectorAll("button")].find((b) => b.textContent.includes("Lead"))`;
     assert.equal(await browser.evaluate(`${lead}.disabled`), true, "a draft cannot lead");
     await browser.evaluate(press("Ready", PANEL));
@@ -387,58 +220,14 @@ describe("the Ideas board: edit and organise", {
     assert.equal(stored("Crate").pinned, false);
     await open("Small boats");
     await browser.until(`${PANEL}.textContent.includes("Written idea")`, "the written idea");
+    await browser.evaluate(press("More", PANEL));
+    await browser.until(`${PANEL}.querySelector('[data-action="idea-remove"]')`, "what More holds");
     assert.equal(await browser.evaluate(`Boolean(${lead})`), false, "a written idea has no such button");
   });
 
-  test("a group is renamed, marked ready, and folded for the next visit", async () => {
-    const dock = `document.querySelector('.idea-group[data-group="Dock"]')`;
-    await browser.evaluate(press("Mark 2 ready", dock));
-    await browser.until(`${dock}.querySelector(".idea-count").textContent === "2 of 2 ready"`, "both to be ready");
-    await browser.evaluate(press("Rename", dock));
-    await browser.until("document.querySelector('dialog[open] input[name=group]')", "the new name");
-    await browser.evaluate("document.querySelector('dialog[open] input[name=group]').value = 'Harbour'");
-    await browser.confirm("the new name");
-    const harbour = `document.querySelector('.idea-group[data-group="Harbour"]')`;
-    await browser.until(harbour, "the renamed group");
-    assert.equal(stored("Crate").group, "Harbour");
-    await browser.evaluate(`${harbour}.querySelector("[data-action=ideas-fold]").click()`);
-    assert.equal(await browser.evaluate(`${harbour}.querySelectorAll(".idea-card").length`), 0);
-    await browser.open(`${base}/p/orchard/ideas`, harbour);
-    assert.equal(await browser.evaluate(`${harbour}.querySelectorAll(".idea-card").length`), 0);
-    await browser.evaluate(`${harbour}.querySelector("[data-action=ideas-fold]").click()`);
-  });
-
-  test("several ideas are chosen, grouped, marked ready and removed together", async () => {
-    const choose = (title: string) =>
-      browser.evaluate(
-        `[...document.querySelectorAll(".idea-card")].find((c) => c.textContent.includes(${JSON.stringify(title)})).querySelector("button").click()`,
-      );
-    const bar = "document.querySelector('.idea-bar')";
-    await browser.evaluate(press("Select"));
-    await choose("Crate");
-    await choose("Small boats");
-    assert.match(await browser.evaluate<string>(`${bar}.textContent`), /2 selected/);
-    await browser.evaluate(press("Group", bar));
-    await browser.until("document.querySelector('dialog[open] input[name=group]')", "the group's name");
-    await browser.evaluate("document.querySelector('dialog[open] input[name=group]').value = 'First'");
-    await browser.confirm("the group");
-    await eventually(() => stored("Crate").group === "First" && stored("Small boats").group === "First", "the group");
-    await browser.until(`!${bar}.querySelector("button").disabled`, "the bar to be free");
-    await browser.evaluate(press("Mark ready", bar));
-    await eventually(() => stored("Crate").state === "ready" && stored("Small boats").state === "ready", "the state");
-    await browser.until(`!${bar}.querySelector("button").disabled`, "the bar to be free");
-    await browser.evaluate(press("Remove", bar));
-    await browser.confirm("the removal");
-    await eventually(() => readLibrary(store).length === 7, "the removal");
-    await browser.until("document.querySelectorAll('.idea-card').length === 7", "the cards to go");
-  });
-
-  test("search, the state and the kind narrow the board", async () => {
+  test("search and the state narrow the board", async () => {
     await browser.evaluate(press("Drafts"));
     assert.deepEqual((await browser.evaluate<string[]>(CARDS)).sort(), ["Crate", "Rope", "Small boats"]);
-    await browser.evaluate(press("Text"));
-    assert.deepEqual(await browser.evaluate(CARDS), ["Small boats"]);
-    await browser.evaluate(press("Text"));
     await browser.evaluate(press("All"));
     await browser.evaluate(`document.querySelector("#idea-search").focus()`);
     await browser.type("rop");
@@ -448,39 +237,117 @@ describe("the Ideas board: edit and organise", {
     await browser.until(`document.querySelector("#main").textContent.includes("No idea matches")`, "the sentence");
   });
 
-  test("with 500 ideas the first paint asks for twelve pictures of a group at most", async () => {
-    await browser.open(`${base}/p/harbor/ideas`, "document.querySelector('.idea-card')");
-    assert.equal(
-      await browser.evaluate(`document.querySelectorAll('.idea-group[data-group="Pictures"] img').length`),
-      12,
-    );
-    assert.ok(
-      (await browser.evaluate<number>(
-        "Math.max(...[...document.querySelectorAll('.idea-group')].map((g) => g.querySelectorAll('.idea-card').length))",
-      )) <= 12,
-    );
+  test("the panel shows the idea as text, and keeps the person's decisions behind More", async () => {
+    await addReference(store, {
+      bytes: await flatPng(colour(30)),
+      title: "Lantern glass",
+      note: "The green tint",
+      source: "https://example.test/glass?a=1&b=2",
+      group: "Dock",
+      takes: ["palette", "lighting"],
+      by: "owner",
+    });
+    await browser.until(`${CARDS}.includes("Lantern glass")`, "the idea on the board", 10_000);
+    await open("Lantern glass");
+    await browser.until(PANEL, "the panel");
+    const told = await browser.evaluate<Record<string, unknown>>(`({
+      title: ${PANEL}.querySelector("h2").textContent,
+      said: [...${PANEL}.querySelectorAll("dt")].map((name) => [name.textContent, name.nextElementSibling.textContent]),
+      source: ${PANEL}.querySelector("dd a").getAttribute("href"),
+      fields: ${PANEL}.querySelectorAll("input, textarea, select, [data-action=new-asset]").length,
+      buttons: [...${PANEL}.querySelectorAll("button")].map((button) => button.textContent.trim()),
+    })`);
+    assert.deepEqual(told, {
+      title: "Lantern glass",
+      said: [
+        ["What to take from it", "The green tint"],
+        ["Take", "palette · lighting"],
+        ["Group", "Dock"],
+        ["Source", "https://example.test/glass?a=1&b=2"],
+      ],
+      source: "https://example.test/glass?a=1&b=2",
+      fields: 0,
+      buttons: ["Close", "Copy for the chat", "More"],
+    });
+
+    await browser.clickAt(".idea-panel .idea-more");
+    const decisions = `[...${PANEL}.querySelectorAll(".idea-decisions button")].map((button) => button.textContent.trim())`;
+    assert.deepEqual(await browser.evaluate(decisions), ["Draft", "Ready", "☆ Lead the direction", "Remove"]);
+    await browser.clickAt('.idea-panel [data-action="idea-state"][data-value="ready"]');
+    await browser.until(`${PANEL}.querySelector(".idea-standing").textContent === "Image · Ready"`, "the state");
+    assert.equal(stored("Lantern glass").state, "ready");
+    await open("Rope");
+    await browser.until(`${PANEL}.querySelector("h2").textContent === "Rope"`, "another idea");
+    await open("Lantern glass");
+    await browser.until(`${PANEL}.querySelector("h2").textContent === "Lantern glass"`, "the first idea again");
+    assert.deepEqual(await browser.evaluate(decisions), [], "More is closed again");
+    await browser.clickAt(".idea-panel .idea-more");
+    await browser.evaluate(`document.querySelector('.idea-tabs a[href*="tab=direction"]').click()`);
+    await browser.until(`!${PANEL}`, "the Direction tab");
+    await browser.evaluate("history.back()");
+    await browser.until(PANEL, "the idea again");
+    assert.deepEqual(await browser.evaluate(decisions), [], "nor after another tab");
+    await browser.clickAt(".idea-panel .idea-more");
+    await browser.clickAt('.idea-panel [data-action="idea-remove"]');
+    await browser.confirm("the removal");
+    await browser.until(`!${PANEL}`, "the panel to close");
+    assert.equal(stored("Lantern glass"), undefined);
   });
 
-  test("on a phone the panel is a full sheet that Escape and Back close, keeping what was typed", async () => {
+  test("a source that is no web address is text, not a link", async () => {
+    await addReference(store, { title: "Fog", note: "Low fog", source: "javascript:alert(1)", by: "owner" });
+    await browser.until(`${CARDS}.includes("Fog")`, "the idea on the board", 10_000);
+    await open("Fog");
+    await browser.until(`${PANEL}?.textContent.includes("javascript:alert(1)")`, "the source");
+    assert.equal(await browser.evaluate(`${PANEL}.querySelector("dd a")`), null);
+  });
+
+  test("on a phone the panel is a full sheet that Escape and Back close", async () => {
     await browser.viewport(PHONE);
     await browser.open(`${base}/p/orchard/ideas`, "document.querySelectorAll('.idea-card').length === 9");
-    for (const [close, typed] of [
-      ["Escape", "Crate one"],
-      ["Back", "Crate two"],
-    ] as const) {
-      await open(close === "Escape" ? "Crate" : "Crate one");
+    for (const close of ["Escape", "Back"]) {
+      await open("Crate");
       await browser.until(PANEL, "the sheet");
+      assert.equal(
+        await browser.evaluate(`${PANEL}.querySelector(".idea-more").getAttribute("aria-expanded")`),
+        "false",
+      );
+      await browser.evaluate(press("More", PANEL));
       const box = await browser.evaluate<{ left: number; width: number; sideways: boolean }>(
-        `(() => { const r = ${PANEL}.getBoundingClientRect(); return { left: r.left, width: r.width, sideways: document.documentElement.scrollWidth > innerWidth }; })()`,
+        `(() => { const r = ${PANEL}.getBoundingClientRect(); return { left: r.left, width: r.width, sideways: document.documentElement.scrollWidth > innerWidth || ${PANEL}.scrollWidth > ${PANEL}.clientWidth }; })()`,
       );
       assert.deepEqual(box, { left: 0, width: PHONE.width, sideways: false });
-      await browser.evaluate(`document.querySelector("#idea-title").select()`);
-      await browser.type(typed);
       if (close === "Escape") await browser.key("Escape");
       else await browser.evaluate("history.back()");
       await browser.until(`!${PANEL}`, `${close} to close the sheet`);
-      await eventually(() => stored(typed) !== undefined, `what was typed before ${close}`);
     }
+  });
+
+  test("a group with no row is marked ready from its first draft, and only when all its drafts are shown", async () => {
+    const ready = '.idea-without-asset [data-group="Dock"] [data-action="ideas-group-ready"]';
+    const offered = `document.querySelectorAll('${ready}').length`;
+    assert.equal(await browser.evaluate(offered), 1);
+    assert.equal(await browser.evaluate(`document.querySelector('${ready}').textContent`), "Mark group ready");
+    await browser.evaluate(`document.querySelector("#idea-search").focus()`);
+    await browser.type("rop");
+    await browser.until(`${CARDS}.join() === "Rope"`, "the search");
+    assert.equal(await browser.evaluate(offered), 0, "a hidden draft is never marked");
+    await browser.evaluate(`(() => {
+      const search = document.querySelector("#idea-search");
+      search.value = "";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await browser.until(`${offered} === 1`, "the whole group again");
+    await browser.clickAt(ready);
+    await eventually(() => stored("Crate").state === "ready" && stored("Rope").state === "ready", "both ready");
+    await browser.until(`${offered} === 0`, "the button to go");
+    assert.equal(stored("Small boats").state, "draft");
+  });
+
+  test("500 ideas with no asset are all on the board, and their pictures load as they come into view", async () => {
+    await browser.open(`${base}/p/harbor/ideas`, "document.querySelector('.idea-card')");
+    assert.equal(await browser.evaluate(`${CARDS}.length`), 500);
+    assert.equal(await browser.evaluate(`document.querySelectorAll('.idea-card img:not([loading="lazy"])').length`), 0);
   });
 
   test("a request that names a Fleet Task cannot mark an idea ready or make it lead", async () => {

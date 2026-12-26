@@ -270,7 +270,7 @@ describe("the Pipeline page is drawn from the batches", {
       browser.send("Network.setBlockedURLs", { urls: ["events", ...paths].map((path) => `*/${path}`) });
     const NAMED = "document.querySelector('.station .pic[title]')";
     try {
-      await block("api/paths");
+      await block("api/paths?pictures");
       const { failed, blocked } = await open();
       assert.match(failed, /the mesh has a hole/);
       assert.match(blocked, /fold is not produced yet/);

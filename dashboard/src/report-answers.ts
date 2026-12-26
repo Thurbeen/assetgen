@@ -7,6 +7,7 @@ import { monitor } from "./monitor.ts";
 import { forgetPictureSizes } from "./picture-size.ts";
 import { graphAsked } from "./pipeline-track.ts";
 import { forgetNewestPictures, reviewState } from "./review.ts";
+import { pathPictures } from "./status.ts";
 import {
   changesWithTheClock,
   gzippedSteps,
@@ -48,7 +49,8 @@ const FROM_THE_STORE = {
     query.size ? stepsAsked(scope.config, query) : ROUTES["GET /api/steps"](scope),
   workflow: ROUTES["GET /api/workflow"],
   "workflow/graph": ({ config }: Scope, query: URLSearchParams) => graphAsked(config, query),
-  paths: ROUTES["GET /api/paths"],
+  paths: (scope: Scope, query: URLSearchParams) =>
+    query.has("pictures") ? pathPictures(scope.config) : ROUTES["GET /api/paths"](scope),
   board: ROUTES["GET /api/board"],
   inbox: ROUTES["GET /api/inbox"],
   pipeline: ROUTES["GET /api/pipeline"],

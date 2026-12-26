@@ -19,7 +19,7 @@ export type Idea = {
   still_urls?: string[];
   used_by?: { directions: number[]; assets: string[]; links?: { asset: string; by: string }[] };
 };
-export type IdeaEdit = Partial<Pick<Idea, "title" | "state" | "group" | "takes" | "note" | "source" | "pinned">>;
+export type IdeaEdit = Partial<Pick<Idea, "state" | "pinned">>;
 type Library = {
   entries: Idea[];
   writable: boolean;
@@ -28,7 +28,6 @@ type Library = {
   poses: Record<string, string>;
   own_poses: Record<string, Record<string, string>>;
   cannot_create: string | null;
-  has_assets: boolean;
   limits: {
     bytes: number;
     types: string[];
@@ -43,9 +42,10 @@ type Library = {
 export type Answer<Body = Idea> = { body?: Body; status: number; why: string };
 
 export const UNAUTHORISED = 401;
-export const NO_ANSWER = "Not saved: the file could not be read, or the dashboard gave no answer. Try again.";
+const NO_ANSWER = "Not saved: the file could not be read, or the dashboard gave no answer. Try again.";
+export const NOTHING_TO_TAKE = "nothing to take yet";
 const NO_SECRET = "Not saved: the dashboard secret is needed.";
-const NO_ACCESS = "Adding needs fleet.access in the dashboard config: an allowed login or a secret file.";
+const NO_ACCESS = "Changes need fleet.access in the dashboard config: an allowed login or a secret file.";
 
 let base = "";
 let render: () => void = () => {};
@@ -58,8 +58,6 @@ let composing = false;
 let pressing = false;
 let drawLater = false;
 let lastEdit: Promise<unknown> = Promise.resolve();
-let edits = 0;
-const newestEditOf = new Map<string, number>();
 
 export const ideaLibrary = () => library;
 export const ideas = () => library?.entries ?? [];
@@ -70,9 +68,7 @@ export function ideaNamed(name: string | null): Idea | undefined {
   const matches = ideas().filter(({ id }) => id.startsWith(name));
   return matches.length === 1 ? matches[0] : undefined;
 }
-export const isComposing = () => composing;
 export const isUnreadable = () => unreadable !== "";
-export const groupNames = () => [...new Set(ideas().map(({ group }) => group))].filter(Boolean).sort();
 export const blockedBy = () =>
   unreadable ? `The ideas could not be read: ${unreadable}` : library?.writable === false ? NO_ACCESS : "";
 
@@ -148,49 +144,26 @@ export async function write<Body>(path: string, body: unknown): Promise<Answer<B
   }
 }
 
-export function keepIdea(idea: Idea): boolean {
-  if (!library || ideaOf(idea.id)) return false;
-  library.entries.push(idea);
-  return true;
-}
-
-const only = (idea: Partial<Idea>, names: string[]) =>
-  Object.fromEntries(Object.entries(idea).filter(([k]) => names.includes(k)));
-
 function inTurn<Result>(work: () => Promise<Result>): Promise<Result> {
   const next = lastEdit.then(work);
   lastEdit = next;
   return next;
 }
 
-export function editIdea(id: string, edit: IdeaEdit): Promise<Answer> {
-  const names = Object.keys(edit);
-  const idea = ideaOf(id);
-  const before = idea && only(idea, names);
-  const decidedByServer = edit.state !== undefined || edit.pinned !== undefined;
-  if (idea && !decidedByServer) Object.assign(idea, edit);
-  const turn = ++edits;
-  for (const name of names) newestEditOf.set(`${id} ${name}`, turn);
-  return inTurn(async () => {
+export const editIdea = (id: string, edit: IdeaEdit): Promise<Answer> =>
+  inTurn(async () => {
     const answer = await write<Idea>("/api/references/edit", { id, ...edit });
-    const now = ideaOf(id);
-    const settled = names.filter((name) => newestEditOf.get(`${id} ${name}`) === turn);
-    if (now && answer.body) Object.assign(now, only(answer.body, [...settled, "state", "pinned"]));
-    else if (now && before && !decidedByServer) Object.assign(now, only(before, settled));
+    const idea = ideaOf(id);
+    if (idea && answer.body) {
+      idea.state = answer.body.state;
+      idea.pinned = answer.body.pinned;
+    }
     return answer;
   });
-}
 
 export const removeIdea = (id: string): Promise<Answer> =>
   inTurn(async () => {
     const answer = await write<Idea>("/api/references/remove", { id });
     if (answer.body && library) library.entries = library.entries.filter((idea) => idea.id !== id);
-    return answer;
-  });
-
-export const renameIdeas = (from: string, to: string): Promise<Answer> =>
-  inTurn(async () => {
-    const answer = await write<Idea>("/api/references/group", { from, to });
-    if (answer.body) for (const idea of ideas()) if (idea.group === from) idea.group = to.trim();
     return answer;
   });

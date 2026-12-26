@@ -115,8 +115,8 @@ describe("the Ideas board shows which assets come from an idea", {
     );
     assert.equal(await browser.evaluate(`${tile("buoy")}.querySelector('.state-chip, img')`), null);
     assert.match(
-      await browser.evaluate<string>(`document.querySelector('${group("Weather")}').textContent`),
-      /no asset yet/,
+      await browser.evaluate<string>("document.querySelector('.idea-without-asset').textContent"),
+      /^No asset yet 1.*Fog.*Weather/,
     );
   });
 
@@ -264,7 +264,10 @@ describe("the Ideas board of a large project", {
       const perGroup = await browser.evaluate<number[]>(
         "[...document.querySelectorAll('.idea-group')].map((one) => one.querySelectorAll('.asset-tile').length)",
       );
-      assert.equal(perGroup.length, BIG.groups);
+      const groupsInGrid = await browser.evaluate<number>(
+        "new Set([...document.querySelectorAll('.idea-without-asset .idea-card')].map((one) => one.dataset.group)).size",
+      );
+      assert.equal(perGroup.length + groupsInGrid, BIG.groups);
       assert.equal(Math.max(...perGroup), most);
       assert.equal(await browser.evaluate("document.querySelectorAll('.idea-family').length"), BIG.families);
       assert.deepEqual(await browser.evaluate(namesIn(".idea-unlinked")), []);

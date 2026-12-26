@@ -74,7 +74,10 @@ test("a live update carries only the first line of a refusal and of an error", (
 });
 
 test("the paths name the few assets the track draws, and a stage in full names them all", async () => {
-  const steps = stepsOf(await read<Paths>("paths"));
+  const pictures = await read<Paths & { answers: object }>("paths?pictures");
+  const steps = stepsOf(pictures);
+  assert.deepEqual(Object.keys(pictures.paths[0] ?? {}), ["steps"]);
+  assert.deepEqual(Object.keys(pictures.answers), ["finished"]);
   assert.deepEqual(
     steps.get("concept")?.shown?.map(({ asset }) => asset),
     ["jug", "mug"],

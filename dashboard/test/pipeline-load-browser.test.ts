@@ -17,7 +17,7 @@ const QUIET_MS = 1500;
 const KIB = 1024;
 
 const REPORTS_BEFORE_THE_TRACK = ["pipeline", "summary"];
-const REPORTS_IN_A_LOAD = ["paths", ...REPORTS_BEFORE_THE_TRACK];
+const REPORTS_IN_A_LOAD = ["paths?pictures", ...REPORTS_BEFORE_THE_TRACK];
 const MOST_REPORT_BYTES_BEFORE_THE_TRACK = 16 * KIB;
 const MOST_REPORT_BYTES_IN_A_LOAD = 32 * KIB;
 
@@ -280,7 +280,7 @@ describe("one load of the Pipeline page on a large store", {
       window.live.dispatchEvent(new MessageEvent("update", { data: ${JSON.stringify(latest)} }));
     }`);
     await browser.until("window.hasFailed", "the failed read", PANEL_PATIENCE_MS);
-    await browser.until("window.answers.some(({ path }) => path === 'paths')", "the second read", 15_000);
+    await browser.until("window.answers.some(({ path }) => path === 'paths?pictures')", "the second read", 15_000);
   });
 
   test("no report that arrives moves anything between the first draw of the track and the settled page", async () => {

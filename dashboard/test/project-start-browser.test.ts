@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
 import { createAsset } from "../../core/src/references/create.ts";
 import { addReference, readLibrary } from "../../core/src/references/library.ts";
@@ -16,9 +17,7 @@ import { startDashboard } from "./dashboard-server.ts";
 const chromium = findChromium();
 const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
 const SECRET = "s3cret-for-the-start";
-const STRIP = "document.querySelector('.start-steps')";
-const DONE = "[...document.querySelectorAll('.start-steps .is-done b')].map((step) => step.textContent)";
-const NOW = `document.querySelector('.start-steps [aria-current="step"] b')?.textContent`;
+const EMPTY = "document.querySelector('#main .empty-state')";
 const by = "owner";
 
 describe("starting a project", {
@@ -32,10 +31,6 @@ describe("starting a project", {
   const used = makeWorld().store;
   const gone = tempDir("gone");
   const press = (action: string) => browser.clickAt(`[data-action="${action}"]`);
-  const step = (name: string) =>
-    browser.evaluate(
-      `[...document.querySelectorAll('.start-steps a')].find((step) => step.textContent.includes(${JSON.stringify(name)})).click()`,
-    );
   const coral = () => browser.evaluate<number>("document.querySelectorAll('main .btn.approve').length");
 
   before(async () => {
@@ -68,7 +63,7 @@ describe("starting a project", {
     server?.kill();
   });
 
-  test("a new project goes from the wizard to its first queued previews, step by step", async () => {
+  test("a new project goes from the wizard to its first queued previews", async () => {
     await browser.viewport(sized("desktop"));
     const store = join(root, "meadow");
     await browser.open(`${base}/welcome`, `document.querySelector('[data-goto="project"]')`);
@@ -79,13 +74,11 @@ describe("starting a project", {
     await browser.clickAt('[name="store"]');
     await browser.type(store);
     await browser.clickAt('.wizard-form [type="submit"]');
-    await browser.until(`location.pathname === "/p/meadow/ideas" && ${STRIP}`, "Ideas of the new project");
+    await browser.until(`location.pathname === "/p/meadow/ideas" && ${EMPTY}`, "Ideas of the new project");
     await browser.clickAt('.side-nav a[href$="/pipeline"]');
     await browser.until("document.querySelector('.start-next a')", "Pipeline pointing to Ideas");
     await browser.clickAt(".start-next a");
-    await browser.until(STRIP, "Ideas again");
-    assert.deepEqual(await browser.evaluate(DONE), []);
-    assert.equal(await browser.evaluate(NOW), "Add ideas");
+    await browser.until(EMPTY, "Ideas again");
     assert.equal(await coral(), 1);
 
     await addReference(store, {
@@ -95,32 +88,35 @@ describe("starting a project", {
       takes: ["palette"],
       by,
     });
-    await browser.clickAt("#idea-text");
-    await browser.type("A storm lamp with a red glass");
-    await browser.clickAt("#idea-save");
+    await addReference(store, { title: "A storm lamp with a red glass", note: "A storm lamp with a red glass", by });
     await browser.until("document.querySelectorAll('.idea-card').length === 2", "both ideas", 15_000);
-    assert.equal(await browser.evaluate(NOW), "Add ideas", "a draft does not complete the step");
-    await browser.clickAt('.idea-group[data-group="Dock props"] [data-action="ideas-group-ready"]');
-    await browser.until(`${NOW} === "Confirm the direction"`, "the second step");
-    await browser.clickAt('.idea-group[data-group=""] [data-action="ideas-group-ready"]');
-    await browser.until(`${STRIP}.textContent.includes("2 ready")`, "both ready");
+    for (const { id } of readLibrary(store)) {
+      await browser.clickAt(`.idea-card[data-idea="${id}"] .idea-open`);
+      await browser.until(`document.querySelector('.idea-panel[data-idea="${id}"]')`, "the panel");
+      await browser.clickAt(".idea-panel .idea-more");
+      await browser.clickAt('.idea-panel [data-action="idea-state"][data-value="ready"]');
+      await browser.until(`document.querySelector('.idea-card.is-ready[data-idea="${id}"]')`, "the idea to be ready");
+    }
     const picture = readLibrary(store).find(({ picture: found }) => found);
     await browser.clickAt(`.idea-card[data-idea="${picture?.id}"] .idea-open`);
-    await browser.until(`document.querySelector('.idea-panel [data-action="idea-lead"]')`, "the panel");
+    await browser.until(`document.querySelector('.idea-panel[data-idea="${picture?.id}"]')`, "the panel");
+    await browser.clickAt(".idea-panel .idea-more");
     await browser.clickAt('.idea-panel [data-action="idea-lead"]');
     await browser.until("document.querySelector('.idea-lead')", "the leading idea");
 
-    await step("Confirm the direction");
+    await browser.clickAt('.idea-tabs a[href$="?tab=direction"]');
     await browser.until(`document.querySelector('[data-action="direction-draft"]')`, "the Direction tab");
     await press("direction-draft");
     await browser.until(`document.querySelector('[data-action="direction-confirm"]')`, "the proposal");
-    assert.equal(await browser.evaluate(NOW), "Confirm the direction", "a proposal does not complete the step");
     await press("direction-confirm");
     await browser.confirm("the direction");
-    await browser.until(`${NOW} === "Create the first assets"`, "the third step");
+    await browser.until(
+      "/Direction\\s*v1/.test(document.querySelector('.idea-tabs').textContent)",
+      "the direction in force",
+    );
     assert.equal(inForce(readDirections(store))?.version, 1);
 
-    await step("Create the first assets");
+    await browser.clickAt('.idea-tabs a[href$="?tab=assets"]');
     await browser.until(`document.querySelector('[data-action="list-propose"]')`, "the Asset list tab");
     await press("list-propose");
     await browser.until("document.querySelectorAll('.list-row').length === 2", "two rows");
@@ -134,7 +130,7 @@ describe("starting a project", {
     }
     await press("list-create");
     await browser.confirm("creating");
-    await browser.until(`${STRIP}?.textContent.includes("The first previews are queued")`, "the last word");
+    for (const end = Date.now() + 10_000; readQueue(store).length < 2 && Date.now() < end; ) await setTimeout(50);
     assert.deepEqual(
       readQueue(store).flatMap(({ batch }) => batch.assets.map(({ id, brief }) => [id, brief?.direction])),
       [
@@ -142,46 +138,11 @@ describe("starting a project", {
         ["a-storm-lamp-with-a-red", 1],
       ],
     );
-    assert.equal(await coral(), 1);
-    await browser.clickAt(".start-steps a");
+    await browser.clickAt('.side-nav a[href$="/pipeline"]');
     await browser.until(
       "/nothing has run yet/.test(document.querySelector('.start-next')?.textContent)",
       "the queued assets",
     );
-    await browser.clickAt('.side-nav a[href$="/ideas"]');
-    await browser.until(STRIP, "the last word again");
-    await press("start-hide");
-    await browser.until(`!${STRIP}`, "the strip gone");
-    await browser.open(`${base}/p/meadow/ideas`, "document.querySelector('.idea-card')");
-    assert.equal(await browser.evaluate(`${STRIP} === null`), true, "a project with an asset has no steps");
-  });
-
-  test("Skip for now opens Pipeline, which points back, and the steps do not return", async () => {
-    await browser.open(`${base}/p/skipped/ideas`, STRIP);
-    await press("start-skip");
-    await browser.until(
-      `location.pathname === "/p/skipped/pipeline" && document.querySelector('.start-next a')`,
-      "Pipeline",
-    );
-    await browser.clickAt(".start-next a");
-    await browser.until(`location.pathname === "/p/skipped/ideas" && document.querySelector('.empty-state')`, "Ideas");
-    assert.equal(await browser.evaluate(`${STRIP} === null`), true);
-    await browser.open(`${base}/p/skipped/ideas`, "document.querySelector('.empty-state')");
-    assert.equal(await browser.evaluate(`${STRIP} === null`), true, "nor after a reload");
-  });
-
-  test("a project that already has an asset never shows the steps", async () => {
-    await browser.open(`${base}/p/used/ideas`, "document.querySelector('.idea-card')");
-    assert.equal(await browser.evaluate(`${STRIP} === null`), true);
-  });
-
-  test("a direction that could not be read is not shown as missing", async () => {
-    await browser.send("Network.enable");
-    await browser.send("Network.setBlockedURLs", { urls: ["*/api/direction"] });
-    await browser.evaluate(`localStorage.removeItem("thurcast-start-skipped:/p/skipped/ideas")`);
-    await browser.open(`${base}/p/skipped/ideas`, "document.querySelector('.idea-tabs')");
-    assert.equal(await browser.evaluate(`${STRIP} === null`), true);
-    await browser.send("Network.setBlockedURLs", { urls: [] });
   });
 
   test("a project whose store folder is gone says so and is not started over", async () => {
@@ -190,7 +151,6 @@ describe("starting a project", {
       await browser.evaluate<string>("document.querySelector('main').textContent"),
       /store folder cannot be found/,
     );
-    assert.equal(await browser.evaluate(`${STRIP} === null`), true);
   });
 
   const GONE_TEXT = "document.querySelector('main').textContent";
@@ -207,21 +167,4 @@ describe("starting a project", {
     await browser.open(`${base}/p/gone/assets`, `/could not be read|No assets yet/.test(${GONE_TEXT})`);
     assert.doesNotMatch(await browser.evaluate<string>(GONE_TEXT), /No assets yet/);
   });
-
-  for (const name of ["desktop", "phone-390"])
-    test(`the steps fit and can be touched at ${name} size`, async () => {
-      await browser.viewport(sized(name));
-      await browser.evaluate(`localStorage.removeItem("thurcast-start-skipped:/p/skipped/ideas")`);
-      for (const tab of ["", "?tab=direction", "?tab=assets"]) {
-        await browser.open(`${base}/p/skipped/ideas${tab}`, STRIP);
-        assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, tab);
-        assert.deepEqual(
-          await browser.evaluate(
-            "[...document.querySelectorAll('.start-steps :is(a, button)')].filter((one) => one.getBoundingClientRect().height < 44).map((one) => one.textContent)",
-          ),
-          [],
-        );
-        assert.equal(await coral(), 1);
-      }
-    });
 });

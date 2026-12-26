@@ -39,6 +39,8 @@ async function copy(sentence: string) {
   else notify("The browser refused the copy", "error");
 }
 
+export const copyToAddIdeas = () => void copy(`Add ideas to project ${projectName ?? projectId()}: `);
+
 const linksTo = (asset: string) =>
   ideas()
     .filter(({ used_by: used }) => used?.links?.some((link) => link.asset === asset))
