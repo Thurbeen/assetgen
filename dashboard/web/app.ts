@@ -6667,7 +6667,9 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement, unanswered
     );
     const answer = (await res.json().catch(() => ({}))) as { error?: string; waiting?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
+    const written = (state.stepNotes[key] ?? "").trim();
     forgetNotes(key);
+    if (written) toastUntilClosed(`A design of ${asset} was picked. Your note was not sent: “${written}”`);
     toast(`${holder.dataset.stage} of ${asset}: design ${design} picked${answer.waiting ? `: ${answer.waiting}` : ""}`);
     if (route() === "workflow") return await readTrackAgain();
     state.steps = await getJson<StepsReport>("/api/steps");

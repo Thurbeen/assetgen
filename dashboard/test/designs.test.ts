@@ -297,12 +297,16 @@ describe("where Review goes after a pick that had no answer", {
     await openWith("fan", "(n, send) => n > 1 ? send() : send().then(() => Promise.reject(new TypeError('offline')))");
     await pickOf("fan");
     await browser.until("document.querySelector('.toast.error button')", "the message");
+    await browser.evaluate(`document.querySelector('${holder("fan")} textarea').focus()`);
+    await browser.type("rounder blades");
     await browser.evaluate("document.querySelector('.toast.error button').click()");
     await browser.until(
       `!${buttons("fan")} && document.querySelector('.inbox-detail [data-action="step-pick"]')`,
       "the next designs",
     );
     assert.equal(await picksOf("fan"), 1);
+    const told = await browser.evaluate<string>("document.querySelector('.toasts').textContent");
+    assert.match(told, /note was not sent: “rounder blades”/);
   });
 
   test("the page does not move on to an image that was decided meanwhile", async () => {
