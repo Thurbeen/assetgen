@@ -69,7 +69,8 @@ function wordsAfter(line: AssetLine, { version, state }: LineEntry, waitsForYou:
   const { kept_version: kept } = line;
   if (!kept || kept.version !== version) return "";
   const newer = numbersAfter(line, version);
-  const session = kept.session ? `, in the session ${esc(kept.session)}` : "";
+  const [, source] = kept.kept_by.split(", through ");
+  const saidIn = kept.session ? `, in the session ${kept.session}` : source ? `, through ${source}` : "";
   const stay = newer.length
     ? ` ${named(newer)} ${newer.length === 1 ? "is newer and stays" : "are newer and stay"} here.`
     : "";
@@ -79,7 +80,7 @@ function wordsAfter(line: AssetLine, { version, state }: LineEntry, waitsForYou:
     done?.asset === line.asset && done.keptAt === kept.kept_at
       ? `<button type="button" class="btn ghost" data-make-current="undo">Undo</button> `
       : "";
-  return `<section class="version-told" aria-label="The current version"><p id="current-words" role="status" tabindex="-1">Version ${version} is the current version, kept by you on ${dayFormat.format(new Date(kept.kept_at))}${session}.${stay}${standing}</p>
+  return `<section class="version-told" aria-label="The current version"><p id="current-words" role="status" tabindex="-1">Version ${version} is the current version, kept by you on ${dayFormat.format(new Date(kept.kept_at))}${esc(saidIn)}.${stay}${standing}</p>
     <p>${undo}<button type="button" class="btn ghost" data-make-current="newest" data-asset="${esc(line.asset)}">Follow the newest again</button></p></section>`;
 }
 
