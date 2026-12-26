@@ -122,6 +122,7 @@ import {
   stepPercent,
   withPercent,
 } from "./states.ts";
+import { forgetReads, readShared, post } from "./requests.ts";
 
 type Counts = {
   review: number;
@@ -925,7 +926,7 @@ function coverList() {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(BASE + path);
+  const res = await readShared(BASE + path);
   if (!res.ok) {
     const { error } = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(error || `${path}: ${res.status}`);
@@ -958,7 +959,7 @@ async function loadInbox() {
 async function loadTimeline(force: boolean) {
   const wanted = galleryAsset();
   if (wanted === null || (!force && state.timelineOf === wanted && state.timeline !== "failed")) return;
-  const timeline = await fetch(`${BASE}/api/asset?id=${encodeURIComponent(wanted)}`).then(
+  const timeline = await readShared(`${BASE}/api/asset?id=${encodeURIComponent(wanted)}`).then(
     async (res) => (res.ok ? ((await res.json()) as Timeline) : res.status === 404 ? "missing" : "failed"),
     () => "failed" as const,
   );
@@ -1189,7 +1190,7 @@ function onRoute() {
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
   if (route() !== shownRoute) {
-    closeDoors();
+    if (shownRoute) closeDoors();
     defaultModes.clear();
     state.inboxAt = undefined;
     reviewPlaces = [];
@@ -2941,7 +2942,7 @@ function toast(message: string, tone = "", action?: ToastAction, lastsMs = actio
 async function commit(pending: Pending) {
   let recorded = false;
   try {
-    const res = await fetch(`${BASE}/api/decisions`, {
+    const res = await post(`${BASE}/api/decisions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pending.body),
@@ -3253,7 +3254,7 @@ async function sendHeld({ images, comment }: Held): Promise<NotRecorded[]> {
   const allFailed = (error: string): NotRecorded[] =>
     images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
   try {
-    const res = await fetch(`${BASE}/api/stage-reviews/bulk`, {
+    const res = await post(`${BASE}/api/stage-reviews/bulk`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: bulkBody(images, comment),
@@ -3481,7 +3482,7 @@ async function redoDecided(key: string) {
   void writeHeld();
   state.asking = true;
   try {
-    const res = await fetch(`${BASE}/api/stage-reviews`, {
+    const res = await post(`${BASE}/api/stage-reviews`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ asset, round, stage, decision: "redo", comment, seen }),
@@ -4166,27 +4167,37 @@ window.addEventListener("pagehide", flushPending);
 window.addEventListener("pagehide", () => void writeHeld());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void writeHeld();
-});
-
-let reviewChangedWhileHidden = false;
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden || !reviewChangedWhileHidden) return;
-  reviewChangedWhileHidden = false;
-  if (route() === "inbox") load().catch(() => undefined);
+  if (!document.hidden && isAway && !liveSource) connect();
+  if (document.hidden && liveSource) leave();
 });
 
 const whatIsCounted = ({ counts, reviewDigest }: Summary) => JSON.stringify([counts, reviewDigest]);
 
 let liveSource: EventSource | undefined;
-window.addEventListener("pagehide", () => liveSource?.close());
+let isAway = false;
+window.addEventListener("pagehide", leave);
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
-  connect();
+  if (!liveSource) connect();
   render();
 });
 
-function connect() {
+function disconnect() {
   liveSource?.close();
+  liveSource = undefined;
+}
+
+function leave() {
+  disconnect();
+  isAway = true;
+}
+
+function connect() {
+  disconnect();
+  if (document.hidden) {
+    isAway = true;
+    return;
+  }
   const source = new EventSource(`${BASE}/events`);
   liveSource = source;
   source.addEventListener("update", (event) => {
@@ -4201,18 +4212,23 @@ function connect() {
     newestPipeline = pipelineVersion;
     state.device = device;
     const before = state.summary && whatIsCounted(state.summary);
+    if (JSON.stringify(state.summary) !== JSON.stringify(summary)) forgetReads();
     state.summary = summary;
     state.monitor = monitor;
     state.live = true;
     state.lastUpdate = Date.now();
-    const changed = before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0;
-    if (changed && document.hidden && route() === "inbox") reviewChangedWhileHidden = true;
-    else if (changed && route() !== "workflow") {
+    const composing = document.activeElement instanceof HTMLTextAreaElement;
+    const cameBack = isAway && !composing;
+    isAway &&= composing;
+    const changed = cameBack || (before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0);
+    if (changed && route() !== "workflow") {
       const r = route();
-      const composing = document.activeElement instanceof HTMLTextAreaElement;
-      if (r === "qa") state.findings = undefined;
-      if (r === "review" && !composing) state.review = undefined;
-      load((r === "all" && !composing) || (ASSET_ROUTES.includes(r) && r !== "all")).catch(() => undefined);
+      if (r === "qa" && !cameBack) state.findings = undefined;
+      if (r === "review" && !composing && !cameBack) state.review = undefined;
+      const readsAgain = cameBack ? !inSettings(r) : ASSET_ROUTES.includes(r) && !(r === "all" && composing);
+      load(readsAgain).catch(() => {
+        isAway ||= cameBack;
+      });
     }
     void refreshWorkflow();
     if (state.switcherOpen && changed) toggleSwitcher(true);
@@ -4581,7 +4597,7 @@ async function saveProposal() {
   state.saving = true;
   render();
   try {
-    const res = await fetch(`${BASE}/api/palette/proposals`, {
+    const res = await post(`${BASE}/api/palette/proposals`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(sent),
@@ -6446,7 +6462,7 @@ async function askWithEstimate(
   ok: string,
   more = "",
 ): Promise<HTMLFormElement | undefined> {
-  const res = await fetch(`${BASE}/api/estimate?${new URLSearchParams(query)}`);
+  const res = await readShared(`${BASE}/api/estimate?${new URLSearchParams(query)}`);
   const found = (await res.json().catch(() => ({}))) as RunEstimate | null | { error?: string };
   if (!res.ok) {
     toast(`No estimate, nothing sent: ${(found as { error?: string } | null)?.error ?? res.status}`, "error");
@@ -6500,7 +6516,7 @@ async function rerunFromHere(button: HTMLElement) {
   const asset = button.dataset.asset ?? "";
   const stage = button.dataset.stage ?? "";
   const query = new URLSearchParams({ asset, stage, round: button.dataset.round ?? "" });
-  const res = await fetch(`${BASE}/api/stages/rerun?${query}`);
+  const res = await readShared(`${BASE}/api/stages/rerun?${query}`);
   const source = (await res.json().catch(() => ({}))) as {
     round?: string;
     params?: Record<string, unknown>;
@@ -6537,7 +6553,7 @@ async function readTrackAgain() {
 
 async function sendRunAction(path: string, body: object, done: string) {
   try {
-    const res = await fetch(`${BASE}/api/${path}`, {
+    const res = await post(`${BASE}/api/${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -6601,7 +6617,7 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
   state.stepSending = key;
   render();
   try {
-    const res = await fetch(`${BASE}/api/designs/pick`, {
+    const res = await post(`${BASE}/api/designs/pick`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

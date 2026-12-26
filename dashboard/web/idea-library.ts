@@ -1,4 +1,5 @@
 import { controlled } from "./ask.ts";
+import { readShared } from "./requests.ts";
 
 export type Idea = {
   id: string;
@@ -114,7 +115,7 @@ export function initIdeaLibrary(options: { base: string; render: () => void; aft
 
 export async function loadIdeas(): Promise<boolean> {
   const asked = changes;
-  const res = await fetch(`${base}/api/references`);
+  const res = await readShared(`${base}/api/references`);
   const found = (await res.json().catch(() => ({}))) as Library & { error?: string };
   if (asked !== changes) return false;
   const reason = res.ok ? "" : (found.error ?? `the dashboard answered ${res.status}`);

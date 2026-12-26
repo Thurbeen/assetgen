@@ -3,6 +3,7 @@ import { choose } from "./ask.ts";
 import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
 import { esc } from "./labels.ts";
+import { readShared } from "./requests.ts";
 
 type Drawn = { id: string; kind: string; entries: string[]; subject?: string; pose?: string };
 type Asked = Drawn & { prompt: string };
@@ -245,7 +246,7 @@ async function askAndCreate(start: () => Start) {
 }
 
 export async function loadOrigin(asset: string) {
-  const res = await fetch(`${base}/api/asset/origin?id=${encodeURIComponent(asset)}`);
+  const res = await readShared(`${base}/api/asset/origin?id=${encodeURIComponent(asset)}`);
   if (!res.ok) return;
   const answer = { asset, found: ((await res.json()) as { origin: Origin | null }).origin };
   if (inspected() !== asset || JSON.stringify(answer) === JSON.stringify(origin)) return;

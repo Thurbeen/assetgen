@@ -1,5 +1,6 @@
 import { type Doors, doorsOf, doorsPanel } from "./capabilities.ts";
 import { ICONS, type IconKey, type StepKind, STAGE_ICONS, stageIcon } from "./icons.ts";
+import { readShared, post } from "./requests.ts";
 
 export type StageKind = "run" | "gate" | "agent";
 export type Place = "local-gpu" | "rented-gpu" | "local-cpu" | "any";
@@ -215,7 +216,7 @@ const headers = { "content-type": "application/json" };
 export const editedVersion = () => editor.loaded?.version;
 
 async function readPipeline(): Promise<PipelineState> {
-  const res = await fetch(`${base}/api/pipeline`);
+  const res = await readShared(`${base}/api/pipeline`);
   if (!res.ok) throw new Error(`/api/pipeline: ${res.status}`);
   return (await res.json()) as PipelineState;
 }
@@ -693,7 +694,7 @@ async function save() {
   editor.saving = true;
   rerender();
   try {
-    const res = await fetch(`${base}/api/pipeline`, {
+    const res = await post(`${base}/api/pipeline`, {
       method: "POST",
       headers,
       body: JSON.stringify({ pipeline: editor.draft, base: editor.base ?? 0 }),

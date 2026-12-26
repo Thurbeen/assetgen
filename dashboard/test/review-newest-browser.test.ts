@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { addBatch, batch, cli, makeWorld, stage, type World } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { type RunningDashboard, startDashboard } from "./dashboard-server.ts";
@@ -11,6 +12,7 @@ const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find(({ name }) => name === "desktop") as Viewport;
 const PHONE = VIEWPORTS.find(({ name }) => name.startsWith("phone")) as Viewport;
 const LIVE_UPDATE_MS = 15_000;
+const STORE_IS_READ_WITHIN_MS = 6000;
 const TYPED = "a thinner handle";
 const DETAIL = "document.querySelector('.inbox-detail textarea')";
 
@@ -157,25 +159,72 @@ describe("Review leaves replaced versions out, and takes new ones in while it is
     assert.match(await text(".rv-stage .tag"), /round r9/);
   });
 
+  const setHidden = (isHidden: boolean) =>
+    browser.evaluate(`(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: ${isHidden} });
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "${isHidden ? "hidden" : "visible"}" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    })()`);
+
   test("a hidden tab asks for nothing, and takes the new result in once it is shown", async () => {
     await browser.open(page("/review"), "document.querySelector('.inbox-detail h2')");
     await browser.evaluate(`(() => {
       window.asked = [];
-      window.heard = 0;
       const real = window.fetch;
       window.fetch = (url, options) => (window.asked.push(String(url)), real(url, options));
-      window.isHidden = true;
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => window.isHidden });
     })()`);
+    await setHidden(true);
     draw(world, 8, ["bell"]);
-    await browser.until(
-      `document.querySelector('#side [data-entry="Review"] .count')?.textContent === "6"`,
-      "the live update",
-      LIVE_UPDATE_MS,
-    );
+    await sleep(STORE_IS_READ_WITHIN_MS);
     assert.deepEqual(await browser.evaluate("window.asked"), []);
-    await browser.evaluate("(window.isHidden = false, document.dispatchEvent(new Event('visibilitychange')))");
-    await browser.until("document.querySelector('.rv-film [data-asset=\"bell\"]')", "the new result");
+    await setHidden(false);
+    await browser.until("document.querySelector('.rv-film [data-asset=\"bell\"]')", "the new result", LIVE_UPDATE_MS);
+  });
+
+  for (const [round, where, leavesTheNote] of [
+    [10, "in the note", ""],
+    [11, "elsewhere", `${DETAIL}.blur()`],
+  ] as const)
+    test(`a tab shown again keeps the replaced image on screen and the typed note, with the focus ${where}`, async () => {
+      await browser.open(
+        page("/review?asset=oil-lamp"),
+        `${DETAIL} && document.querySelector('.rv-stage img')?.complete`,
+      );
+      const shown = await text(".rv-stage .tag");
+      const film = await names(".rv-film .inbox-item");
+      await browser.evaluate(`(window.shown = document.querySelector('.rv-stage img'), ${DETAIL}.focus())`);
+      await browser.type(TYPED);
+      if (leavesTheNote) await browser.evaluate(leavesTheNote);
+      await setHidden(true);
+      draw(world, round, ["oil-lamp"]);
+      await setHidden(false);
+      await browser.until("document.querySelector('[data-replaced]')", "the note that it was replaced", LIVE_UPDATE_MS);
+      assert.equal(await text(".inbox-detail h2"), "oil-lamp");
+      assert.equal(await text(".rv-stage .tag"), shown);
+      assert.equal(await browser.evaluate("window.shown.isConnected"), true);
+      assert.deepEqual(await names(".rv-film .inbox-item"), film, "nothing in the list moves");
+      assert.equal(await browser.evaluate(`${DETAIL}.value`), TYPED);
+    });
+
+  test("a decision that waits is written when the tab hides, and once", async () => {
+    await browser.open(page("/review"), "document.querySelector('.rv-stage img')?.complete");
+    const asset = await text(".inbox-detail h2");
+    const before = reviews().length;
+    await browser.key("a");
+    await browser.until("document.querySelector('[data-held]')", "the hold");
+    await setHidden(true);
+    await browser.decisionWritten();
+    await setHidden(false);
+    await browser.until(
+      `document.querySelector('.inbox-detail h2').textContent !== ${JSON.stringify(asset)}`,
+      "the next image",
+    );
+    assert.deepEqual(
+      reviews()
+        .slice(before)
+        .map((review) => review.asset),
+      [asset],
+    );
   });
 });
 

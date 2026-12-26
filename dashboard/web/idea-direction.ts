@@ -13,6 +13,7 @@ import {
 } from "./idea-library.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
+import { readShared } from "./requests.ts";
 
 type Rules = { style: string; palette: { name: string; hex: string }[]; do: string[]; dont: string[] };
 type Version = {
@@ -63,7 +64,7 @@ export const directionTabMark = () =>
 
 export async function loadDirection(): Promise<boolean> {
   const asked = changesSoFar();
-  const res = await fetch(`${base}/api/direction`);
+  const res = await readShared(`${base}/api/direction`);
   const answer = (await res.json().catch(() => ({}))) as Directions & { error?: string };
   if (asked !== changesSoFar()) return false;
   const reason = res.ok ? "" : (answer.error ?? `the dashboard answered ${res.status}`);
@@ -139,7 +140,7 @@ async function proposeAndEdit(rules: Rules) {
 }
 
 async function draft(): Promise<Answer<unknown>> {
-  const res = await fetch(`${base}/api/direction/draft`);
+  const res = await readShared(`${base}/api/direction/draft`);
   const rules = (await res.json().catch(() => ({}))) as Rules & { error?: string };
   if (!res.ok) return { status: res.status, why: rules.error ?? `The dashboard answered ${res.status}.` };
   return propose(rules);
