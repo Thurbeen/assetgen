@@ -14,6 +14,7 @@ import {
 import type { ResultType } from "./result-type.ts";
 import type { Step, StepsReport } from "./steps.ts";
 import {
+  keptRunThatWaits,
   meanPercent,
   type NodeCounts,
   type NodeState,
@@ -93,7 +94,7 @@ export type PathsReport = { paths: BatchPath[]; answers: PathAnswers };
 
 export type RunnerNow = { runnerWorks: boolean; held: Set<string> };
 
-type Row = PlacedIn<StandingReport>;
+type Row = PlacedIn<StandingReport> & { keptWaits?: boolean };
 type BatchRun = Row["run"];
 type Job = { asset: string; run: BatchRun; later: Set<string> };
 type Batch = { name: string; jobs: Job[]; runs: BatchRun[]; steps: string[] };
@@ -173,16 +174,18 @@ function groupsOf(batches: Batch[]): Batch[][] {
   return groups;
 }
 
-function jobState({ run, step }: Pick<Row, "run" | "step">) {
+function jobState({ run, step, keptWaits }: Pick<Row, "run" | "step" | "keptWaits">) {
   const here = run.steps.filter(({ stage, notAsked }) => stage === step.stage && !notAsked);
   if (here.some(({ state }) => state === "failed")) return "failed";
   const chips = here.map(({ chip }) => chip);
+  if (keptWaits && !chips.includes("running")) chips.push("waiting-for-you");
   return STATE_ORDER.find((state) => chips.includes(state)) ?? step.chip;
 }
 
-function whyBlocked({ run, step }: Row): string[] {
+function whyBlocked(row: Row): string[] {
+  const { run, step } = row;
   const blocked = run.steps.find(({ stage, chip }) => stage === step.stage && chip === "blocked");
-  return blocked && jobState({ run, step }) === "blocked" ? [run.stop ?? blocked.detail] : [];
+  return blocked && jobState(row) === "blocked" ? [run.stop ?? blocked.detail] : [];
 }
 
 const inOrderOfNeed = (a: PathAsset, b: PathAsset) =>
@@ -320,7 +323,13 @@ const runningNow = (report: StepsReport): RunnerNow => ({
 export function pathsOf(report: StepsReport, now: RunnerNow = runningNow(report)): PathsReport {
   const shown = withChips(report);
   const rows = rowsOf(shown);
-  const stageRows = rows.filter(({ step }) => isStage(step));
+  const assets = new Map(shown.assets.map((asset) => [asset.id, asset]));
+  const stageRows = rows
+    .filter(({ step }) => isStage(step))
+    .map((row): Row => {
+      const asset = assets.get(row.asset);
+      return { ...row, keptWaits: asset !== undefined && keptRunThatWaits(asset, row.step.stage) !== undefined };
+    });
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);
   const failed = rows.filter((row) => isFailed(rows, row));
   const successors = successorsOf(shown, report.store);

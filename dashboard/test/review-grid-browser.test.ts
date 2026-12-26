@@ -460,7 +460,7 @@ describe("Review decides many images at once in a grid", {
     assert.deepEqual(await selected(), redone);
   });
 
-  test("with the dashboard gone, the page says it cannot tell, and the next visit does", async () => {
+  test("with the dashboard gone, the page says it cannot tell and offers to try again, and the next visit tells", async () => {
     await open();
     await pick(2);
     await breakPosts("Promise.reject(new TypeError('offline'))");
@@ -473,10 +473,33 @@ describe("Review decides many images at once in a grid", {
     await browser.until(HELD, "the bar");
     await browser.evaluate("dispatchEvent(new Event('pagehide'))");
     await browser.until("document.querySelector('.toast.error')", "the error");
-    assert.match(await text(".toast.error"), /could not check whether 2 images were recorded/);
+    assert.match(await text(".toast.error"), /has not answered your decision on 2 images.*Try again/);
     await open();
     await browser.until("document.querySelector('.toast.error')", "the verdict");
     assert.match(await text(".toast.error"), /2 images were not recorded/);
+  });
+
+  test("an old request that breaks after another try does not tell a loss", async () => {
+    await open();
+    const assets = await pick(1);
+    await breakPosts(`window.sent.length === 1
+      ? new Promise((_, reject) => { window.breakFirst = () => reject(new TypeError("offline")); })
+      : new Promise((resolve) => { window.answerSecond = () => resolve(window.realFetch(url, options)); })`);
+    await browser.evaluate(`{
+      const later = window.setTimeout;
+      window.setTimeout = (run, ms, ...more) => later(run, ms === 30000 ? 300 : ms, ...more);
+    }`);
+    await browser.key("a");
+    await browser.until(HELD, "the bar");
+    await browser.evaluate("dispatchEvent(new Event('pagehide'))");
+    await browser.until("document.querySelector('.toast.error button')", "the message");
+    await browser.evaluate("document.querySelector('.toast.error button').click()");
+    await browser.evaluate("window.breakFirst()");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.doesNotMatch(await text(".toasts"), /not recorded/);
+    await browser.evaluate("window.answerSecond()");
+    assert.equal((await untilRecorded(assets)).length, 1);
+    await browser.until("!document.querySelector('.toast.error')", "no message left");
   });
 
   test("a browser that cannot store the reminder still sends the decision", async () => {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { cacheRoot, NAME } from "../../core/src/compat.ts";
+import { keptSteps } from "../../core/src/current-version.ts";
 import { DESIGN_OUTPUT, PREVIEW_STAGE } from "../../core/src/designs.ts";
 import { drawSheet, MOST_COLUMNS, type SheetGroup, sheetSize } from "../../core/src/image/sheet.ts";
 import { writeFileAtomic } from "../../core/src/runner/files.ts";
@@ -165,9 +166,12 @@ function recordedPictures(config: Config, runner: boolean, asset: AssetSteps): R
           outputs.map(({ path }) => ({ stage, round, path })),
         ),
       );
-  return recorded.filter(
-    ({ stage, path }) => !isPreview(stage) && mediaOf(path) === "image" && !NOT_A_VIEW.test(basename(path)),
-  );
+  const kept = keptSteps(config.store, asset.id);
+  const isCurrent = ({ stage, round }: Recorded) =>
+    !kept || kept.some((step) => step.stage === stage && step.round === round);
+  return recorded
+    .filter(isCurrent)
+    .filter(({ stage, path }) => !isPreview(stage) && mediaOf(path) === "image" && !NOT_A_VIEW.test(basename(path)));
 }
 
 const viewIn = (path: string) => viewOfFile(basename(path)) ?? basename(path).replace(/\.\w+$/, "");

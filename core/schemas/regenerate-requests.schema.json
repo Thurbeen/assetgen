@@ -40,7 +40,7 @@
           "version": {
             "type": "integer",
             "minimum": 1,
-            "description": "the version to start from; absent: the newest"
+            "description": "the version to start from; absent: the current one"
           },
           "asked_at": {
             "$ref": "common.schema.json#/$defs/timestamp"

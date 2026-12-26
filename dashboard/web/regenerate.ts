@@ -102,7 +102,7 @@ const modeField = (mode: Mode, chosen: Mode) =>
 
 function sheetForm({ assets, version, comment, mode }: Draft): string {
   const heading = assets.length === 1 ? `Regenerate ${esc(assets[0])}` : `Regenerate ${assets.length} assets`;
-  const start = version ? `From Version ${esc(version)}.` : "Each from its newest version.";
+  const start = version ? `From Version ${esc(version)}.` : "Each from its current version.";
   const stays = assets.length === 1 ? "The old version stays." : `The old versions stay. ${esc(listed(assets))}.`;
   return `<form method="dialog" novalidate>
     <h3 id="${HEADING}">${heading}</h3><p class="note">${start} ${stays}</p>

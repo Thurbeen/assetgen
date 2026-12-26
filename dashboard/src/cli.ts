@@ -30,6 +30,7 @@ import { type Input, ROUTES, type Route, type Scope } from "./api.ts";
 import { removedNoun } from "../../core/src/removed-commands.ts";
 import { proposeReady, proposeRows } from "./proposing.ts";
 import { configPath, controlOf, loadDashboard } from "./config.ts";
+import { CURRENT_COMMAND } from "./asset-current.ts";
 import { ASSET_COMMANDS } from "./asset-commands.ts";
 import { assetLine } from "./asset-line.ts";
 import { CORE_COMMANDS } from "./core-commands.ts";
@@ -122,6 +123,7 @@ export const OPTIONS = {
   what: { type: "string" },
   sheet: { type: "boolean" },
   again: { type: "boolean" },
+  newest: { type: "boolean" },
   "confirm-empty": { type: "boolean", default: false },
   json: { type: "boolean", default: false },
   text: { type: "boolean" },
@@ -157,6 +159,7 @@ const TAKEN_BY: Record<string, string[]> = {
   placement: ["step run"],
   sheet: ["asset compare"],
   again: ["asset stills"],
+  newest: ["asset current"],
 };
 
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>["values"];
@@ -265,8 +268,12 @@ const picked = withForecast((result: { batch: string | null; waiting?: string },
 
 const batchQueued = withForecast((result: { batch: string }, titleOf) => `batch ${titleOf(result.batch)} queued`);
 
-const decided = withForecast(({ decision, still_stopped: batch }: { decision: string; still_stopped?: string }) =>
-  batch ? `${decision}; batch ${batch} is still stopped: ${NAME} batch resume ${batch}` : decision,
+type Decided = { asset: string; decision: string; still_stopped?: string; current_version?: number | null };
+const decided = withForecast(({ asset, decision, still_stopped: batch, current_version: current }: Decided) =>
+  [
+    batch ? `${decision}; batch ${batch} is still stopped: ${NAME} batch resume ${batch}` : decision,
+    ...(current ? [`Version ${current} is the current version of ${asset}: this review does not change that`] : []),
+  ].join("\n"),
 );
 
 export const COMMANDS: Record<string, Command> = {
@@ -401,7 +408,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch rerun-params": {
     usage: "batch rerun-params ASSET STAGE [ROUND]",
-    help: "the params a rerun of STAGE starts from: those of its record in ROUND, or in the newest round that produced it",
+    help: "the params a rerun of STAGE starts from: those of its record in ROUND, else in the version a person keeps as current, else in the newest round that produced it",
     ...onRoute("GET /api/stages/rerun", (operation, { args: [asset, stage, round], scope }) =>
       operation(scope(), { asset, stage, ...(round === undefined ? {} : { round }) }),
     ),
@@ -444,7 +451,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "gate restore": {
     usage: "gate restore ASSET ROUND DESIGN",
-    help: "make an earlier pick the current one again; like repick, it replaces a pick that already started",
+    help: "make an earlier pick lead again; like repick, it replaces a pick that already started",
     ...pick(true, true),
     line: picked,
   },
@@ -520,7 +527,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "sheet asset": {
     usage: "sheet asset ASSET",
-    help: "one PNG of the newest pictures of an asset after its previews: concept, views and renders, by stage and view",
+    help: "one PNG of the pictures of the current version of an asset after its previews: concept, views and renders, by stage and view",
     run: ({ args: [asset], scope }) => assetSheet(scope().config, asset as string),
     line: sheetLines,
   },
@@ -758,7 +765,7 @@ Object.assign(COMMANDS, {
   },
   "idea add-asset": {
     usage: "idea add-asset ASSET",
-    help: "add the newest picture of an asset of this project, as a draft",
+    help: "add the current picture of an asset of this project, as a draft",
     ...onRoute("POST /api/references", (operation, { args: [asset], values, scope }) =>
       operation(scope(), { ...described(values), asset }),
     ),
@@ -875,6 +882,7 @@ Object.assign(
   COMMANDS,
   CORE_COMMANDS,
   ASSET_COMMANDS,
+  CURRENT_COMMAND,
   STEP_COMMANDS,
   REGENERATE_COMMANDS,
   PERSON_COMMANDS,

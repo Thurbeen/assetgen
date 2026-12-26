@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { envVar } from "../compat.ts";
+import { keptSteps, keptVersion } from "../current-version.ts";
 import { parseBatch } from "../documents.ts";
 import { forecastBatch, forecastStart, type StartForecast } from "../estimate.ts";
 import type { Starter } from "../rental/allowance.ts";
@@ -220,8 +221,20 @@ export function newestProduced(store: string, { asset, stage, round }: RerunSour
   return { round: found.name, record: found.record };
 }
 
+export function producedToStartFrom(store: string, request: RerunSource) {
+  const { asset, stage, round } = request;
+  const steps = round === undefined ? keptSteps(store, asset) : undefined;
+  if (!steps) return newestProduced(store, request);
+  const found = steps.findLast((step) => step.stage === stage && isProduced(step.record));
+  if (found) return { round: found.round, record: found.record };
+  const { version } = keptVersion(store, asset) ?? {};
+  throw new Refusal(
+    `Version ${version} of ${asset}, its current version, has no produced ${stage}: make a version that has it the current one with thurcast asset current ${asset} N`,
+  );
+}
+
 function rerunRecord(store: string, request: RerunSource) {
-  const { round, record } = newestProduced(store, request);
+  const { round, record } = producedToStartFrom(store, request);
   const { redo_comments: _comments, ...params } = record.params;
   return { round, record, params };
 }
@@ -232,7 +245,7 @@ export function rerunSource(store: string, request: RerunSource) {
 }
 
 export function batchToRerun(store: string, request: RerunSource): Batch {
-  const { round, record } = newestProduced(store, request);
+  const { round, record } = producedToStartFrom(store, request);
   return sourceBatch(readQueue(store), request, { round, record });
 }
 
@@ -249,10 +262,15 @@ export function rerunBatch(store: string, request: Rerun): Batch {
     throw new Refusal(
       `these params give the job ${request.stage} of ${request.asset} already produced in round ${target.round}: change a param to rerun it`,
     );
-  if (target?.kind === "runnable" && canonicalJson(target.identity.inputs) !== canonicalJson(record.inputs))
+  if (target?.kind === "runnable" && canonicalJson(target.identity.inputs) !== canonicalJson(record.inputs)) {
+    const isKept = request.round === undefined && keptVersion(store, request.asset) !== undefined;
+    const instead = isKept
+      ? `make a new version from the current one with thurcast asset regenerate ${request.asset} --comment TEXT --from ${request.stage}, or from the earlier step that was sent back`
+      : "rerun it from the newest round";
     throw new Refusal(
-      `${request.stage} of ${request.asset} would not run on the inputs of round ${round}: batch ${source.name} now gives it other inputs, so rerun it from the newest round`,
+      `${request.stage} of ${request.asset} would not run on the inputs of round ${round}: batch ${source.name} now gives it other inputs, so ${instead}`,
     );
+  }
   return batch;
 }
 

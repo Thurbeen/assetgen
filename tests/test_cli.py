@@ -117,6 +117,7 @@ def app_commands() -> list[str]:
         (folder / name).read_text()
         for name in (
             "asset-commands.ts",
+            "asset-current.ts",
             "core-commands.ts",
             "person-commands.ts",
             "link-commands.ts",

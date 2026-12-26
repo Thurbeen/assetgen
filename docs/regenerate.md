@@ -15,7 +15,7 @@ thurcast asset compare lantern
 | `--set STEP.KEY+=TEXT` | text added at the end of a recorded text |
 | `--new-seed` | every recorded whole-number seed takes the smallest seed no version of that step used |
 
-`STEP` is the step's name or its label. `KEY` reaches inside a list or an object with dots: `views.draws.0.prompt`. `--from STEP` keeps the steps before it, and `--version N` starts from an older version than the newest. `--dry-run` says the plan and the cost and queues nothing. A plan that would change nothing is refused.
+`STEP` is the step's name or its label. `KEY` reaches inside a list or an object with dots: `views.draws.0.prompt`. `--from STEP` keeps the steps before it, and `--version N` starts from another version than the [current one](pipeline.md#the-current-version). `--dry-run` says the plan and the cost and queues nothing. A plan that would change nothing is refused.
 
 ## What happens to each step
 

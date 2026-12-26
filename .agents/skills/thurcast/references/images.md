@@ -15,7 +15,7 @@
 2. Ask which design leads, naming a cell by its asset and number, as in "lantern 2". "The second one" must name an asset and a design: say what you understood.
 3. `thurcast estimate pick ASSET ROUND DESIGN` says what the pick would start and what it costs. Tell the person when it is not free.
 4. `thurcast gate pick ASSET ROUND DESIGN` records the pick. When rentals are off, or the project names no batch A template, the pick is recorded, no batch is queued, and the answer says why.
-5. To change a pick that already started: `thurcast gate repick ASSET ROUND DESIGN` stops the batch of the old pick and keeps its outputs. `thurcast gate restore ASSET ROUND DESIGN` makes an earlier pick current again.
+5. To change a pick that already started: `thurcast gate repick ASSET ROUND DESIGN` stops the batch of the old pick and keeps its outputs. `thurcast gate restore ASSET ROUND DESIGN` makes an earlier pick lead again.
 
 ## Redo a design with a change
 

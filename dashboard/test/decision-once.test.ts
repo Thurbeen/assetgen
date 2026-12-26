@@ -4,7 +4,11 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir, type World } from "../../core/test/runner/support.ts";
+import { Browser, findChromium } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
+
+const chromium = findChromium();
+const ANSWER_LIMIT_MS = 30_000;
 
 type Manifest = {
   rounds: Record<
@@ -17,6 +21,7 @@ describe("a decision is recorded once for each click", () => {
   let world: World;
   let dashboard: { server: ChildProcess; base: string };
   let told: string;
+  let drawn: string[];
 
   const manifestOf = (asset: string) => join(world.store, asset, "manifest.json");
   const manifest = (asset: string) => JSON.parse(readFileSync(manifestOf(asset), "utf8")) as Manifest;
@@ -64,7 +69,7 @@ describe("a decision is recorded once for each click", () => {
     const tell = join(folder, "tell");
     writeFileSync(tell, `#!/bin/sh\nprintf '%s\\0' "$*" >> "${told}"\n`);
     chmodSync(tell, 0o755);
-    const drawn = ["oak_stool", "oak_bench", "oak_shelf"];
+    drawn = ["oak_stool", "oak_bench", "oak_shelf", "oak_table", "oak_chair", "oak_desk", "oak_crate"];
     for (const asset of drawn) {
       const picture = `concept/m1/concept.png`;
       const made = { rounds: { m1: { stages: { concept: { files: { [picture]: `sha-${asset}` } } } } } };
@@ -148,5 +153,75 @@ describe("a decision is recorded once for each click", () => {
     const asked = redo("tin_jug");
     assert.equal((await send("stage-reviews", "click-7", { ...asked, comment: "" })).status, 409);
     assert.equal((await send("stage-reviews", "click-7", asked)).status, 200);
+  });
+
+  describe("on the page", {
+    skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+  }, () => {
+    let browser: Browser;
+    const NOTE = "document.querySelector('.review .unanswered')";
+    const BOX = "document.querySelector('#comment-text')";
+    const TOASTS = "document.querySelector('.toasts').textContent";
+    const commentWhenTheFirstRequest = async (asset: string, fate: string) => {
+      await browser.open(`${dashboard.base}/p/demo/assets?filter=all&asset=${asset}`, BOX);
+      await browser.evaluate(`{
+        const [later, ask] = [window.setTimeout, window.fetch];
+        window.setTimeout = (run, ms, ...more) => later(run, ms === ${ANSWER_LIMIT_MS} ? 300 : ms, ...more);
+        window.clicks = [];
+        window.fetch = (url, options) => {
+          if (options?.method !== "POST") return ask(url, options);
+          window.clicks.push(options.headers["Decision-Id"]);
+          return window.clicks.length > 1 ? ask(url, options) : (${fate})(() => ask(url, options));
+        };
+        ${BOX}.focus();
+      }`);
+      await browser.type("wider");
+      await browser.key("Enter", 2);
+      await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+      await browser.until(`/not answered your decision on ${asset}/.test(${TOASTS})`, "the message");
+      await browser.evaluate("document.activeElement.blur()");
+      const title = "document.querySelector('.review h2')?.textContent.trim()";
+      for (let step = 0; step < drawn.length && (await browser.evaluate(title)) !== asset; step++)
+        await browser.key("k");
+      assert.equal(await browser.evaluate(title), asset);
+      assert.match(await browser.evaluate<string>(`${NOTE}.textContent`), /has not answered/);
+    };
+
+    before(async () => {
+      browser = await Browser.launch(chromium as string);
+    });
+    after(() => browser?.close());
+
+    for (const [what, asset, fate] of [
+      ["was lost", "oak_table", "() => new Promise(() => {})"],
+      ["arrived but its answer was lost", "oak_chair", "(send) => send().then(() => new Promise(() => {}))"],
+      [
+        "arrived and then the connection broke",
+        "oak_desk",
+        "(send) => send().then(() => Promise.reject(new TypeError('offline')))",
+      ],
+    ] as const)
+      test(`a comment whose request ${what} can be tried again without a reload, and is recorded once`, async () => {
+        await commentWhenTheFirstRequest(asset, fate);
+        await browser.evaluate(`${NOTE}.querySelector("button").click()`);
+        await browser.until(`!${NOTE} && ${BOX}.value === ""`, "the answer");
+        assert.equal(entriesOf("approvals.json", asset).length, 1);
+        assert.equal(timesTold(asset), 1);
+        const clicks = await browser.evaluate<string[]>("window.clicks");
+        assert.equal(clicks.length, 2);
+        assert.equal(new Set(clicks).size, 1);
+      });
+
+    test("an answer that only comes late still counts", async () => {
+      await commentWhenTheFirstRequest(
+        "oak_crate",
+        "(send) => send().then((answer) => new Promise((resolve) => { window.answerNow = () => resolve(answer); }))",
+      );
+      await browser.until("window.answerNow", "the held answer");
+      await browser.evaluate("window.answerNow()");
+      await browser.until(`!${NOTE} && ${BOX}.value === ""`, "the answer");
+      assert.equal(entriesOf("approvals.json", "oak_crate").length, 1);
+      assert.equal(await browser.evaluate("document.querySelectorAll('.toast.error').length"), 0);
+    });
   });
 });

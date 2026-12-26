@@ -8,6 +8,7 @@ import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
 import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
+import { currentBeside } from "./asset-current.ts";
 import { assetLine } from "./asset-line.ts";
 import { assetSteps, compareVersions, versionNumber } from "./asset-versions.ts";
 import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
@@ -190,6 +191,11 @@ async function pick({ config, agentTask }: Scope, body: unknown) {
   };
 }
 
+async function reviewStage(scope: Scope, body: unknown) {
+  const recorded = await stageReview(scope.config, body, scope.agentTask);
+  return recorded.decision === "redo" ? recorded : { ...recorded, ...currentBeside(scope, recorded.asset) };
+}
+
 export const PERSONAL_WRITES = {
   "POST /api/references": (scope: Scope, body: unknown) => addEntry(scope, body),
   "POST /api/references/upload": (scope: Scope, body: unknown) => uploadEntry(scope, body),
@@ -232,7 +238,7 @@ export const ROUTES = {
   "GET /api/estimate": ({ config }: Scope, input: Input) =>
     runEstimate(config, new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]))),
   "POST /api/designs/pick": pick,
-  "POST /api/stage-reviews": ({ config, agentTask }: Scope, body: unknown) => stageReview(config, body, agentTask),
+  "POST /api/stage-reviews": reviewStage,
   "POST /api/stage-reviews/bulk": ({ config, agentTask }: Scope, body: unknown) => bulkReview(config, body, agentTask),
   "POST /api/stage-reviews/bulk/estimate": ({ config }: Scope, body: unknown) => bulkEstimate(config, body),
   "GET /api/stages/rerun": ({ config }: Scope, input: Input) =>

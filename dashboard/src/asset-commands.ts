@@ -250,7 +250,7 @@ export const ASSET_COMMANDS: Record<string, Command> = {
   },
   "asset steps": {
     usage: "asset steps ASSET",
-    help: "what made ASSET: its versions, each with its date and the comment that led to it, and the steps of the newest one, or of --version N, in the order they ran, with the model, its revision and licence, the settings, the place, the time and the cost of each; a fact no record holds is not recorded",
+    help: "what made ASSET: its versions, each with its date and the comment that led to it, and the steps of the one a person keeps, else of the newest, or of --version N, in the order they ran, with the model, its revision and licence, the settings, the place, the time and the cost of each; a fact no record holds is not recorded",
     route: "GET /api/asset-steps",
     run: ({ args: [asset], values, scope }) => {
       const report = ROUTES["GET /api/asset-steps"](scope(), { asset, version: values.version });
@@ -289,7 +289,7 @@ export const ASSET_COMMANDS: Record<string, Command> = {
   },
   "asset add-model": {
     usage: "asset add-model ASSET MODEL.glb",
-    help: "add a finished .glb made elsewhere as the 3D result of ASSET, to review like any other: --still RENDER.png is a render kept with the model, while the lists show the preview Thurcast draws, --picture FILE the picture it was made from, by default the newest one the asset has, --kind KIND is needed for an asset that is not in the project yet, and --made-with TEXT and --licence TEXT record what made it and under which licence; the files are copied, and nothing is rented",
+    help: "add a finished .glb made elsewhere as the 3D result of ASSET, to review like any other: --still RENDER.png is a render kept with the model, while the lists show the preview Thurcast draws, --picture FILE the picture it was made from, by default the current one of the asset, --kind KIND is needed for an asset that is not in the project yet, and --made-with TEXT and --licence TEXT record what made it and under which licence; the files are copied, and nothing is rented",
     run: addModel,
     line: ({ asset, state, next, has_picture }: Added) =>
       `${asset}: the model is added, ${state}${has_picture ? "" : ", with no picture linked"}\nnext: ${next}`,
