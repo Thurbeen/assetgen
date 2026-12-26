@@ -1481,17 +1481,9 @@ function leaveComment(left: string, box?: HTMLTextAreaElement) {
   }
   const [asset, round] = left.split("|");
   const wasSent = state.pending?.asset === asset && state.pending.round === round;
-  if (wasSent || !reviewing()) return;
-  const shown = box?.dataset.belongsTo ?? "";
   const written = state.drafts[left];
-  if (box && written?.text && openAsset() === asset && !state.drafts[shown]?.text) {
-    state.drafts[shown] = written;
-    delete state.drafts[left];
-    box.value = written.text;
-    toast(`${asset} has a new version. Look at it, then click your comment to send or change it.`, "error");
-    return;
-  }
-  const kept = written?.text ? " Your comment was not sent. It is kept with that image." : "";
+  if (wasSent || !written || !reviewing()) return;
+  const kept = written.text ? " Your comment was not sent. It is kept with that image." : "";
   const next = box ? " Click the comment box to write about the image shown now." : "";
   if (kept || next) toast(`The page moved on from ${asset}.${kept}${next}`, "error");
 }
@@ -2042,6 +2034,21 @@ function draft() {
   return state.drafts[key];
 }
 
+function takeOverComment(item: ReviewItem) {
+  const shown = reviewKey(item);
+  if (state.drafts[shown]?.text.trim()) return;
+  const pending = state.pending && `${state.pending.asset}|${state.pending.round}`;
+  const earlier = Object.keys(state.drafts).findLast((key) => {
+    const [asset, round] = key.split("|");
+    const isSameImage = asset === item.asset && round.startsWith("rig-pose:") === (item.role === "rig-pose");
+    return isSameImage && key !== shown && key !== pending && state.drafts[key].text.trim();
+  });
+  if (!earlier) return;
+  state.drafts[shown] = state.drafts[earlier];
+  delete state.drafts[earlier];
+  toast(`${item.asset} has a new version. Look at it, then click your comment to send or change it.`, "error");
+}
+
 const keepComment = (box: HTMLTextAreaElement) => {
   state.drafts[box.dataset.belongsTo ?? ""] = { text: box.value };
 };
@@ -2177,6 +2184,7 @@ function reviewView(): string {
   if (!item) {
     return `${header}${banner}${caughtUp(qaBacklog(state.review))}`;
   }
+  takeOverComment(item);
   const views = Object.keys(item.views);
   if (!views.includes(state.reviewView)) state.reviewView = views[0];
   const shown = item.views[state.reviewView];
@@ -2956,9 +2964,14 @@ async function commit(pending: Pending) {
     toast(`Not recorded: ${pending.asset} could not reach the dashboard. Try again.`, "error");
   }
   const decided = `${pending.asset}|${pending.round}`;
-  const hasMore = pending.body.decision === "comment" && state.drafts[decided]?.text.trim() !== pending.body.text;
+  const written = state.drafts[decided]?.text.trim();
   if (!recorded) showAsset(pending.asset, pending.round);
-  else if (!hasMore) delete state.drafts[decided];
+  else if (written === pending.body.text) delete state.drafts[decided];
+  else if (written && pending.body.decision === "approve")
+    toast(
+      `${pending.asset} is approved. Your comment on it was not sent. It is kept on the page of the asset.`,
+      "error",
+    );
   if (state.pending === pending) state.pending = undefined;
   try {
     state.review = await getJson<Review>("/api/review");

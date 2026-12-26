@@ -780,26 +780,52 @@ describe("thurcast dashboard in a browser", {
     assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), written);
   });
 
-  test("a comment typed while a new version of its asset arrives is kept, and sent only after a look", async () => {
-    await at(desktop, "/review/all?asset=armchair");
-    await browser.until("document.querySelector('[data-action=approve]:not(:disabled)')", "an image to approve");
-    await browser.evaluate(
-      answersInThePage(`(item) => item.asset === "cracked_vase" ? { ...item, round: "m2" } : item`),
-    );
-    await browser.key("a");
-    await browser.until(`${REVIEWED_ASSET} !== "armchair"`, "the next asset");
-    await browser.until(
-      `${REVIEWED_ASSET} === "cracked_vase" || document.querySelector("[data-action=next-asset]:not(:disabled)")?.click()`,
-      "the vase",
-    );
-    await browser.evaluate(`${COMMENT_BOX}.focus()`);
-    await browser.type("a thinner neck");
-    await browser.until(`${COMMENT_BOX}.dataset.belongsTo === "cracked_vase|m2"`, "the new version", 15_000);
-    assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a thinner neck");
-    assert.match(await browser.evaluate<string>(TOASTS), /cracked_vase has a new version/);
-    await browser.key("Enter", 2);
-    assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /Comment sent/);
-  });
+  for (const [page, focus] of [
+    ["/review/all?asset=armchair", "focus"],
+    ["/review/all?asset=armchair", "blur"],
+    ["/review?gate=images", "blur"],
+  ])
+    test(`a new version takes over the comment typed on the one before it: ${page}, ${focus}`, async () => {
+      await at(desktop, page);
+      await browser.until("document.querySelector('[data-action=approve]:not(:disabled)')", "an image to approve");
+      const approved = await browser.evaluate<string>(REVIEWED_ASSET);
+      await browser.evaluate(answersInThePage(`(item) => ({ ...item, round: item.round + window.version })`));
+      await browser.evaluate("window.version = '-new'");
+      await browser.key("a");
+      await browser.until(`${REVIEWED_ASSET} !== ${JSON.stringify(approved)}`, "the next image");
+      const commented = await browser.evaluate<string>(REVIEWED_ASSET);
+      await browser.evaluate(`${COMMENT_BOX}.focus()`);
+      await browser.type("a thinner neck");
+      await browser.evaluate(`${COMMENT_BOX}.${focus}()`);
+      await browser.until(`${COMMENT_BOX}?.dataset.belongsTo.endsWith("-new")`, "the new version", 15_000);
+      await browser.until(
+        `${REVIEWED_ASSET} === ${JSON.stringify(commented)} || document.querySelector("[data-action=next-asset]:not(:disabled)")?.click()`,
+        "the commented image",
+        15_000,
+      );
+      assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a thinner neck");
+      assert.match(await browser.evaluate<string>(TOASTS), new RegExp(`${commented} has a new version`));
+      await browser.key("Enter", 2);
+      assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /Comment sent/);
+    });
+
+  for (const when of ["before", "after"])
+    test(`text typed ${when} an approval is kept, and said to be not sent`, async () => {
+      const type = async () => {
+        await browser.evaluate(`${COMMENT_BOX}.focus()`);
+        await browser.type("a wider base");
+        await browser.evaluate(`${COMMENT_BOX}.blur()`);
+      };
+      await at(desktop, "/review/all?asset=rusted_gate");
+      await browser.until(COMMENT_BOX, "the comment box");
+      await browser.evaluate(answersInThePage("(item) => item"));
+      if (when === "before") await type();
+      await browser.evaluate("document.querySelector('[data-action=approve]').click()");
+      if (when === "after") await type();
+      await browser.until("window.sent.length", "the approval to be sent", 15_000);
+      await browser.until(`/rusted_gate.*not sent/.test(${TOASTS})`, "the message", 5000);
+      assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a wider base");
+    });
 
   test("Review approves drawn views on its stage with a stamp, and the same undo as the image review", async () => {
     await at(desktop, "/review");
