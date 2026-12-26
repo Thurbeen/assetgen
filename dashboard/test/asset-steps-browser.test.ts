@@ -6,6 +6,7 @@ import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
+import { standInBlender } from "./model-store.ts";
 
 const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 
@@ -55,7 +56,7 @@ describe("Assets: an asset shows the steps of its own runs", {
     const config = join(tempDir("dashboard-asset-steps"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
     let base: string;
-    ({ server, base } = await startDashboard(["--config", config]));
+    ({ server, base } = await startDashboard(["--config", config], { env: standInBlender().env }));
     page = `${base}/p/demo/assets`;
     browser = await Browser.launch(findChromium() as string);
   });
