@@ -671,7 +671,7 @@ describe("thurcast dashboard in a browser", {
     window.fetch = async (url, options) => {
       const json = (value) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
       if (options?.method === "POST") {
-        window.sent.push(JSON.parse(options.body));
+        window.sent.push({ ...JSON.parse(options.body), click: options.headers["Decision-Id"] });
         return window.holdsDecisions ? new Promise(() => {}) : json({});
       }
       const answer = await ask(url, options);
@@ -875,6 +875,111 @@ describe("thurcast dashboard in a browser", {
       assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "");
       assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /has a new version/);
     });
+  });
+
+  test("a decision that is still unanswered is not sent again, and takes no second one", async () => {
+    const approve = "document.querySelector('[data-action=approve]').click()";
+    const flush = "window.dispatchEvent(new Event('pagehide'))";
+    const decided = async () =>
+      (await browser.evaluate<{ asset: string; decision: string }[]>("window.sent")).map((one) => [
+        one.asset,
+        one.decision,
+      ]);
+    await at(desktop, "/review/all?asset=rusted_gate");
+    await browser.until(COMMENT_BOX, "the comment box");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate(`window.holdsDecisions = true; ${COMMENT_BOX}.focus()`);
+    await browser.type("a wider base");
+    await browser.key("Enter", 2);
+    await browser.evaluate(flush);
+    assert.deepEqual(await decided(), [["rusted_gate", "comment"]]);
+    await browser.evaluate(flush);
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type(" and a latch");
+    await browser.key("Enter", 2);
+    await browser.evaluate(flush);
+    assert.deepEqual(await decided(), [["rusted_gate", "comment"]]);
+    assert.match(await browser.evaluate<string>(TOASTS), /rusted_gate is still being recorded/);
+
+    await browser.evaluate(`${COMMENT_BOX}.blur()`);
+    await browser.key("k");
+    const other = await browser.evaluate<string>(REVIEWED_ASSET);
+    await browser.evaluate(approve);
+    await browser.evaluate(flush);
+    assert.deepEqual(await decided(), [
+      ["rusted_gate", "comment"],
+      [other, "approve"],
+    ]);
+    const clicks = await browser.evaluate<string[]>("window.sent.map(({ click }) => click)");
+    assert.equal(new Set(clicks.filter(Boolean)).size, 2, "each decision has an id of its own");
+  });
+
+  const comment = async (text: string) => {
+    await browser.evaluate(`${COMMENT_BOX}.focus()`);
+    await browser.type(text);
+    await browser.key("Enter", 2);
+  };
+  const sentSoFar = () => browser.evaluate<{ groups?: { assets: string[] }[] }[]>("window.sent");
+
+  test("a second comment in a row is refused, and stays in the box, until the first is answered", async () => {
+    await at(desktop, "/review/all?asset=rusted_gate");
+    await browser.until(COMMENT_BOX, "the comment box");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate("window.holdsDecisions = true");
+    await comment("a wider base");
+    await comment(" and a latch");
+    const toasts = await browser.evaluate<string>(TOASTS);
+    assert.match(toasts, /rusted_gate is still being recorded/);
+    assert.doesNotMatch(toasts, /Undo/, "a comment that was sent cannot be undone");
+    await browser.evaluate(`${COMMENT_BOX}.blur()`);
+    await browser.key("u");
+    assert.doesNotMatch(await browser.evaluate<string>(TOASTS), /Undone/);
+    await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+    assert.equal((await sentSoFar()).length, 1);
+    assert.equal(await browser.evaluate(`${COMMENT_BOX}.value`), "a wider base and a latch");
+  });
+
+  test("an image decided on the Review page takes no comment on its asset page until that is answered", async () => {
+    const approve = "[data-action=inbox-approve-images]";
+    await at(desktop, "/review");
+    await browser.until(`document.querySelector('${approve}:not(:disabled)')`, "an image to approve");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    const asset = await browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent");
+    await browser.evaluate(`window.holdsDecisions = true; document.querySelector('${approve}').click()`);
+    await browser.evaluate(`{
+      history.pushState(null, "", location.pathname.replace(/review.*/, "assets?filter=all&asset=${asset}"));
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }`);
+    await browser.until(COMMENT_BOX, "the page of the asset");
+    await comment("a wider base");
+    await browser.evaluate("window.dispatchEvent(new Event('pagehide'))");
+    assert.deepEqual(
+      (await sentSoFar()).map(({ groups }) => groups?.[0]?.assets),
+      [[asset]],
+    );
+    assert.match(await browser.evaluate<string>(TOASTS), new RegExp(`${asset} is still being recorded`));
+  });
+
+  test("an image commented on its asset page does not wait on the Review page until that is answered", async () => {
+    const listed = "[...document.querySelectorAll('.inbox-item')].map((item) => item.outerHTML).join()";
+    await at(desktop, "/review");
+    await browser.until("document.querySelector('.inbox-item')", "the waiting images");
+    const asset = await browser.evaluate<string>("document.querySelector('.inbox-detail h2').textContent");
+    assert.ok((await browser.evaluate<string>(listed)).includes(asset));
+    await at(desktop, `/review/all?asset=${asset}`);
+    await browser.until(COMMENT_BOX, "the comment box");
+    await browser.evaluate(answersInThePage("(item) => item"));
+    await browser.evaluate("window.holdsDecisions = true");
+    await comment("a wider base");
+    await browser.key("j");
+    await browser.until(`${REVIEWED_ASSET} !== ${JSON.stringify(asset)}`, "another asset");
+    await comment("taller legs");
+    await browser.evaluate(`{
+      history.pushState(null, "", location.pathname.replace(/assets.*/, "review"));
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }`);
+    await browser.until("document.querySelector('.inbox-item')", "the waiting images again");
+    assert.ok(!(await browser.evaluate<string>(listed)).includes(asset));
   });
 
   for (const when of ["before", "after"])

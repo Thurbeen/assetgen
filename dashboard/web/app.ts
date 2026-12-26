@@ -575,6 +575,7 @@ type WorkflowGraph = {
 };
 type RunFilter = "all" | "review" | "failed" | "running";
 type Pending = {
+  click: string;
   bar?: HTMLElement;
   asset: string;
   round: string;
@@ -592,6 +593,7 @@ type HeldImage = {
   seen?: string[];
 };
 type Held = {
+  click: string;
   note?: string;
   images: HeldImage[];
   comment: string;
@@ -2950,14 +2952,17 @@ function toast(message: string, tone = "", action?: ToastAction, lastsMs = actio
   return el;
 }
 
+const newClick = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
 async function commit(pending: Pending) {
   const decided = `${pending.asset}|${pending.round}`;
   onItsWay.add(decided);
+  pending.bar?.remove();
   let recorded = false;
   try {
     const res = await post(`${BASE}/api/decisions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Decision-Id": pending.click },
       body: JSON.stringify(pending.body),
       keepalive: true,
     });
@@ -2988,9 +2993,17 @@ async function commit(pending: Pending) {
   render();
 }
 
+const isUnanswered = (item: ReviewItem) =>
+  onItsWay.has(reviewKey(item)) ||
+  [...state.writing].some(({ images }) =>
+    images.some(
+      ({ item: sent }) => sent.stage === IMAGE_REVIEW_STAGE && reviewKey(item) === `${sent.asset}|${sent.round}`,
+    ),
+  );
+
 function flushPending() {
   const pending = state.pending;
-  if (!pending) return;
+  if (!pending || onItsWay.has(`${pending.asset}|${pending.round}`)) return;
   clearTimeout(pending.timer);
   void commit(pending);
 }
@@ -3053,7 +3066,13 @@ function decide(kind: "approve" | "comment") {
     body.text = text;
   }
   flushPending();
+  void writeHeld();
+  if (isUnanswered(item)) {
+    toast(`Your decision on ${item.asset} is still being recorded. Wait for it, then decide again.`, "error");
+    return;
+  }
   const pending: Pending = {
+    click: newClick(),
     asset: item.asset,
     round: item.round,
     body,
@@ -3080,7 +3099,7 @@ function decide(kind: "approve" | "comment") {
 
 function undo() {
   const pending = state.pending;
-  if (!pending) return;
+  if (!pending || onItsWay.has(`${pending.asset}|${pending.round}`)) return;
   clearTimeout(pending.timer);
   state.pending = undefined;
   showAsset(pending.asset, pending.round);
@@ -3203,7 +3222,15 @@ function hold(decided: HeldImage[], comment: string, from: Held["from"], search:
   void writeHeld();
   const bar = toast(heldText(images), "", { label: "Undo", key: "Z", run: undoHeld }, Number.POSITIVE_INFINITY);
   bar.dataset.held = "";
-  state.held = { images, comment, from, search, bar, timer: window.setTimeout(() => void writeHeld(), HOLD_MS) };
+  state.held = {
+    click: newClick(),
+    images,
+    comment,
+    from,
+    search,
+    bar,
+    timer: window.setTimeout(() => void writeHeld(), HOLD_MS),
+  };
   return true;
 }
 
@@ -3230,7 +3257,7 @@ function selectAgain(held: Held, images: HeldImage[]) {
 const UNCONFIRMED_KEY = `review-unconfirmed:${PROJECT_ID}:`;
 
 function rememberUnconfirmed(images: HeldImage[]): string {
-  const key = `${UNCONFIRMED_KEY}${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const key = `${UNCONFIRMED_KEY}${newClick()}`;
   try {
     localStorage.setItem(key, JSON.stringify(images.map(({ item }) => tileKey(item))));
   } catch (error) {
@@ -3270,13 +3297,13 @@ function toastUnknown(sent: number) {
   );
 }
 
-async function sendHeld({ images, comment }: Held): Promise<NotRecorded[]> {
+async function sendHeld({ click, images, comment }: Held): Promise<NotRecorded[]> {
   const allFailed = (error: string): NotRecorded[] =>
     images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
   try {
     const res = await post(`${BASE}/api/stage-reviews/bulk`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Decision-Id": click },
       body: bulkBody(images, comment),
       keepalive: survivesLeaving(),
     });
@@ -3504,7 +3531,7 @@ async function redoDecided(key: string) {
   try {
     const res = await post(`${BASE}/api/stage-reviews`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Decision-Id": newClick() },
       body: JSON.stringify({ asset, round, stage, decision: "redo", comment, seen }),
     });
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
@@ -5922,7 +5949,9 @@ function waitingItems(): Listed[] {
     ),
   );
   const waits = ({ asset, type, round }: InboxItem) =>
-    !decided.has(decisionOf({ asset, type })) && !(state.pending?.asset === asset && state.pending.round === round);
+    !decided.has(decisionOf({ asset, type })) &&
+    !(state.pending?.asset === asset && state.pending.round === round) &&
+    !onItsWay.has(`${asset}|${round}`);
   return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
 
@@ -5933,7 +5962,10 @@ function replacedItems(): (InboxItem & ReplacedImage)[] {
     ),
   );
   const type = reviewType();
-  return (state.inbox?.replaced ?? []).filter((item) => !deciding.has(tileKey(item)) && (!type || item.type === type));
+  return (state.inbox?.replaced ?? []).filter(
+    (item) =>
+      !deciding.has(tileKey(item)) && !onItsWay.has(`${item.asset}|${item.round}`) && (!type || item.type === type),
+  );
 }
 
 const listedReplaced = (item: InboxItem): Listed => ({
@@ -6596,7 +6628,7 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
   try {
     const res = await post(`${BASE}/api/designs/pick`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Decision-Id": newClick() },
       body: JSON.stringify({
         asset,
         round,
