@@ -17,19 +17,36 @@ export function recordEvent(store: string, event: RunnerEvent, at = new Date()) 
   appendFileSync(eventsPath(store), `${JSON.stringify({ at: at.toISOString(), ...event })}\n`);
 }
 
+function eventsIn(lines: string): RecordedEvent[] {
+  return lines.split("\n").flatMap((line) => {
+    try {
+      if (!line) return [];
+      const event = JSON.parse(line) as RecordedEvent;
+      return [{ ...event, type: currentName(event.type) }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+type ReadSoFar = { wholeLines: Buffer; events: RecordedEvent[] };
+
+const LINE_END = 0x0a;
+const readSoFar = new Map<string, ReadSoFar>();
+
+const startsWith = (bytes: Buffer, start: Buffer) => bytes.subarray(0, start.length).equals(start);
+
 export function readEvents(store: string): RecordedEvent[] {
-  if (!existsSync(eventsPath(store))) return [];
-  return readFileSync(eventsPath(store), "utf8")
-    .split("\n")
-    .flatMap((line) => {
-      try {
-        if (!line) return [];
-        const event = JSON.parse(line) as RecordedEvent;
-        return [{ ...event, type: currentName(event.type) }];
-      } catch {
-        return [];
-      }
-    });
+  const path = eventsPath(store);
+  if (!existsSync(path)) return [];
+  const bytes = readFileSync(path);
+  const known = readSoFar.get(path);
+  const before = known && startsWith(bytes, known.wholeLines) ? known : undefined;
+  const from = before?.wholeLines.length ?? 0;
+  const end = bytes.lastIndexOf(LINE_END) + 1;
+  const events = [...(before?.events ?? []), ...eventsIn(bytes.toString("utf8", from, end))];
+  readSoFar.set(path, { wholeLines: bytes.subarray(0, end), events });
+  return [...events, ...eventsIn(bytes.toString("utf8", end))];
 }
 
 export function keepWorkerLog(store: string, jobDir: string, jobKey: string) {
