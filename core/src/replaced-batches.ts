@@ -1,64 +1,83 @@
-import { isFailed, type PlacedIn, rowsOf, type StandingReport } from "./standing.ts";
+import { placeOf } from "./bulk.ts";
+import type { StandingReport } from "./standing.ts";
 import type { Step } from "./steps.ts";
 
-type Row = PlacedIn<StandingReport>;
-type Kind = "2d" | "3d";
-type Assets = Map<string, Row["run"][]>;
+type Run = StandingReport["assets"][number]["runs"][number];
 
 const NAMED_IN_A_STOP = /^replaced by (\S+?)[,:;.]?(?:\s|$)/i;
 
-const stagesOf = ({ steps }: Row["run"]) => steps.filter(({ kind }) => kind === "stage");
-const kindMade = ({ outputs }: Step): Kind => (outputs.some(({ media }) => media === "model") ? "3d" : "2d");
-const isMade = ({ state, outputs }: Step) => state === "done" && outputs.length > 0;
+const stagesOf = ({ steps }: Run) => steps.filter(({ kind }) => kind === "stage");
+const isModel = ({ outputs }: Step) => outputs.some(({ media }) => media === "model");
+const lastTried = (steps: Step[]) =>
+  steps
+    .flatMap(({ ended_at, started_at }) => ended_at ?? started_at ?? [])
+    .toSorted()
+    .at(-1);
 
-function kindsOf(runs: Row["run"][]): Map<string, Kind> {
-  const kinds = new Map<string, Kind>();
-  for (const step of runs.flatMap(stagesOf))
-    if (isMade(step) && kinds.get(step.stage) !== "3d") kinds.set(step.stage, kindMade(step));
-  return kinds;
+const endedAtAnUnknownTime = ({ state, started_at, ended_at }: Step) =>
+  (state === "failed" || state === "stopped") && !started_at && !ended_at;
+
+const isAccepted = (run: Run, { stage, state, outputs, refused }: Step) =>
+  state === "done" &&
+  outputs.length > 0 &&
+  !refused &&
+  !run.steps.some((step) => step.kind === "gate" && step.stage === stage && step.state === "failed");
+
+function stepsThatMakeOnlyModels(runs: Run[]): Set<string> {
+  const made = runs.flatMap(stagesOf).filter(({ outputs }) => outputs.length > 0);
+  const others = new Set(made.filter((step) => !isModel(step)).map(({ stage }) => stage));
+  return new Set(made.map(({ stage }) => stage).filter((stage) => !others.has(stage)));
 }
 
-function replacementOf({ asset, run, step }: Row, assets: Assets, kinds: Map<string, Kind>): string | undefined {
-  const failed = stagesOf(run).find(({ stage }) => stage === step.stage);
-  const failedAt = failed?.ended_at;
-  if (failedAt === undefined) return undefined;
-  const since = (assets.get(asset) ?? [])
-    .filter((other) => other.batch !== run.batch)
-    .flatMap((other) => stagesOf(other).map((made) => ({ batch: other.batch, made })))
-    .filter(({ made }) => isMade(made) && made.ended_at !== undefined && made.ended_at > failedAt);
-  const missing = stagesOf(run).filter((each) => each === failed || each.state !== "done");
-  const isMadeSince = (stage: string) => {
-    const kind = kinds.get(stage);
-    const wanted = missing.filter((each) => kinds.get(each.stage) === kind).length;
-    return kind !== undefined && since.filter(({ made }) => kindMade(made) === kind).length >= wanted;
-  };
-  if (!missing.every(({ stage }) => isMadeSince(stage))) return undefined;
-  return since.findLast(({ made }) => kindMade(made) === kinds.get(step.stage))?.batch;
+const pathsOfRun = (run: Run) => stagesOf(run).flatMap(({ outputs }) => outputs.map(({ path }) => path));
+
+function finishedAlone(run: Run, runs: Run[], since: string, store: string): boolean {
+  const steps = stagesOf(run);
+  const paths = pathsOfRun(run);
+  const elsewhere = new Set(runs.filter((other) => other !== run).flatMap(pathsOfRun));
+  return (
+    steps.every((step) => isAccepted(run, step) && (step.ended_at ?? "") > since) &&
+    paths.every((path) => !elsewhere.has(path) && placeOf(store, path) !== "missing")
+  );
 }
 
-const hasWorkLeft = (run: Row["run"]) => stagesOf(run).some(({ state }) => state !== "done");
+function covers(run: Run, left: Step[], makesModels: Set<string>): boolean {
+  const made = stagesOf(run);
+  const models = made.filter(isModel).length;
+  return (
+    left.every(({ stage }) => made.some((step) => step.stage === stage)) ||
+    (left.every(({ stage }) => makesModels.has(stage)) && models >= left.length)
+  );
+}
 
-export type Successor = { replaced_by?: string; redone_by?: string };
+export type Successor = { replaced_by?: string; redone_by?: string[] };
 
-export function successorsOf(report: StandingReport): Map<string, Successor> {
-  const assets: Assets = new Map(report.assets.map(({ id, runs }) => [id, runs]));
-  const runs = [...assets.values()].flat();
-  const names = new Set(runs.map(({ batch }) => batch));
-  const kinds = kindsOf(runs);
-  const rows = rowsOf(report);
+export function successorsOf({ assets }: StandingReport, store: string): Map<string, Successor> {
   const successors = new Map<string, Successor>();
-  for (const [batch, failed] of Map.groupBy(
-    rows.filter((row) => isFailed(rows, row)),
-    ({ run }) => run.batch,
-  )) {
-    const failedAssets = new Set(failed.map(({ asset }) => asset));
-    const isUnfinished = report.assets.some(
-      ({ id, runs }) => !failedAssets.has(id) && runs.some((run) => run.batch === batch && hasWorkLeft(run)),
+  const runs = assets.flatMap((asset) => asset.runs);
+  const names = new Set(runs.map(({ batch }) => batch));
+  const failed = new Set(
+    runs.filter(({ steps }) => steps.some(({ state }) => state === "failed")).map(({ batch }) => batch),
+  );
+  const makesModels = stepsThatMakeOnlyModels(runs);
+  for (const batch of failed) {
+    const works = assets.flatMap(({ runs }) =>
+      runs
+        .filter((run) => run.batch === batch)
+        .map((run) => ({ runs, left: stagesOf(run).filter((step) => !isAccepted(run, step)) }))
+        .filter(({ left }) => left.length > 0),
     );
-    if (isUnfinished) continue;
-    const replacements = failed.map((row) => replacementOf(row, assets, kinds));
-    if (replacements[0] !== undefined && replacements.every(Boolean))
-      successors.set(batch, { redone_by: replacements[0] });
+    const batchTried = lastTried(works.flatMap(({ left }) => left));
+    const makers = works.map(({ runs, left }) => {
+      const since = lastTried(left) ?? batchTried;
+      if (since === undefined || left.some((step) => step.asks_redo || endedAtAnUnknownTime(step))) return undefined;
+      return runs.findLast(
+        (run) =>
+          run.batch !== batch && !run.stop && finishedAlone(run, runs, since, store) && covers(run, left, makesModels),
+      )?.batch;
+    });
+    if (makers.length && makers.every((maker) => maker !== undefined))
+      successors.set(batch, { redone_by: [...new Set(makers)] });
   }
   for (const { batch, stop = "" } of runs) {
     const named = NAMED_IN_A_STOP.exec(stop)?.[1];

@@ -6,6 +6,7 @@ import { after, before, describe, test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
+import { standInBlender } from "./model-store.ts";
 
 const PHONE = VIEWPORTS.find((v) => v.name === "phone-360") as Viewport;
 
@@ -34,9 +35,10 @@ describe("Assets: an asset shows the steps of its own runs", {
   let server: ChildProcess;
   let browser: Browser;
   let page: string;
+  let world: ReturnType<typeof makeWorld>;
 
   before(async () => {
-    const world = makeWorld();
+    world = makeWorld();
     const add = (name: string, asset: string, stages: Parameters<typeof batch>[3]) =>
       assert.equal(addBatch(world, batch(world, name, [asset], stages)).code, 0);
     add("weave-1", "rug", [stage("weave", { params: { files: ["rug.png"] } })]);
@@ -46,12 +48,15 @@ describe("Assets: an asset shows the steps of its own runs", {
     const thrown = join(world.store, "_pipeline", "queue", "throw-1.json");
     writeFileSync(thrown, readFileSync(thrown, "utf8").replaceAll(/"placement":\s*"local"/g, '"placement": "rented"'));
     add("glaze-1", "mug", [stage("glaze", { params: { fail: "the kiln is cold" } })]);
+    const jug = { id: "jug", kind: "prop", params: { sculpt: { fail: "no clay" } } };
+    const vase = { id: "vase", kind: "prop", params: { sculpt: { files: ["vase.glb"] } } };
+    assert.equal(addBatch(world, batch(world, "jugs-1", [jug, vase], [stage("sculpt")])).code, 0);
     cli(world, "run", "--all");
     cli(world, "run", "--batch", "throw-1");
     const config = join(tempDir("dashboard-asset-steps"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
     let base: string;
-    ({ server, base } = await startDashboard(["--config", config]));
+    ({ server, base } = await startDashboard(["--config", config], { env: standInBlender().env }));
     page = `${base}/p/demo/assets`;
     browser = await Browser.launch(findChromium() as string);
   });
@@ -125,6 +130,20 @@ describe("Assets: an asset shows the steps of its own runs", {
       ),
       "thurcast batch run glaze-1",
     );
+  });
+
+  test("a failed step whose work a later batch made names that batch, and offers no rerun", async () => {
+    const sculpt = async () => {
+      await browser.open(`${page}?asset=jug&stage=sculpt`, "document.querySelector('.asset-stage [data-failed-next]')");
+      return browser.evaluate<string>("document.querySelector('.asset-stage [data-failed-next]').textContent");
+    };
+    assert.match(await sculpt(), /thurcast batch run jugs-1/, "nothing made it yet");
+    const mesh = stage("mesh", { params: { files: ["jug.glb"] } });
+    assert.equal(addBatch(world, batch(world, "jugs-2", ["jug"], [mesh], { round: "r2" })).code, 0);
+    cli(world, "run", "--batch", "jugs-2");
+    const remade = await sculpt();
+    assert.match(remade, /newer result, in batch jugs-2: there is nothing to run again/);
+    assert.doesNotMatch(remade, /thurcast batch run/);
   });
 
   test("an asset whose batch is refused says why", async () => {

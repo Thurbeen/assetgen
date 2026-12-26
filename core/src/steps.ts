@@ -73,6 +73,8 @@ export type Step = {
   gate?: Gate;
   needs?: string[];
   state: StepState;
+  refused?: true;
+  asks_redo?: true;
   notAsked?: NotAsked;
   askedAsKept?: true;
   detail: string;
@@ -280,7 +282,14 @@ function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
 }
 
 function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context: Context): Step {
-  const base = { id: plan.stage, stage: plan.stage, kind: "stage" as const, label: plan.stage, worker };
+  const base = {
+    id: plan.stage,
+    stage: plan.stage,
+    kind: "stage" as const,
+    label: plan.stage,
+    worker,
+    ...((plan.kind === "runnable" || plan.kind === "waiting") && plan.redo ? { asks_redo: true as const } : {}),
+  };
   const empty = { inputs: inputsOf(plan, plans), outputs: [], checks: [], findings: [], decisions: [] };
   if (plan.kind === "waiting") return { ...base, ...empty, state: "queued", detail: plan.reason };
   if (plan.kind === "failed") return { ...base, ...empty, state: "failed", detail: "failed", error: plan.error };
@@ -295,6 +304,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
       round,
       job_key: record.job_key,
       ...timesOf(context.events, record.job_key),
+      ...(record.state === "redo" ? { refused: true as const } : {}),
       outputs: Object.entries(record.outputs).map(([path, sha256]) => fileAt(plan.asset, path, sha256)),
       metrics: record.metrics,
       ...runOf(record),
@@ -333,6 +343,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     ...empty,
     round: plan.round,
     state: "queued",
+    ...(previous ? { asks_redo: true as const } : {}),
     ...(ahead === undefined ? {} : { ahead }),
     detail: plan.redo ? `redo of ${plan.redo.of}: ${plan.redo.comment}` : "ready to run",
   };

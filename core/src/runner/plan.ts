@@ -242,7 +242,7 @@ export type StagePlan = { batch: Batch; asset: string; stage: string } & (
   | { kind: "done"; record: StageRecord; round: string; answeredBy?: string }
   | Todo
   | { kind: "failed"; error: string }
-  | { kind: "waiting"; reason: string; blockedByFailure?: true }
+  | { kind: "waiting"; reason: string; blockedByFailure?: true; redo?: Todo["redo"] }
 );
 
 function recordByKey(manifest: Manifest | undefined, key: string): { record: StageRecord; round: string } | undefined {
@@ -395,10 +395,13 @@ function planAsset(
     const adapter = typeof params.adapter === "string" ? keptAdapter(store, params.adapter) : null;
     if (adapter) inputs.push({ name: adapterInputName(adapter.loop), file: adapter.file, sha256: adapter.sha256 });
     if (blockedBy) {
+      placed ??= placedSteps(manifest);
+      const refused = redoneStep(placed, definition.stage, decisions);
       plans.set(definition.stage, {
         ...at,
         kind: "waiting",
         reason: blockedBy,
+        ...(refused ? { redo: { of: refused.redone.round, comment: refused.comment } } : {}),
         ...(blockedByFailure ? { blockedByFailure } : {}),
       });
       continue;
@@ -434,12 +437,13 @@ function planAsset(
     const done = found !== undefined && isProduced(found.record);
     const stalePin = done ? undefined : stalePinOf(store, spec.id, pins, hashOf);
     const unapproved = done ? undefined : unapprovedOf(manifest, spec.approved ?? []);
+    const sentBack = redo ? { redo } : {};
     const answeredBy = found ? undefined : redone && decisions.get(redone.record)?.answeredBy;
     if (found && done) plans.set(definition.stage, { ...at, kind: "done", ...found });
     else if (redone && answeredBy) plans.set(definition.stage, { ...at, kind: "done", ...redone, answeredBy });
-    else if (unapproved) plans.set(definition.stage, { ...at, kind: "waiting", reason: unapproved });
+    else if (unapproved) plans.set(definition.stage, { ...at, kind: "waiting", reason: unapproved, ...sentBack });
     else if (stalePin)
-      plans.set(definition.stage, { ...at, kind: "waiting", reason: stalePin, blockedByFailure: true });
+      plans.set(definition.stage, { ...at, kind: "waiting", reason: stalePin, blockedByFailure: true, ...sentBack });
     else if (failed.has(key)) plans.set(definition.stage, { ...at, kind: "failed", error: failed.get(key) ?? "" });
     else {
       const priority = redo ? REDO : underWay ? ASSET_UNDER_WAY : NEW_ASSET;

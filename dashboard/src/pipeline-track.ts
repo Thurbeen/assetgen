@@ -81,19 +81,20 @@ function rentsOfARerun({ config }: Scope, batch: string, { asset, step }: PathFa
   return isRented ? { cost: null, steps: [step] } : undefined;
 }
 
-function rentsNow(scope: Scope, { name, failure, replaced_by }: PathBatch): { rents?: Rents } {
-  if (!failure || replaced_by !== undefined) return {};
+function rentsNow(scope: Scope, { name, failure, replaced_by, redone_by }: PathBatch): { rents?: Rents } {
+  if (!failure || replaced_by !== undefined || redone_by !== undefined) return {};
   const rents = failure.kind === "gate" ? rentsOfARerun(scope, name, failure) : rentsOfTheNextRun(scope, name);
   return rents ? { rents } : {};
 }
 
-const isReplaced = ({ replaced_by }: PathBatch) => Number(replaced_by !== undefined);
+const hasNothingToRun = ({ replaced_by, redone_by }: PathBatch) =>
+  Number(replaced_by !== undefined || redone_by !== undefined);
 
 const problemsIn = (paths: BatchPath[]) =>
   paths
     .flatMap(({ batches }) => batches)
     .filter(isProblem)
-    .toSorted((one, other) => isReplaced(one) - isReplaced(other));
+    .toSorted((one, other) => hasNothingToRun(one) - hasNothingToRun(other));
 
 export const textsOfProblems = (paths: BatchPath[]): Record<string, ProblemText> =>
   Object.fromEntries(

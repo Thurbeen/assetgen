@@ -1,11 +1,22 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { pathsOf } from "../src/paths.ts";
 import { HELD_FOR_RELEASE, queueOnHold } from "../src/runner/hold.ts";
-import { stepsReport } from "../src/steps.ts";
-import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
+import { type Step, stepsReport } from "../src/steps.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  fakeWorker,
+  makeWorld,
+  readManifestJson,
+  review,
+  stage,
+  type World,
+} from "./runner/support.ts";
 
 const add = (world: World, ...[name, assets, stages, more]: [string, string[], ReturnType<typeof stage>[], object?]) =>
   assert.equal(addBatch(world, batch(world, name, assets, stages, more)).code, 0);
@@ -204,129 +215,364 @@ describe("a gate that nobody is asked about, because a newer version replaced it
   });
 });
 
-describe("a batch that a newer one redid or replaced", () => {
+describe("a batch that a later one redid or replaced", () => {
   const PICTURE = { files: ["a.png"] };
   const MODEL = { files: ["a.glb"] };
-  const FAILS = { fail: "out of ink" };
-  const lineIn = (world: World, name: string) =>
-    pathsOf(stepsReport(world.store))
-      .paths.flatMap(({ batches }) => batches)
-      .find((line) => line.name === name);
-  const redoneIn = (world: World, name: string) => lineIn(world, name)?.redone_by;
-  const replacementIn = (world: World, name: string) => lineIn(world, name)?.replaced_by;
-  const asset = (id: string, params: Record<string, Record<string, unknown>>) => ({ id, kind: "prop", params });
-  const queue = (world: World, name: string, assets: Parameters<typeof batch>[2], stages: string[]) => {
-    const chain = stages.map((each, at) => stage(each, { needs: stages.slice(Math.max(0, at - 1), at) }));
-    assert.equal(addBatch(world, batch(world, name, assets, chain, { round: name })).code, 0);
+  const FAILS = { fail: "no clay" };
+  type Params = Record<string, Record<string, unknown>>;
+  const asset = (id: string, params: Params) => ({ id, kind: "prop", params });
+  const chained = (names: string[]) =>
+    names.map((name, at) => stage(name, { needs: names.slice(Math.max(0, at - 1), at) }));
+  const queue = (
+    world: World,
+    name: string,
+    made: Record<string, Params>,
+    stages = chained(namesIn(made)),
+    round = name,
+  ) => {
+    const assets = Object.entries(made).map(([id, params]) => asset(id, params));
+    assert.equal(addBatch(world, batch(world, name, assets, stages, { round })).code, 0);
   };
-  const run = (world: World, name: string) => cli(world, "run", "--batch", name);
-
-  test("is redone when its failed jobs all have a later result of the same kind", () => {
-    const world = makeWorld();
-    const drawn = asset("fan", { sketch: PICTURE });
-    queue(world, "old", [asset("mug", { sketch: FAILS }), asset("jug", { sketch: FAILS }), drawn], ["sketch"]);
-    run(world, "old");
-    queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
-    run(world, "newer");
-    assert.equal(redoneIn(world, "old"), undefined, "jug has no later result");
-    queue(world, "newest", [asset("jug", { paint: PICTURE })], ["paint"]);
-    assert.equal(redoneIn(world, "old"), undefined, "a queued job replaces nothing yet");
-    run(world, "newest");
-    assert.match(redoneIn(world, "old") ?? "", /^newe(r|st)$/);
-    assert.equal(redoneIn(world, "newer"), undefined);
-    assert.equal(replacementIn(world, "old"), undefined, "nobody said that it was replaced");
-  });
-
-  test("is not redone when it is one whose step never showed what it makes", () => {
-    const world = makeWorld();
-    queue(world, "sculpts", [asset("mug", { sculpt: FAILS })], ["sculpt"]);
-    run(world, "sculpts");
-    queue(world, "sketches", [asset("mug", { sketch: PICTURE })], ["sketch"]);
-    run(world, "sketches");
-    assert.equal(redoneIn(world, "sculpts"), undefined);
-  });
-
-  test("is not redone when it is one that failed after the other batch made its result", () => {
-    const world = makeWorld();
-    queue(world, "old", [asset("mug", { sketch: FAILS }), asset("fan", { sketch: PICTURE })], ["sketch"]);
-    queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
-    run(world, "newer");
-    run(world, "old");
-    assert.equal(redoneIn(world, "old"), undefined);
-  });
-
-  test("is not redone when it is one with a step left that nothing has made since", () => {
-    const world = makeWorld();
-    const whole = asset("fan", { sketch: PICTURE, sculpt: MODEL });
-    queue(world, "old", [asset("mug", { sketch: FAILS, sculpt: MODEL }), whole], ["sketch", "sculpt"]);
-    run(world, "old");
-    queue(world, "icons", [asset("mug", { icon: PICTURE })], ["icon"]);
-    run(world, "icons");
-    assert.equal(redoneIn(world, "old"), undefined, "its model was never made");
-    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
-    run(world, "meshes");
-    assert.equal(redoneIn(world, "old"), "icons", "both of its results were made since");
-  });
-
-  test("is not redone when it is one with more steps missing than results made since", () => {
-    const world = makeWorld();
-    const whole = asset("fan", { sculpt: MODEL, rig: MODEL });
-    queue(world, "old", [asset("mug", { sculpt: { fail: "no clay" } }), whole], ["sculpt", "rig"]);
-    run(world, "old");
-    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
-    run(world, "meshes");
-    assert.equal(redoneIn(world, "old"), undefined, "one model does not stand for two steps");
-  });
-
-  test("is not redone when it is one whose check failed before a step that nothing has made since", () => {
-    const world = makeWorld();
-    const whole = { sculpt: MODEL, rig: MODEL };
-    queue(world, "old", [asset("mug", whole), asset("fan", whole)], ["sculpt", "rig"]);
-    run(world, "old");
-    queue(world, "meshes", [asset("mug", { mesh: MODEL })], ["mesh"]);
-    run(world, "meshes");
+  const namesIn = (made: Record<string, Params>) => [
+    ...new Set(Object.values(made).flatMap((each) => Object.keys(each))),
+  ];
+  const make = (world: World, name: string, made: Record<string, Params>, stages?: ReturnType<typeof chained>) => {
+    queue(world, name, made, stages);
+    cli(world, "run", "--batch", name);
+  };
+  const linesIn = (report: ReturnType<typeof stepsReport>) => pathsOf(report).paths.flatMap(({ batches }) => batches);
+  const lineOf = (world: World, name: string) => linesIn(stepsReport(world.store)).find((line) => line.name === name);
+  const redoneIn = (world: World, name = "old") => lineOf(world, name)?.redone_by;
+  const redoneAfter = (world: World, change: (step: Step, batch: string, id: string) => void) => {
     const report = stepsReport(world.store);
-    const old = report.assets.find(({ id }) => id === "mug")?.runs.find(({ batch }) => batch === "old");
-    const [sculpt, rig] = (old?.steps ?? []).filter(({ kind }) => kind === "stage");
-    assert.ok(old && sculpt && rig);
-    rig.state = "queued";
-    old.steps.push({ ...sculpt, id: "check", kind: "gate", gate: "checks", state: "failed", outputs: [] });
-    const line = pathsOf(report)
-      .paths.flatMap(({ batches }) => batches)
-      .find(({ name }) => name === "old");
-    assert.equal(line?.failed, 1);
-    assert.equal(line?.redone_by, undefined, "one mesh does not stand for the model and its rig");
+    for (const { id, runs } of report.assets)
+      for (const run of runs) for (const step of run.steps) change(step, run.batch, id);
+    return linesIn(report).find(({ name }) => name === "old")?.redone_by;
+  };
+  const sendBack = (world: World, id: string, round: string, name: string) => {
+    const outputs = readManifestJson(world, id).rounds[round]?.stages[name]?.outputs ?? {};
+    review(world, [{ asset: id, round, stage: name, decision: "redo", outputs, comment: "too thick" }]);
+  };
+  const mugFailed = (more: Record<string, Params> = {}) => {
+    const world = makeWorld();
+    make(world, "old", { mug: { sculpt: FAILS }, fan: { sculpt: MODEL }, ...more });
+    return world;
+  };
+  const mugRemade = (mesh: Partial<ReturnType<typeof stage>> = {}) => {
+    const world = mugFailed();
+    make(world, "newer", { mug: { mesh: MODEL } }, [stage("mesh", mesh)]);
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    return world;
+  };
+
+  test("is redone once each of its failed jobs has a later model, and names their batches", () => {
+    const world = mugFailed({ jug: { sculpt: FAILS } });
+    make(world, "newer", { mug: { mesh: MODEL } });
+    queue(world, "newest", { jug: { mesh: MODEL } });
+    assert.equal(redoneIn(world), undefined, "a queued job made nothing yet");
+    cli(world, "run", "--batch", "newest");
+    assert.deepEqual(redoneIn(world), ["newer", "newest"]);
+    assert.equal(lineOf(world, "old")?.replaced_by, undefined, "nobody said that it was replaced");
   });
 
-  test("is not redone when it is one with a job of another asset still to run", () => {
+  test("is redone once its queued jobs have a later model too, and not by one from before the failure", () => {
     const world = makeWorld();
-    const fan = asset("fan", { sketch: PICTURE });
-    queue(world, "old", [asset("mug", { sketch: FAILS }), asset("jug", { sketch: PICTURE }), fan], ["sketch"]);
-    run(world, "old");
-    queue(world, "newer", [asset("mug", { paint: PICTURE })], ["paint"]);
-    run(world, "newer");
+    make(world, "early", { cup: { mesh: MODEL } });
+    make(world, "old", {
+      mug: { sculpt: FAILS },
+      jug: { sculpt: MODEL },
+      cup: { sculpt: MODEL },
+      fan: { sculpt: MODEL },
+    });
+    const redoneWithQueued = (queued: string[]) =>
+      redoneAfter(world, (step, name, id) => {
+        if (name === "old" && queued.includes(id))
+          Object.assign(step, { state: "queued", outputs: [], started_at: undefined, ended_at: undefined });
+      });
+    make(world, "newer", { mug: { mesh: MODEL } });
+    assert.equal(redoneWithQueued(["jug"]), undefined, "jug still needs its model");
+    make(world, "newest", { jug: { mesh: MODEL } });
+    assert.deepEqual(redoneWithQueued(["jug"]), ["newer", "newest"]);
+    assert.equal(redoneWithQueued(["cup"]), undefined, "the model of cup is older than the failure");
+  });
+
+  test("is redone when a failed job was tried again under the same name, once that try succeeds", () => {
+    const world = mugFailed({ jug: { sculpt: FAILS } });
+    make(world, "newer", { mug: { mesh: MODEL } });
+    make(world, "again", { jug: { sculpt: { fail: "still no clay" } } });
+    assert.equal(redoneIn(world), undefined, "the later try failed too");
+    make(world, "third", { jug: { sculpt: { files: ["b.glb"] } } });
+    assert.equal(pathsOf(stepsReport(world.store)).answers.failed, 1, "only mug still counts as failed");
+    assert.deepEqual(redoneIn(world), ["newer", "third"]);
+  });
+
+  test("is redone when every failed job was tried again under the same name, pictures included", () => {
+    const world = makeWorld();
+    make(world, "old", { mug: { sketch: FAILS } });
+    make(world, "again", { mug: { sketch: PICTURE } });
+    assert.deepEqual(redoneIn(world), ["again"]);
+  });
+
+  test("is not redone by a result from before its last try, one cut short included", () => {
+    const world = mugFailed();
+    queue(world, "late", { mug: { sculpt: { fail: "too late" } } });
+    make(world, "newer", { mug: { mesh: MODEL } });
+    cli(world, "run", "--batch", "late");
+    assert.equal(redoneIn(world, "late"), undefined);
+    const cutShort = redoneAfter(mugRemade(), (step, name, id) => {
+      if (name === "old" && id === "mug")
+        Object.assign(step, { ended_at: undefined, started_at: "2999-01-01T00:00:00.000Z" });
+    });
+    assert.equal(cutShort, undefined);
+  });
+
+  test("is not redone by a step that never showed that it makes models, or by what is no model", () => {
+    const unknown = makeWorld();
+    make(unknown, "old", { mug: { sculpt: FAILS } });
+    make(unknown, "newer", { mug: { mesh: MODEL } });
+    assert.equal(redoneIn(unknown), undefined);
+    for (const file of ["a.png", "scores.json"]) {
+      const world = mugFailed();
+      make(world, "newer", { mug: { measure: { files: [file] } } });
+      assert.equal(redoneIn(world), undefined, file);
+    }
+  });
+
+  test("is not redone by a picture of another step: a mask, a view or a drawing", () => {
+    for (const name of ["mask", "views", "paint"]) {
+      const world = makeWorld();
+      make(world, "old", { mug: { sketch: FAILS }, fan: { sketch: PICTURE } });
+      make(world, "newer", { mug: { [name]: PICTURE } });
+      assert.equal(redoneIn(world), undefined, name);
+    }
+  });
+
+  test("is not redone with more steps missing than models made since", () => {
+    const world = makeWorld();
+    make(world, "old", { mug: { sculpt: FAILS, rig: MODEL }, fan: { sculpt: MODEL, rig: MODEL } });
+    make(world, "one", { mug: { mesh: MODEL } });
+    assert.equal(redoneIn(world), undefined, "one model does not stand for two steps");
+    make(world, "two", { mug: { mesh: { files: ["b.glb"] }, bones: MODEL } });
+    assert.deepEqual(redoneIn(world), ["two"]);
+  });
+
+  test("is not redone with a check that failed in it before a step that nothing made since", () => {
+    const world = makeWorld();
+    make(world, "old", { mug: { sculpt: MODEL, rig: FAILS }, fan: { sculpt: MODEL, rig: MODEL } });
+    make(world, "newer", { mug: { mesh: MODEL } });
+    assert.deepEqual(redoneIn(world), ["newer"], "only the rig is missing");
     const report = stepsReport(world.store);
-    const steps = report.assets
-      .filter(({ id }) => id === "jug")
-      .flatMap(({ runs }) => runs.flatMap((each) => each.steps));
-    for (const step of steps) step.state = "queued";
-    const old = pathsOf(report)
-      .paths.flatMap(({ batches }) => batches)
-      .find(({ name }) => name === "old");
-    assert.equal(old?.redone_by, undefined);
+    const old = report.assets.find(({ id }) => id === "mug")?.runs.find((run) => run.batch === "old");
+    const sculpt = old?.steps.find((step) => step.kind === "stage" && step.stage === "sculpt");
+    assert.ok(old && sculpt);
+    old.steps = old.steps.filter(({ id }) => id !== "sculpt.gate");
+    old.steps.push({ ...sculpt, id: "sculpt.gate", kind: "gate", gate: "checks", state: "failed", outputs: [] });
+    assert.equal(linesIn(report).find(({ name }) => name === "old")?.redone_by, undefined);
+  });
+
+  test("is not redone while a job of it waits to be made again", () => {
+    const world = mugFailed({ cup: { sculpt: MODEL } });
+    make(world, "newer", { mug: { mesh: MODEL }, fan: { mesh: MODEL } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    sendBack(world, "fan", "old", "sculpt");
+    assert.equal(redoneIn(world), undefined);
+  });
+
+  test("is redone by a model that waits for review, and not by one that the person refused", () => {
+    for (const gate of ["owner", "checks"] as const) {
+      const world = mugRemade({ gate });
+      sendBack(world, "mug", "newer", "mesh");
+      assert.equal(redoneIn(world), undefined, gate);
+      cli(world, "run", "--batch", "newer");
+      assert.deepEqual(redoneIn(world), ["newer"], "the redo made it");
+    }
+  });
+
+  test("is not redone by a refused model whose step made another kind of file elsewhere", () => {
+    const world = makeWorld();
+    make(world, "old", { mug: { sketch: FAILS }, fan: { sketch: PICTURE } });
+    make(world, "elsewhere", { fan: { make: MODEL } });
+    for (const name of ["newer", "third"]) {
+      make(world, name, { mug: { make: { files: [`${name}.png`] } } });
+      sendBack(world, "mug", name, "make");
+    }
+    assert.equal(redoneIn(world), undefined);
+  });
+
+  test("is not redone by a batch in which a check failed, a refusal was answered elsewhere or a file is gone", () => {
+    const world = mugRemade();
+    const inNewer = (kind: Step["kind"], change: object) =>
+      redoneAfter(world, (step, name) => {
+        if (name === "newer" && step.kind === kind) Object.assign(step, change);
+      });
+    assert.deepEqual(inNewer("stage", {}), ["newer"]);
+    assert.equal(inNewer("gate", { state: "failed" }), undefined);
+    assert.equal(inNewer("stage", { refused: true }), undefined);
+    assert.equal(inNewer("stage", { ended_at: undefined }), undefined, "nothing says when it was made");
+    const [file] = Object.keys(readManifestJson(world, "mug").rounds.newer?.stages.mesh?.outputs ?? {});
+    rmSync(join(world.store, "mug", file ?? ""));
+    assert.equal(redoneIn(world), undefined);
+  });
+
+  test("is not redone by a batch whose last model was sent back, whoever shares its first and however its redo ends", () => {
+    const world = mugFailed();
+    const texture = { ...MODEL, fail_redo: "no paint" };
+    make(world, "newer", { mug: { mesh: MODEL, texture } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    sendBack(world, "mug", "newer", "texture");
+    assert.equal(redoneIn(world), undefined);
+    queue(world, "bakes", { mug: { mesh: MODEL, bake: MODEL } }, undefined, "newer");
+    assert.equal(redoneIn(world), undefined, "a queued batch that shares a file made nothing");
+    cli(world, "run", "--batch", "newer");
+    const steps = stepsReport(world.store).assets.flatMap(({ runs }) => runs.flatMap((run) => run.steps));
+    assert.ok(
+      steps.some((step) => step.stage === "texture" && step.state === "failed"),
+      "the redo ran and failed",
+    );
+    assert.equal(redoneIn(world), undefined);
+  });
+
+  test("is not redone by its own earlier model that another batch shares", () => {
+    const world = makeWorld();
+    const held = stage("sculpt", { gate: "owner" });
+    make(world, "parts", { fan: { rig: MODEL } });
+    const old = { mug: { sculpt: FAILS, rig: MODEL }, jug: { sculpt: MODEL, rig: MODEL } };
+    make(world, "old", old, [held, stage("rig", { needs: ["sculpt"] })]);
+    make(world, "meshes", { mug: { mesh: MODEL, bones: MODEL } });
+    queue(world, "bakes", { jug: { sculpt: MODEL, bake: MODEL } }, [held, stage("bake", { needs: ["sculpt"] })], "old");
+    assert.equal(redoneIn(world), undefined, "the rig of jug was never made");
+  });
+
+  test("is not redone when its last try failed before it started, since nothing says when that was", () => {
+    const world = makeWorld();
+    const stages = [stage("trim", { gate: "owner" }), stage("sculpt", { needs: ["trim"], worker: "huge" })];
+    const old = batch(world, "old", [asset("jug", { trim: PICTURE }), asset("mug", { trim: PICTURE })], stages, {
+      round: "old",
+    });
+    const workers = { ...old.workers, huge: fakeWorker(world, 99_999) };
+    assert.equal(addBatch(world, { ...old, workers }).code, 0);
+    cli(world, "run", "--batch", "old");
+    sendBack(world, "jug", "old", "trim");
+    make(world, "third", { jug: { trim: { files: ["b.png"] }, sculpt: MODEL } });
+    make(world, "newer", { mug: { mesh: MODEL } });
+    const outputs = readManifestJson(world, "mug").rounds.old?.stages.trim?.outputs ?? {};
+    review(world, [{ asset: "mug", round: "old", stage: "trim", decision: "approved", outputs }]);
+    cli(world, "run", "--batch", "old");
+    const failed = stepsReport(world.store)
+      .assets.flatMap(({ runs }) => runs.flatMap(({ steps }) => steps))
+      .filter(({ state }) => state === "failed");
+    assert.deepEqual(
+      failed.map(({ stage: name, started_at, ended_at }) => [name, started_at, ended_at]),
+      [["sculpt", undefined, undefined]],
+    );
+    assert.equal(redoneIn(world), undefined);
+  });
+
+  test("is not redone by a model for a missing picture, though the step made models elsewhere", () => {
+    const world = makeWorld();
+    make(world, "elsewhere", { cup: { make: MODEL } });
+    make(world, "old", { mug: { make: FAILS }, fan: { make: PICTURE } });
+    make(world, "newer", { mug: { mesh: MODEL } });
+    assert.equal(redoneIn(world), undefined);
+  });
+
+  test("is not redone by a batch that a person stopped", () => {
+    const world = mugFailed();
+    make(world, "newer", { mug: { mesh: MODEL }, jug: { mesh: FAILS } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    cli(world, "stop", "--batch", "newer", "--reason", "replaced by old");
+    assert.equal(lineOf(world, "newer")?.replaced_by, "old");
+    assert.equal(redoneIn(world), undefined, "one of the two is still offered");
+  });
+
+  test("is not redone while a job sent back in it cannot start", () => {
+    const world = makeWorld();
+    const picture = join(world.store, "cup", "own.png");
+    mkdirSync(join(world.store, "cup"), { recursive: true });
+    writeFileSync(picture, "a cup");
+    const cup = {
+      ...asset("cup", { sculpt: MODEL }),
+      inputs: {
+        sculpt: { "own.png": { file: "own.png", sha256: createHash("sha256").update("a cup").digest("hex") } },
+      },
+    };
+    const all = [asset("mug", { sculpt: FAILS }), asset("fan", { sculpt: MODEL }), cup];
+    assert.equal(addBatch(world, batch(world, "old", all, [stage("sculpt")], { round: "old" })).code, 0);
+    cli(world, "run", "--batch", "old");
+    make(world, "newer", { mug: { mesh: MODEL }, cup: { mesh: MODEL } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    sendBack(world, "cup", "old", "sculpt");
+    assert.equal(redoneIn(world), undefined);
+    writeFileSync(picture, "another cup");
+    assert.equal(redoneIn(world), undefined, "its picture changed, so it waits");
+  });
+
+  test("is not redone while a job sent back in it waits for the step before it", () => {
+    const world = makeWorld();
+    make(world, "models", { fan: { sculpt: MODEL } });
+    const both = [asset("mug", { trim: PICTURE, sculpt: FAILS }), asset("cup", { trim: PICTURE, sculpt: MODEL })];
+    const stages = [stage("trim", { gate: "owner" }), stage("sculpt", { needs: ["trim"] })];
+    assert.equal(addBatch(world, batch(world, "old", both, stages, { round: "old" })).code, 0);
+    cli(world, "run", "--batch", "old");
+    const trimOf = (id: string) => readManifestJson(world, id).rounds.old?.stages.trim?.outputs ?? {};
+    const approve = (id: string) =>
+      review(world, [{ asset: id, round: "old", stage: "trim", decision: "approved", outputs: trimOf(id) }]);
+    approve("mug");
+    approve("cup");
+    cli(world, "run", "--batch", "old");
+    make(world, "newer", { mug: { mesh: MODEL }, cup: { mesh: MODEL } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    sendBack(world, "cup", "old", "sculpt");
+    assert.equal(redoneIn(world), undefined);
+    writeFileSync(join(world.store, "cup", Object.keys(trimOf("cup"))[0] ?? ""), "changed by hand");
+    const cup = stepsReport(world.store).assets.find(({ id }) => id === "cup");
+    const sculpt = cup?.runs.find((run) => run.batch === "old")?.steps.find(({ id }) => id === "sculpt");
+    assert.match(sculpt?.detail ?? "", /its gate needs approved/);
+    assert.equal(redoneIn(world), undefined, "it waits for an approval first");
+  });
+
+  test("is not redone while a job of it that was tried waits to be tried again", () => {
+    const world = mugFailed({ hat: { sculpt: FAILS }, cup: { sculpt: MODEL } });
+    make(world, "newer", { mug: { mesh: MODEL }, hat: { mesh: MODEL } });
+    assert.deepEqual(redoneIn(world), ["newer"]);
+    const manifest = join(world.store, "hat", "manifest.json");
+    const kept = JSON.parse(readFileSync(manifest, "utf8"));
+    const { error: _error, ...job } = kept.rounds.old.stages.sculpt;
+    kept.rounds.old.stages.sculpt = { ...job, state: "queued" };
+    writeFileSync(manifest, JSON.stringify(kept));
+    const hat = stepsReport(world.store).assets.find(({ id }) => id === "hat");
+    const sculpt = hat?.runs.find((run) => run.batch === "old")?.steps.find(({ stage: name }) => name === "sculpt");
+    assert.deepEqual([sculpt?.state, sculpt?.started_at], ["queued", undefined]);
+    assert.equal(redoneIn(world), undefined);
+  });
+
+  test("is not redone with two pictures missing and one of them made since", () => {
+    const world = makeWorld();
+    make(world, "old", { mug: { sketch: FAILS, paint: PICTURE } });
+    make(world, "one", { mug: { sketch: PICTURE } });
+    assert.equal(redoneIn(world), undefined);
+    make(world, "both", { mug: { sketch: { files: ["b.png"] }, paint: PICTURE } });
+    assert.deepEqual(redoneIn(world), ["both"]);
+  });
+
+  test("names no batch that only shares the later model, before or after it was made", () => {
+    const world = mugRemade();
+    queue(world, "later", { mug: { mesh: MODEL, frame: MODEL } }, undefined, "newer");
+    assert.equal(redoneIn(world), undefined, "a shared model is not told apart, so the rerun is offered");
   });
 
   test("is replaced when a person stopped it for a batch that exists", () => {
     const world = makeWorld();
-    for (const name of ["first", "second", "third"]) queue(world, name, [asset(name, { sketch: FAILS })], ["sketch"]);
+    for (const name of ["first", "second", "third"]) queue(world, name, { [name]: { sculpt: FAILS } });
     cli(world, "run");
     const stop = (name: string, reason: string) => cli(world, "stop", "--batch", name, "--reason", reason);
+    const replacementOf = (name: string) => lineOf(world, name)?.replaced_by;
     stop("first", "Replaced by second: only the cups go now");
     stop("second", "replaced by nobody-knows");
-    assert.equal(replacementIn(world, "first"), "second");
-    assert.equal(replacementIn(world, "second"), undefined);
     stop("third", "replaced by third");
-    assert.equal(replacementIn(world, "third"), undefined, "a batch does not replace itself");
+    assert.equal(replacementOf("first"), "second");
+    assert.equal(replacementOf("second"), undefined);
+    assert.equal(replacementOf("third"), undefined, "a batch does not replace itself");
   });
 });
 

@@ -210,8 +210,8 @@ function stepsOf(config: Config, report: StepsReport) {
 
 type NextRun = Successor & { rents?: string[] };
 
-function nextRunsOfFailed(shown: StandingReport): Record<string, NextRun> {
-  const successors = successorsOf(shown);
+function nextRunsOfFailed(shown: StandingReport, store: string): Record<string, NextRun> {
+  const successors = successorsOf(shown, store);
   const runs = shown.assets.flatMap((asset) => asset.runs);
   const failed = new Set(
     runs.filter(({ steps }) => steps.some(({ state }) => state === "failed")).map(({ batch }) => batch),
@@ -228,7 +228,7 @@ function nextRunsOfFailed(shown: StandingReport): Record<string, NextRun> {
 const withBatches = (config: Config, report: StepsReport, runnerWorks: boolean) => {
   const shown = stepsOf(config, report);
   const batches = batchStandings(shown, runnerWorks, heldIn(shown, config.store));
-  return { ...shown, batches, nextRuns: nextRunsOfFailed(shown) };
+  return { ...shown, batches, nextRuns: nextRunsOfFailed(shown, config.store) };
 };
 
 const runnerWorksOn = (config: Config) => isHeld(runnerLockName(config.store));
