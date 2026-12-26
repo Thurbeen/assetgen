@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { RunReport } from "../../src/runner/runner.ts";
 import { approveGate2 } from "../../src/gate-2.ts";
+import { readReviews } from "../../src/runner/plan.ts";
 import { recordReview } from "../../src/runner/reviews.ts";
 import type { TryScores } from "../../src/shape-tries.ts";
 import { cli, cliJson, makeWorld, readManifestJson, type World, workerNotes } from "../runner/support.ts";
@@ -197,4 +198,47 @@ test("a pick that is refused for a lost file leaves the queue as it was", async 
   );
 
   assert.deepEqual(entries(), before);
+});
+
+const inATask = (world: World): World => ({ ...world, env: { ...world.env, FLEET_TASK: "scout-builder" } });
+const PICK = ["winner", "approve", "scout", "r1", "--try", "3", "--comment", "clean"];
+
+test("a Fleet Task approves a winner only with the session and the words of the person, recorded as theirs", async () => {
+  const world = await shapeTriesRan();
+  assert.match(cli(inATask(world), ...PICK).stderr, /winner approve needs --session NAME.*nothing changed/);
+  assert.match(cli(inATask(world), ...PICK, "--session", "props").stderr, /winner approve needs --words/);
+  assert.deepEqual(readReviews(world.store), []);
+
+  const said = cli(inATask(world), ...PICK, "--session", "props", "--words", "take the wide one");
+
+  assert.equal(said.code, 0, said.stderr);
+  assert.deepEqual(
+    readReviews(world.store).map(({ by, words }) => [by, words]),
+    [["owner, through Fleet Task scout-builder, session props", "take the wide one"]],
+  );
+});
+
+test("a choice whose batch cannot be queued is recorded once, and the repeat only queues", async () => {
+  const world = await shapeTriesRan();
+  const queue = join(world.store, "_pipeline", "queue");
+  chmodSync(queue, 0o555);
+  const failed = cli(world, ...PICK);
+  chmodSync(queue, 0o755);
+  assert.notEqual(failed.code, 0);
+  const before = readReviews(world.store);
+  assert.equal(before.length, 1);
+
+  const repeat = cli(world, ...PICK);
+
+  assert.equal(repeat.code, 0, repeat.stderr);
+  assert.deepEqual(readReviews(world.store), before);
+  cliJson<RunReport>(world, "run");
+  assert.match(textureFile(world), /shape\/try-3\.glb=/);
+});
+
+test("picking an earlier try again after another one is a new choice", async () => {
+  const world = await shapeTriesRan();
+  for (const pick of ["3", "1", "3"])
+    assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", pick, "--comment", "clean").code, 0);
+  assert.equal(readReviews(world.store).length, 3);
 });

@@ -4,7 +4,6 @@ import {
   approveListed,
   type LeftOut,
   listToApprove,
-  type Said,
   type Selection,
   type ToApprove,
   type Undone,
@@ -15,12 +14,13 @@ import { NAME } from "../../core/src/compat.ts";
 import { outputsAsShown } from "../../core/src/as-shown.ts";
 import { designFile } from "../../core/src/designs.ts";
 import { shortHashes } from "../../core/src/seen.ts";
-import { decidedBy } from "../../core/src/decided-by.ts";
+import { type Caller, decidedByThePerson, decidedInTheChat, saidByThePerson } from "../../core/src/said.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { type GoesOn, goOn } from "../../core/src/waiting-pictures.ts";
 import type { Command } from "./cli.ts";
 import { Refused } from "./review.ts";
 import { storeOf } from "./scope.ts";
+import { recordWords } from "./stated.ts";
 import { status } from "./status.ts";
 
 type Call = Parameters<Command["run"]>[0];
@@ -38,22 +38,25 @@ export function asShown(call: Call, { design, isOwnChoice = false, ...step }: De
   return { seen: shortHashes(decided.map(([, sha256]) => sha256)) };
 }
 
-function decidedInTheChat(call: Call, command: string): string {
-  const { agentTask, env } = call.scope();
-  const session = call.values.session?.trim();
-  const isNamed = isNamedBy(call);
-  const isTyped = isTypedByAPerson();
-  if (!isNamed && !isTyped)
-    throw new Refused(400, `${command} needs --session NAME: the chat in which the person decided; nothing changed`);
-  return decidedBy(env.FLEET_TASK && session ? `${agentTask}, session ${session}` : agentTask);
-}
+const callerOf = ({ values: { session, words }, scope }: Call): Caller => {
+  const { agentTask, env } = scope();
+  return { agentTask, fleetTask: env.FLEET_TASK, session, words, isTyped: isTypedByAPerson() };
+};
 
-function saidByThePerson(call: Call, command: string): Said {
-  const by = decidedInTheChat(call, command);
-  const words = call.values.words?.trim();
-  if (!words) throw new Refused(400, `${command} needs --words "what the person said"; nothing changed`);
-  return { words, by };
-}
+const heardBy =
+  <Heard>(hear: (caller: Caller, command: string) => Heard) =>
+  (call: Call, command: string): Heard => {
+    const caller = callerOf(call);
+    try {
+      return hear(caller, command);
+    } catch (error) {
+      throw error instanceof Refusal ? new Refused(400, error.message) : error;
+    }
+  };
+
+const saidIn = heardBy(saidByThePerson);
+const decidedIn = heardBy(decidedInTheChat);
+export const decidedByThePersonIn = heardBy(decidedByThePerson);
 
 const refusedAs409 = (error: unknown) => {
   throw error instanceof Refusal ? new Refused(409, error.message) : error;
@@ -122,7 +125,7 @@ export const CHAT_DECISIONS: Record<string, Command> = {
       if (values["dry-run"]) return listToApprove(storeOf(scope()), selection, tellOnStderr);
       if (!values.listed)
         throw new Refused(400, "approve needs --listed ID: list first with --dry-run and show it; nothing changed");
-      const said = saidByThePerson(call, "approve");
+      const said = saidIn(call, "approve");
       return {
         ...approveListed(storeOf(scope()), selection, values.listed, said, tellOnStderr),
         ...stillWaiting(call),
@@ -146,11 +149,19 @@ export const CHAT_DECISIONS: Record<string, Command> = {
   },
   "approve undo": {
     usage: "approve undo CALL",
-    help: "withdraw every approval of one approve call, with --session NAME; an approval that something was made from stays, with the reason",
-    run: (call) => ({
-      ...undoApprovals(storeOf(call.scope()), call.args[0] ?? "", decidedInTheChat(call, "approve undo")),
-      ...stillWaiting(call),
-    }),
+    help: "withdraw every approval of one approve call, with --session NAME, and from a Fleet Task with --words TEXT too; an approval that something was made from stays, with the reason",
+    run: (call) => {
+      const store = storeOf(call.scope());
+      const said = decidedIn(call, "approve undo");
+      const undone = undoApprovals(store, call.args[0] ?? "", said.by);
+      recordWords(
+        store,
+        said,
+        "approve undo",
+        undone.withdrawn.map(({ asset }) => asset),
+      );
+      return { ...undone, ...stillWaiting(call) };
+    },
     line: ({ withdrawn, kept, not_recorded, ...left }: Undone & StillWaiting) =>
       [
         ...withdrawn.map(({ asset }) => `${asset}  approval withdrawn`),
@@ -168,7 +179,7 @@ export const CHAT_DECISIONS: Record<string, Command> = {
       const kind = values.kind?.trim();
       if (assets.length > 0 === Boolean(kind))
         throw new Refused(400, "asset go-on names assets, or --kind KIND, and not both; nothing changed");
-      const said = saidByThePerson(call, "asset go-on");
+      const said = saidIn(call, "asset go-on");
       return await goOn(storeOf(call.scope()), { assets, ...(kind ? { kind } : {}), ...said }).catch(refusedAs409);
     },
     line: ({ entries, left_out, not_recorded }: GoesOn) =>

@@ -21,7 +21,8 @@ import {
   type StagePlan,
   behindTheGateOf,
 } from "./runner/plan.ts";
-import { isAnAgentsChoice } from "./decided-by.ts";
+import { isAnAgentsChoice, saidAs } from "./decided-by.ts";
+import type { NotedReview } from "./runner/review-log.ts";
 import { modelsOnlyChecked, undecidedIn } from "./asked-steps.ts";
 import {
   isSameStep,
@@ -54,7 +55,7 @@ import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.
 export { type Media, mediaOf };
 export type StepState = "queued" | "running" | "stopped" | "done" | "failed";
 export type StepFile = { name: string; path: string; sha256: string; media: Media };
-export type StepDecision = { decision: Review["decision"]; by: string; at: string; comment: string };
+export type StepDecision = { decision: Review["decision"]; by: string; at: string; comment: string; said?: string };
 export type StepFinding = { id: string; source: string; severity: string; status: string; what: string; at: string };
 
 export type StepProgress = {
@@ -189,7 +190,7 @@ function previewRoundsOf(asset: string, manifest: Manifest | undefined): Preview
 type Context = {
   alive: WhatIsAlive;
   events: RecordedEvent[];
-  reviews: Review[];
+  reviews: NotedReview[];
   findings: ReturnType<typeof readFindings>["findings"];
   notes: Map<StageRecord, string | undefined>;
   store: string;
@@ -373,9 +374,10 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
   const { record, round } = plan;
   const about = (entry: { asset?: string; round: string; stage: string }) =>
     entry.asset === plan.asset && entry.round === round && entry.stage === plan.stage;
-  const decisions = context.reviews
-    .filter(about)
-    .map(({ decision, by, at, comment }) => ({ decision, by, at, comment }));
+  const decisions = context.reviews.filter(about).map(({ decision, by, at, comment, words }) => {
+    const said = saidAs({ by, ...(words ? { words } : {}) });
+    return { decision, by, at, comment, ...(said ? { said } : {}) };
+  });
   const findings = context.findings
     .filter(about)
     .map(({ id, source, severity, status, what, at }) => ({ id, source, severity, status, what, at }));

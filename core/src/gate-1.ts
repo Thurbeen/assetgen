@@ -20,6 +20,7 @@ export type DesignPick = {
   round: string;
   design: number;
   by: string;
+  words?: string | undefined;
   profile: ProjectConfig;
   batchA?: BatchATemplate;
   replace?: boolean;
@@ -153,7 +154,7 @@ export function pickEstimate(store: string, request: DesignPick): RunEstimate | 
 }
 
 export function pickDesign(store: string, request: DesignPick): Picked {
-  const { asset, round, design, by, batchA: template } = request;
+  const { asset, round, design, by, words, batchA: template } = request;
   const { file, sha256 } = pickedDesign(store, request);
   const { kind, brief } = previewedAs(store, asset, round);
   refuseAnUnknownRestore(store, request);
@@ -165,6 +166,7 @@ export function pickDesign(store: string, request: DesignPick): Picked {
     decision: "approved",
     comment: `picked design ${design}`,
     by,
+    ...(words ? { words } : {}),
   } as const;
   const how = { choosesOne: true, chosenFile: file, beforeWriting: request.beforeWriting };
   if (!template || missingSetting(readSettings(store).rentals)) {

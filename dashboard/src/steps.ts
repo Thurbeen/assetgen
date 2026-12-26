@@ -6,6 +6,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { decidedBy, OWNER } from "../../core/src/decided-by.ts";
+import type { Said } from "../../core/src/said.ts";
 import { chosenBy } from "../../core/src/own-choice.ts";
 import { adapterReport } from "../../core/src/adapters.ts";
 import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
@@ -484,7 +485,7 @@ function stepNamed(
   return stepToDecide(store, asset, known);
 }
 
-export async function stageReview(config: Config, body: unknown, agentTask?: string) {
+export async function stageReview(config: Config, body: unknown, agentTask?: string, said?: Said) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
   const request = body as Record<string, unknown>;
   const decision = DECISIONS.find((known) => known === request.decision);
@@ -505,7 +506,8 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
           asset,
           round,
           seed: wholeNumber(request.seed, "seed"),
-          by: chosenBy(agentTask, comment),
+          by: said?.by ?? chosenBy(agentTask, comment),
+          words: said?.words,
           comment,
           batchB: batchBTemplate(config.batchB),
           beforeWriting,
@@ -518,19 +520,28 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
           asset,
           round,
           pick: wholeNumber(request.try, "try"),
-          by: chosenBy(agentTask, comment),
+          by: said?.by ?? chosenBy(agentTask, comment),
+          words: said?.words,
           comment,
           beforeWriting,
           ...(agentTask ? { agentTask } : {}),
         }),
       );
     const isAChoice = decision === "approved" && !isOneOfTheTwoDecisions(config.store, asset, { round, stage });
-    const by =
-      decision === "qa-passed" ? (agentTask ?? OWNER) : isAChoice ? chosenBy(agentTask, comment) : decidedBy(agentTask);
+    const by = said
+      ? said.by
+      : decision === "qa-passed"
+        ? (agentTask ?? OWNER)
+        : isAChoice
+          ? chosenBy(agentTask, comment)
+          : decidedBy(agentTask);
+    const words = said?.words ? { words: said.words } : {};
     const forecast =
       decision === "redo" ? forecastStart(config.store, redoStages(config.store, asset, stage), 1, agentTask) : {};
     return {
-      ...recordReview(config.store, { asset, round, stage, decision, comment, by }, new Date(), { beforeWriting }),
+      ...recordReview(config.store, { asset, round, stage, decision, comment, by, ...words }, new Date(), {
+        beforeWriting,
+      }),
       ...forecast,
     };
   } catch (error) {
@@ -554,7 +565,7 @@ export function pickProject(config: Config, asset: string): ProjectConfig {
   throw new Refused(409, "this project has no project_config: batch A cannot be built");
 }
 
-export async function designPick(config: Config, body: unknown, agentTask?: string) {
+export async function designPick(config: Config, body: unknown, agentTask?: string, said?: Said) {
   if (typeof body !== "object" || body === null) throw new Refused(400, "send a JSON object");
   const request = body as Record<string, unknown>;
   const design = request.design;
@@ -572,7 +583,8 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       asset,
       round,
       design,
-      by: decidedBy(agentTask),
+      by: said?.by ?? decidedBy(agentTask),
+      words: said?.words,
       profile: pickProject(config, asset),
       replace: request.replace === true,
       restore: request.restore === true,

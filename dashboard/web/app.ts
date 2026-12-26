@@ -456,7 +456,7 @@ type Step = {
   tries?: { automatic: number; tries: { try: number; score: number }[] };
   checks: { name: string; passed: boolean; value: number | null; limit: number; message: string }[];
   findings: { id: string; source: string; severity: string; status: string; what: string }[];
-  decisions: { decision: string; by: string; at: string; comment: string }[];
+  decisions: { decision: string; by: string; at: string; comment: string; said?: string }[];
   error?: string;
   log?: string;
   run?: { seconds?: number; cost?: { price_per_hour?: number; basis?: string } };
@@ -5414,7 +5414,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
     ? `<ul class="checks">${step.findings.map((f) => `<li class="${f.status === "open" ? "bad" : "ok"}">${icon("qa", "sm")} ${esc(f.severity)} · ${esc(f.source)} · ${esc(f.status)}: ${esc(f.what)}</li>`).join("")}</ul>`
     : "";
   const decisions = step.decisions.length
-    ? `<ul class="checks">${step.decisions.map((d) => `<li>${icon("history", "sm")} ${esc(d.decision)} by ${esc(d.by)}, ${esc(clock(d.at))}${d.comment ? `: ${esc(d.comment)}` : ""}</li>`).join("")}</ul>`
+    ? `<ul class="checks">${step.decisions.map((d) => `<li>${icon("history", "sm")} ${esc(d.decision)} by ${esc(d.by)}, ${esc(clock(d.at))}${d.comment ? `: ${esc(d.comment)}` : ""}${d.said ? ` · ${esc(d.said)}` : ""}</li>`).join("")}</ul>`
     : "";
   const metrics = metricsBlock(step.metrics);
   const where =

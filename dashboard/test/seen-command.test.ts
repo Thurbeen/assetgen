@@ -144,8 +144,33 @@ test("the commands for the seed and the try take the value too, and need none fo
   const template = join(tempDir("template"), "batch-b.json");
   writeFileSync(template, "{}");
   const inATask = { ...at.world, env: { ...at.world.env, FLEET_TASK: "lantern-builder" } };
-  const seed = ["gate-2", "approve", "lantern", "r1", template, "--seed", "1", "--comment", "clean"];
-  const pick = ["winner", "approve", "lantern", "r1", "--try", "1", "--comment", "clean"];
+  const seed = [
+    "gate-2",
+    "approve",
+    "lantern",
+    "r1",
+    template,
+    "--seed",
+    "1",
+    "--comment",
+    "clean",
+    ...PROPS,
+    "--words",
+    "that one",
+  ];
+  const pick = [
+    "winner",
+    "approve",
+    "lantern",
+    "r1",
+    "--try",
+    "1",
+    "--comment",
+    "clean",
+    ...PROPS,
+    "--words",
+    "that one",
+  ];
   for (const command of [seed, pick]) {
     assert.match(cli(inATask, ...command, "--seen", "000000000000").stderr, /drawn again since it was shown/);
     assert.doesNotMatch(cli(inATask, ...command).stderr, /--seen/);

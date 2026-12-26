@@ -41,11 +41,13 @@ const decidedBy = (at: Side) => Object.fromEntries(readReviews(at.world.store).m
 
 test("a decision typed on the command line is recorded as the owner's through the session that typed it", () => {
   const at = reviewedProject(["anvil", "crate", "stool"]);
-  thurcast(at, { FLEET_TASK: "lantern-builder" }, "review", "approve", "anvil", "r1", "concept", ...shown(at, "anvil"));
+  const said = ["--session", "evening chat", "--words", "the anvil is good"];
+  const inATask = { FLEET_TASK: "lantern-builder" };
+  thurcast(at, inATask, "review", "approve", "anvil", "r1", "concept", ...shown(at, "anvil"), ...said);
   thurcast(at, {}, "review", "approve", "crate", "r1", "concept", ...shown(at, "crate"), "--session", "evening chat");
   thurcast(at, {}, "review", "redo", "stool", "r1", "concept", ...shown(at, "stool"), "--comment", "rounder");
   assert.deepEqual(decidedBy(at), {
-    anvil: "owner, through Fleet Task lantern-builder",
+    anvil: "owner, through Fleet Task lantern-builder, session evening chat",
     crate: "owner, through session evening chat",
     stool: "owner, through an agent on the command line",
   });

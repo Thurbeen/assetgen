@@ -4,6 +4,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { readReviews } from "../../core/src/runner/plan.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import {
   addBatch,
@@ -429,6 +430,7 @@ describe("the command line warns of the agent cap as the route does", () => {
   });
   const shown = async (sheet: string, asset: string) =>
     shownIn(JSON.parse((await runAs({}, "sheet", sheet, asset)).stdout));
+  const SAID = ["--session", "props", "--words", "the first one"];
   const pickRoute = (headers: Record<string, string>) =>
     fetch(`${base}/p/demo/api/designs/pick`, {
       method: "POST",
@@ -487,6 +489,7 @@ describe("the command line warns of the agent cap as the route does", () => {
       "r1",
       "1",
       ...(await shown("previews", "kettle")),
+      ...SAID,
     );
     const route = await pickRoute({ "x-thurcast-task": "kettle-builder" });
     assert.equal(route.status, 200);
@@ -495,6 +498,25 @@ describe("the command line warns of the agent cap as the route does", () => {
     assert.deepEqual(answer, await route.json());
     assert.equal(answer.estimate.runsOn, "rented");
     assert.match(answer.warning, WARNING);
+  });
+
+  test("a pick whose batch cannot be queued is recorded once, and the repeat queues it", async () => {
+    const queue = join(at.world.store, "_pipeline", "queue");
+    const picks = () => readReviews(at.world.store).filter(({ asset }) => asset === "kettle");
+    const pickTheSecond = async () =>
+      runAs({}, "gate", "pick", "kettle", "r1", "2", ...(await shown("previews", "kettle")));
+    const before = picks().length;
+    chmodSync(queue, 0o555);
+    const failed = await pickTheSecond();
+    chmodSync(queue, 0o755);
+    assert.notEqual(failed.code, 0);
+    assert.equal(picks().length, before + 1);
+
+    const repeat = await pickTheSecond();
+
+    assert.equal(repeat.code, 0, repeat.stderr);
+    assert.equal(picks().length, before + 1);
+    assert.match(readFileSync(join(queue, "a1-kettle.json"), "utf8"), /design-2\.png/);
   });
 
   test("a command line call that names no Task counts as an agent's too", async () => {
@@ -562,6 +584,7 @@ describe("the command line warns of the agent cap as the route does", () => {
       ...(await shown("asset", "stool")),
       "--comment",
       "again",
+      ...SAID,
     );
     const route = await fetch(`${base}/p/demo/api/stage-reviews`, {
       method: "POST",

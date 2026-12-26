@@ -2,6 +2,7 @@ import { readDirections, waiting } from "../../core/src/references/direction.ts"
 import { createHash } from "node:crypto";
 import { NAME } from "../../core/src/compat.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
+import type { Said } from "../../core/src/said.ts";
 import { capabilityTable } from "../../core/src/capabilities.ts";
 import { board } from "./board.ts";
 import { bulkEstimate, bulkReview } from "./bulk-review.ts";
@@ -63,6 +64,7 @@ export type Scope = {
   env: NodeJS.ProcessEnv;
   agentTask?: string;
   statedByThePerson?: boolean;
+  said?: Said;
 };
 export type Setup = { configFile: string; env: NodeJS.ProcessEnv; running: boolean };
 export type Input = Record<string, unknown>;
@@ -182,8 +184,8 @@ function timeline({ dashboard, config }: Scope, input: Input) {
   return found;
 }
 
-async function pick({ config, agentTask }: Scope, body: unknown) {
-  const picked = await designPick(config, body, agentTask);
+async function pick({ config, agentTask, said }: Scope, body: unknown) {
+  const picked = await designPick(config, body, agentTask, said);
   if (picked.batch !== null || config.batchA) return picked;
   return {
     ...picked,
@@ -192,7 +194,7 @@ async function pick({ config, agentTask }: Scope, body: unknown) {
 }
 
 async function reviewStage(scope: Scope, body: unknown) {
-  const recorded = await stageReview(scope.config, body, scope.agentTask);
+  const recorded = await stageReview(scope.config, body, scope.agentTask, scope.said);
   if (recorded.decision === "redo") return recorded;
   try {
     return { ...recorded, ...currentBeside(scope, recorded.asset) };

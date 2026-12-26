@@ -53,15 +53,15 @@ describe("who may make a version current, and which version", () => {
   };
   const nothingKept = () => assert.equal(existsSync(join(at.world.store, DOCUMENT)), false);
 
-  test("an agent without a session, in a Fleet Task or not, is refused and nothing changes", () => {
+  test("an agent without a session, or a Fleet Task without the words of the person, is refused and nothing changes", () => {
     const alone = refusal(at, "asset", "current", "lantern", "1");
     assert.match(alone.error, /^only a person types this, in a terminal of their own: .*nothing changed/);
     const inATask = { ...at, world: { ...at.world, env: { ...at.world.env, FLEET_TASK: "lamp-task" } } };
-    for (const session of [[], CHAT])
-      assert.match(
-        refusal(inATask, "asset", "current", "lantern", "1", ...session).error,
-        /it runs inside Fleet Task lamp-task; nothing changed$/,
-      );
+    assert.match(refusal(inATask, "asset", "current", "lantern", "1").error, /needs --session NAME.*nothing changed$/);
+    assert.match(
+      refusal(inATask, "asset", "current", "lantern", "1", ...CHAT).error,
+      /needs --words.*nothing changed$/,
+    );
     nothingKept();
   });
 
