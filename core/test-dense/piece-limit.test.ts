@@ -9,27 +9,26 @@ import { changeRental, denseWorld, recordOf } from "./support.ts";
 const STAGE = "trellis-2-seed-1";
 const LIMITS = ["--stand-in-limits", "15,5"];
 
-for (const memory of [[], ["--stand-in-memory", "40,100"]])
-  test(`a piece that hangs fails alone and the next ones are made on the same machine${memory.length > 0 ? ", also when two share it" : ""}`, async (t) => {
-    const standIn = ["--stand-in-fault", "texture=stall:2", ...LIMITS, ...memory];
-    const { world, provider } = await denseWorld(t, { pictures: 4, models: "trellis-2", standIn });
-    changeRental(world, { max_job_seconds: 60 });
-    cli(world, "resume", "--batch", "dense-1");
+test("a piece that hangs fails alone and the next ones are made on the same machine", async (t) => {
+  const standIn = ["--stand-in-fault", "texture=stall:2", ...LIMITS];
+  const { world, provider } = await denseWorld(t, { pictures: 4, models: "trellis-2", standIn });
+  changeRental(world, { max_job_seconds: 60 });
+  cli(world, "resume", "--batch", "dense-1");
 
-    const ran = cliJson<RunReport>(world, "run");
+  const ran = cliJson<RunReport>(world, "run");
 
-    assert.equal(ran.code, 1, ran.stderr);
-    const pieces = [0, 1, 2, 3].map((index) => recordOf(world, `lantern-${index}`, STAGE));
-    assert.deepEqual(
-      pieces.map((piece) => piece?.state),
-      ["checked", "failed", "checked", "checked"],
-    );
-    assert.match(pieces[1]?.error ?? "", /^given up after \d+ s in the step texture: .*its limit of \d+ s/);
-    const state = await provider.state();
-    assert.equal(creations(state).length, 1);
-    assert.deepEqual(state.pods, []);
-    assert.equal(instanceRecords(world)[0]?.ended, "drained");
-  });
+  assert.equal(ran.code, 1, ran.stderr);
+  const pieces = [0, 1, 2, 3].map((index) => recordOf(world, `lantern-${index}`, STAGE));
+  assert.deepEqual(
+    pieces.map((piece) => piece?.state),
+    ["checked", "failed", "checked", "checked"],
+  );
+  assert.match(pieces[1]?.error ?? "", /^given up after \d+ s in the step texture: .*its limit of \d+ s/);
+  const state = await provider.state();
+  assert.equal(creations(state).length, 1);
+  assert.deepEqual(state.pods, []);
+  assert.equal(instanceRecords(world)[0]?.ended, "drained");
+});
 
 test("two pieces in a row that hang end the batch: the machine is deleted and the rest waits", async (t) => {
   const standIn = ["--stand-in-fault", "texture=stall:23", ...LIMITS];

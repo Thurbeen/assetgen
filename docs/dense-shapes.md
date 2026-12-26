@@ -53,15 +53,7 @@ A solid subject that fills the volume, such as a block of rock, can be more than
 
 The 1200 s one job may take on the machine, below, stay as the last guard.
 
-## Two pieces at once
-
-A large part of a piece is processor work: starting ComfyUI, unwrapping, baking and saving. The worker therefore makes two pieces at the same time when it can, each in a ComfyUI of its own, so one can sample while the other needs the processor.
-
-- The first piece of each model and resolution is made alone, and its peak use of the GPU's memory and of the machine's RAM is measured.
-- Two pieces run together only when both peaks and a fifth more fit in the memory of both. Otherwise the pieces are made one at a time. A machine that does not tell its RAM limit makes one at a time.
-- A model and resolution whose pieces took more than 240 s alone, after the models were loaded, never shares. This leaves time to make a piece again within the 1200 s that one job may take. A piece that takes much longer than those before it can still pass that limit.
-- A piece that runs out of memory beside another is made again alone, and no two share that machine after it. The second try gets at most what is left of 1100 s since the first one began, also when the list gives the piece a longer limit.
-- The picture, seed, settings and steps of a piece are the same either way. ComfyUI does some steps in smaller parts, or on the processor, when the card is nearly full; the spare fifth is there to avoid that.
+The worker makes one piece at a time. Two at once saved nothing in a batch of 32: each took about twice as long, 137 s were billed per finished piece against 131 s in a batch made one at a time, and a slow piece ran into its limit.
 
 For another try at a shape, queue another seed. A redo runs the same seed again, rents a GPU for it and gives the same shape: the models do not read the comment.
 
@@ -89,7 +81,7 @@ Each model is a stage of its own, so each can be judged alone and a failed refin
 | `base_color.png`, `metallic.png`, `roughness.png`, `relief.png` | the textures of `mesh.glb`, 4096 × 4096 | |
 | `coarse.glb` | the reduced mesh without textures, the input of the next stage | |
 | `normal_map.png` | | the predicted normal map the refinement is guided by |
-| `measurement.json` | triangles of both meshes, seconds per step, peak GPU memory and RAM | the same |
+| `measurement.json` | triangles of both meshes, seconds per step, peak GPU memory | the same |
 
 Open `mesh.glb`. A `full_mesh.glb` has millions of triangles and can be several hundred MB. No later step reads it.
 
@@ -101,7 +93,7 @@ To leave it on the machine, add this to the [project config](project-config.md):
 
 It holds for the batches queued after that. `measurement.json` still has its triangles, but the mesh is lost when the machine is deleted, and the asset's page has no link to view it in 3D. A shape already made is made again when the same picture and seed are queued with the setting changed, on or off, which rents a GPU for it. A `--revision` older than the setting refuses the jobs once its machine is up. The projected time and cost do not change.
 
-Each record's params hold the model, its repository and revision, the licence, the seed and the resolution. The peak GPU memory is the highest of one `nvidia-smi` reading per second, so it includes what ComfyUI keeps cached and can miss a shorter peak. `peak_ram_mib` is the RAM of the machine that could not be freed. Both are absent for a piece that [shared the machine](#two-pieces-at-once), since a reading then covers two.
+Each record's params hold the model, its repository and revision, the licence, the seed and the resolution. The peak GPU memory is the highest of one `nvidia-smi` reading per second, so it includes what ComfyUI keeps cached and can miss a shorter peak.
 
 ## Time and cost
 
