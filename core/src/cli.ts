@@ -259,7 +259,8 @@ const { FLEET_TASK: fleetTask } = process.env;
 function chosen(command: string): Said {
   const { session, words, comment } = values;
   if (session && !SESSION_NAME.test(session.trim())) refuse(SESSION_NAME_RULE);
-  if (!fleetTask && !words?.trim()) return { by: chosenBy(agentTask, comment) };
+  if (!fleetTask && !words?.trim())
+    return { by: chosenBy(session?.trim() ? `session ${session.trim()}` : agentTask, comment) };
   const isTyped = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   return saidByThePerson({ agentTask, fleetTask, session, words, isTyped }, command);
 }

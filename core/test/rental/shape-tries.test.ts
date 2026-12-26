@@ -242,3 +242,26 @@ test("picking an earlier try again after another one is a new choice", async () 
     assert.equal(cli(world, "winner", "approve", "scout", "r1", "--try", pick, "--comment", "clean").code, 0);
   assert.equal(readReviews(world.store).length, 3);
 });
+
+test("a repeated choice tries the adapter round again, and says when it still cannot be queued", async () => {
+  const world = await shapeTriesRan();
+  writeFileSync(join(world.store, "_pipeline", "adapters.json"), "not a document");
+  const request = {
+    asset: "scout",
+    round: "r1",
+    stage: "winner",
+    decision: "approved",
+    comment: "",
+    by: "owner",
+  } as const;
+  const choose = () => recordReview(world.store, request, new Date(), { choosesOne: true });
+  assert.ok(choose().rounds_not_queued);
+  assert.ok(choose().rounds_not_queued);
+  assert.equal(readReviews(world.store).length, 1);
+});
+
+test("a choice of an agent outside a Fleet Task is recorded under the session it names", async () => {
+  const world = await shapeTriesRan();
+  assert.equal(cli(world, ...PICK, "--session", "props").code, 0);
+  assert.equal(readReviews(world.store)[0]?.by, "session props");
+});

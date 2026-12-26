@@ -15,9 +15,19 @@ export function recordStated(store: string, agentTask: string | undefined, decis
   append(store, { by: decidedBy(agentTask), decision, named });
 }
 
-export function recordWords(store: string, { by, words }: Said, decision: string, named: string[]) {
-  if (words && named.length) append(store, { by, decision, named, words });
+export type WordsNotRecorded = { words_not_recorded?: string };
+
+export function recordWords(store: string, { by, words }: Said, decision: string, named: string[]): WordsNotRecorded {
+  try {
+    if (words && named.length) append(store, { by, decision, named, words });
+    return {};
+  } catch (error) {
+    return { words_not_recorded: (error as Error).message };
+  }
 }
+
+export const wordsLost = ({ words_not_recorded: why }: WordsNotRecorded) =>
+  why === undefined ? [] : [`the words of the person were not recorded: ${why}`];
 
 function append(store: string, decided: Omit<Stated, "at">) {
   const stated: Stated = { at: new Date().toISOString(), ...decided };

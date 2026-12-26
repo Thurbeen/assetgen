@@ -986,8 +986,8 @@ ${helpOf(Object.values(COMMANDS))}
   --text          print the lines a person reads, also when stdout is not a terminal; --json wins over it
   --session NAME  the chat or session this call comes from: a decision is recorded as "owner, through session NAME";
                   under FLEET_TASK the Task's name is recorded with it
-  --words TEXT    what the person said, quoted: a Fleet Task needs it with --session for every decision of the
-                  person, and both are recorded
+  --words TEXT    what the person said, quoted: a Fleet Task needs it with --session for an approval, a redo,
+                  a pick, an undo or a kept version, and both are recorded
 
 exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
       settings check whose report is not ok (the report still prints), 2 wrong usage or a config

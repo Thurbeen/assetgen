@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readNotes } from "../../core/src/runner/review-log.ts";
@@ -9,7 +10,8 @@ import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test
 import type { StepsReport } from "../../core/src/steps.ts";
 import { answer, refusal, shownNow, type Side } from "./command-support.ts";
 import { documentOf, DOCUMENT, keep, lineOf } from "./asset-current-support.ts";
-import { configFileOf } from "./replaced-store.ts";
+import { configFileOf, configOf } from "./replaced-store.ts";
+import { designPick, stageReview } from "../src/steps.ts";
 import { readStated } from "../src/stated.ts";
 
 const WORDS = "the lantern is good";
@@ -117,4 +119,55 @@ test("outside a Fleet Task a session alone still keeps a version, as before", ()
   keep(chat, 1);
   assert.equal(documentOf(chat).assets.lantern?.session, "lamp-chat");
   assert.equal(lineOf(chat).current, 1);
+});
+
+test("a version a person keeps by typing it in a terminal is recorded as the owner's, with no agent named", () => {
+  const at = picture();
+  const { FLEET_TASK: _, ...env } = at.world.env;
+  const cliFile = join(import.meta.dirname, "..", "src", "launch.mjs");
+  const command = `'${process.execPath}' '${cliFile}' asset current lantern 1 --config '${at.config}'`;
+  const typed = spawnSync("script", ["-qec", command, "/dev/null"], {
+    env: { ...env, PATH: process.env.PATH },
+    encoding: "utf8",
+    input: "",
+  });
+  assert.equal(typed.status, 0, typed.stdout);
+  assert.equal(documentOf(at).assets.lantern?.kept_by, "owner");
+});
+
+test("the routes refuse a decision of the person from a Fleet Task, and keep its own choice between the two", async () => {
+  const task = "Fleet Task lamp-task";
+  const at = picture();
+  const asked = { asset: "lantern", round: "r1", stage: "concept", comment: "wider" };
+  for (const decision of ["approved", "redo"])
+    await assert.rejects(stageReview(configOf(at.world), { ...asked, decision }, task), /--session.*nothing changed/);
+  assert.deepEqual(recorded(at), []);
+  const drawn = designs();
+  const project = configOf(drawn.world);
+  await assert.rejects(
+    designPick(project, { asset: "lantern", round: "r1", design: 1 }, task),
+    /--session.*nothing changed/,
+  );
+  assert.deepEqual(recorded(drawn), []);
+  const between = made(stage("masks", { gate: "owner", params: { files: ["mask.json"] } }));
+  await stageReview(configOf(between.world), { ...asked, stage: "masks", decision: "approved" }, task);
+  assert.deepEqual(recorded(between), [["masks", task, undefined]]);
+});
+
+test("a kept version answers as stored when its words cannot be written, and says so", () => {
+  const at = picture();
+  const file = join(at.world.store, "_pipeline", "stated-decisions.jsonl");
+  writeFileSync(file, "");
+  chmodSync(file, 0o444);
+  const kept = answer<{ changed: boolean; words_not_recorded?: string }>(
+    at,
+    "asset",
+    "current",
+    "lantern",
+    "1",
+    ...SAID,
+  );
+  chmodSync(file, 0o644);
+  assert.equal(kept.changed, true);
+  assert.match(kept.words_not_recorded ?? "", /EACCES/);
 });

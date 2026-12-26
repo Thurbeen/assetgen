@@ -160,7 +160,7 @@ An approval of a 3D result starts none of the steps and batches that still wait 
 
 ### The words of the person
 
-A Fleet Task records a decision of the person only with `--session NAME`, the chat, and `--words "..."`, what the person said there. That holds for `review approve`, `review redo`, `gate pick`, `gate repick`, `gate restore`, `approve`, `approve undo`, `asset go-on` and `asset current`, and in the core command line for `gate-2 approve` and `winner approve`. Without both the command is refused and nothing changes. The record reads `owner, through Fleet Task NAME, session NAME`, with the words. `saidByThePerson` in `core/src/said.ts` is the one check.
+A Fleet Task records a decision of the person only with `--session NAME`, the chat, and `--words "..."`, what the person said there. That holds for `review approve`, `review redo`, `gate pick`, `gate repick`, `gate restore`, `approve`, `approve undo`, `asset go-on` and `asset current`, and in the core command line for `gate-2 approve` and `winner approve`. Without both the command is refused and nothing changes. The record reads `owner, through Fleet Task NAME, session NAME`, with the words. A post to the page's routes that names a Fleet Task is refused too, since it carries no words; the Task's own choice stays possible. `saidByThePerson` in `core/src/said.ts` is the one check.
 
 A step that asks nobody can stay the Task's own choice: `thurcast review approve ... --comment "WHY"` without `--words` records it under the Task's name. With `--words` it is the person's.
 
@@ -180,7 +180,7 @@ The current version of an asset is the newest one that has a result and no step 
 - With no kept version, `asset steps` and `asset regenerate` take the newest version, also when it failed. The asset page opens the current one.
 - A kept version stays current when a newer one is made, and also when one of its own steps failed or runs again. A step it does not hold is refused as a start, never taken from a later version.
 - Making a version current approves nothing, changes no recorded review, queues nothing and moves no file. It only puts that version first in [what Review asks for](#what-review-asks-for). An approval never changes the current version. The answer of each gives the other state.
-- It is a person's decision: typed in a terminal, sent by the page with `POST /p/<project>/api/asset-current`, or recorded by an agent with `--session NAME` once the person said so. An agent's call to the route is refused. Inside a Fleet Task the command needs `--session NAME` and `--words "..."`, as [every decision of the person](#the-words-of-the-person) does.
+- It is a person's decision: typed in a terminal, sent by the page with `POST /p/<project>/api/asset-current`, or recorded by an agent with `--session NAME` once the person said so. An agent's call to the route is refused. Inside a Fleet Task the command needs `--session NAME` and `--words "..."`, as [the other decisions of the person](#the-words-of-the-person) does.
 
 `_pipeline/current.json` holds one entry for each kept version ([store contract](store-contract.md)), and each change adds a `thurcast.asset.current` event to `_pipeline/events.jsonl`. An earlier Thurcast ignores the file. `core/src/current-version.ts` is the one place that reads it.
 

@@ -20,7 +20,7 @@ import { type GoesOn, goOn } from "../../core/src/waiting-pictures.ts";
 import type { Command } from "./cli.ts";
 import { Refused } from "./review.ts";
 import { storeOf } from "./scope.ts";
-import { recordWords } from "./stated.ts";
+import { recordWords, wordsLost, type WordsNotRecorded } from "./stated.ts";
 import { status } from "./status.ts";
 
 type Call = Parameters<Command["run"]>[0];
@@ -154,19 +154,20 @@ export const CHAT_DECISIONS: Record<string, Command> = {
       const store = storeOf(call.scope());
       const said = decidedIn(call, "approve undo");
       const undone = undoApprovals(store, call.args[0] ?? "", said.by);
-      recordWords(
+      const written = recordWords(
         store,
         said,
         "approve undo",
         undone.withdrawn.map(({ asset }) => asset),
       );
-      return { ...undone, ...stillWaiting(call) };
+      return { ...undone, ...written, ...stillWaiting(call) };
     },
-    line: ({ withdrawn, kept, not_recorded, ...left }: Undone & StillWaiting) =>
+    line: ({ withdrawn, kept, not_recorded, ...left }: Undone & StillWaiting & WordsNotRecorded) =>
       [
         ...withdrawn.map(({ asset }) => `${asset}  approval withdrawn`),
         ...kept.map(({ asset, reason }) => `${asset}  still approved: ${reason}`),
         ...notRecordedLines(not_recorded),
+        ...wordsLost(left),
         waitNow(left),
       ].join("\n"),
     failed: ({ withdrawn, not_recorded }: Undone) => withdrawn.length === 0 || not_recorded.length > 0,

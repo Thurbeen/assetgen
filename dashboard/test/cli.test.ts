@@ -491,7 +491,7 @@ describe("the command line warns of the agent cap as the route does", () => {
       ...(await shown("previews", "kettle")),
       ...SAID,
     );
-    const route = await pickRoute({ "x-thurcast-task": "kettle-builder" });
+    const route = await pickRoute({});
     assert.equal(route.status, 200);
     assert.equal(done.code, 0, done.stderr);
     const answer = JSON.parse(done.stdout) as { estimate: { runsOn: string }; warning: string };
@@ -588,7 +588,7 @@ describe("the command line warns of the agent cap as the route does", () => {
     );
     const route = await fetch(`${base}/p/demo/api/stage-reviews`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-thurcast-task": "kettle-builder" },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({ asset: "stool", round: "r1", stage: "shape", decision: "redo", comment: "again" }),
     });
     assert.equal(route.status, 200);

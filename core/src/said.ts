@@ -44,5 +44,16 @@ export function saidByThePerson(caller: Caller, command: string): Required<Said>
   return { by: namedBy(caller), words };
 }
 
+const A_FLEET_TASK = /^Fleet Task /;
+
+export function inThePersonsName(said: Said | undefined, agentTask: string | undefined): string {
+  if (said) return said.by;
+  if (agentTask && A_FLEET_TASK.test(agentTask))
+    throw new Refusal(
+      'a Fleet Task records a decision of the person only with the thurcast command, --session NAME and --words "what the person said"; nothing changed',
+    );
+  return decidedBy(agentTask);
+}
+
 export const decidedByThePerson = (caller: Caller, command: string): Said =>
   caller.fleetTask ? saidByThePerson(caller, command) : asGiven(caller);

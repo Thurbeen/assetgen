@@ -5,8 +5,8 @@ import { DECISIONS_OF_AN_ASSET, isOneOfTheTwoDecisions, stepToDecide } from "../
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, relative, resolve, sep } from "node:path";
 import { gzipSync } from "node:zlib";
-import { decidedBy, OWNER } from "../../core/src/decided-by.ts";
-import type { Said } from "../../core/src/said.ts";
+import { OWNER } from "../../core/src/decided-by.ts";
+import { inThePersonsName, type Said } from "../../core/src/said.ts";
 import { chosenBy } from "../../core/src/own-choice.ts";
 import { adapterReport } from "../../core/src/adapters.ts";
 import { fileIn, placeOf, rootHolding } from "../../core/src/bulk.ts";
@@ -528,13 +528,12 @@ export async function stageReview(config: Config, body: unknown, agentTask?: str
         }),
       );
     const isAChoice = decision === "approved" && !isOneOfTheTwoDecisions(config.store, asset, { round, stage });
-    const by = said
-      ? said.by
-      : decision === "qa-passed"
+    const by =
+      decision === "qa-passed"
         ? (agentTask ?? OWNER)
-        : isAChoice
+        : isAChoice && !said
           ? chosenBy(agentTask, comment)
-          : decidedBy(agentTask);
+          : inThePersonsName(said, agentTask);
     const words = said?.words ? { words: said.words } : {};
     const forecast =
       decision === "redo" ? forecastStart(config.store, redoStages(config.store, asset, stage), 1, agentTask) : {};
@@ -573,6 +572,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
     throw new Refused(400, "design must be a whole number from 1");
   try {
     const asset = text(request.asset, "asset");
+    const by = inThePersonsName(said, agentTask);
     const round = text(request.round, "round");
     const beforeWriting = (current: Outputs) => {
       const shown = Object.entries(current).find(([path]) => path.endsWith(`/${designFile(design)}`));
@@ -583,7 +583,7 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       asset,
       round,
       design,
-      by: said?.by ?? decidedBy(agentTask),
+      by,
       words: said?.words,
       profile: pickProject(config, asset),
       replace: request.replace === true,

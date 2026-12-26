@@ -17,7 +17,7 @@ import { versionNumber } from "./asset-versions.ts";
 import type { Command } from "./cli.ts";
 import { wrongUsage } from "./input.ts";
 import { decidedByThePersonIn } from "./chat-decisions.ts";
-import { recordWords } from "./stated.ts";
+import { recordWords, wordsLost, type WordsNotRecorded } from "./stated.ts";
 import type { Said } from "../../core/src/said.ts";
 import { refuseUnlessTyped } from "./person-commands.ts";
 import { byAPerson } from "./regenerate.ts";
@@ -37,7 +37,7 @@ export type CurrentChange = {
   state: VersionState | null;
   by: string;
   back: string | null;
-};
+} & WordsNotRecorded;
 
 const listed = (versions: number[]) => new Intl.ListFormat("en-GB").format(versions.map(String));
 const named = (versions: number[]) => `${versions.length === 1 ? "Version" : "Versions"} ${listed(versions)}`;
@@ -77,7 +77,7 @@ function change(scope: Scope, { asset, version: wanted, session, said }: Asked):
       });
   }
   const { current, versions: after } = isTheSame ? { current: was, versions } : assetLine(scope, asset);
-  if (said && !isTheSame) recordWords(store, said, "asset current", [asset]);
+  const written = said && !isTheSame ? recordWords(store, said, "asset current", [asset]) : {};
   const before = kept ? String(kept.version) : "--newest";
   return {
     asset,
@@ -89,6 +89,7 @@ function change(scope: Scope, { asset, version: wanted, session, said }: Asked):
     newer: versions.map(({ version }) => version).filter((version) => current !== null && version > current),
     state: after.find(({ version }) => version === current)?.state ?? null,
     by: isTheSame && kept ? keptBy(kept) : by,
+    ...written,
     back: isTheSame ? null : commandIn(scope, `asset current ${asset} ${before}`),
   };
 }
@@ -139,6 +140,7 @@ function changeLines(change: CurrentChange): string {
     `${asset}: ${headLine(change)}`,
     `${stays}Nothing was approved, deleted or run.`,
     ...(state === null ? [] : [`Version ${current} is ${state}${state === "approved" ? "" : ", not approved"}.`]),
+    ...wordsLost(change),
     ...(back === null ? [] : [`Back: ${back}`]),
   ].join("\n");
 }
@@ -156,9 +158,10 @@ export const CURRENT_COMMAND: Record<string, Command> = {
       const wanted = wantedIn(version, values.newest ?? false);
       const session = values.session?.trim();
       const isInATask = Boolean(scope().env.FLEET_TASK);
-      if (!isInATask && !session)
-        refuseUnlessTyped(scope(), undefined, "; an agent adds --session NAME once the person said so");
-      const said = decidedByThePersonIn(call, "asset current");
+      const isTypedAlone = !isInATask && !session;
+      if (isTypedAlone) refuseUnlessTyped(scope(), undefined, "; an agent adds --session NAME once the person said so");
+      const decided = decidedByThePersonIn(call, "asset current");
+      const said = isTypedAlone ? { ...decided, by: OWNER } : decided;
       const named = isInATask || !session ? {} : { session };
       return changeCurrent(scope(), { asset, version: wanted, said, ...named });
     },

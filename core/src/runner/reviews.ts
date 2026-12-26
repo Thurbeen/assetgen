@@ -37,7 +37,7 @@ export const recordReview = (...given: Parameters<typeof judgedReview>): NotedRe
     if (!isDeepStrictEqual(outputs, judged.outputs))
       throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
     const recorded = how?.choosesOne ? theSameChoice(store, judged) : undefined;
-    if (recorded) return { entry: recorded };
+    if (recorded) return { entry: recorded, ...queueRoundsAfter(store, recorded) };
     const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
     return { entry: judged, ...kept };
@@ -62,11 +62,15 @@ export function keepReviews(store: string, entries: NotedReview[]): { lost: Note
       : entry;
   const { lost } = appendReviews(store, entries.map(withItsCopies));
   const last = entries.findLast((entry) => isAnApproval(entry) && !lost.some(isTheSameEntry(entry)));
+  return { lost, ...queueRoundsAfter(store, last) };
+}
+
+function queueRoundsAfter(store: string, approval: NotedReview | undefined): NotQueued {
   try {
-    if (last) queueDueRounds(store, new Date(last.at));
-    return { lost };
+    if (approval && isAnApproval(approval)) queueDueRounds(store, new Date(approval.at));
+    return {};
   } catch (error) {
-    return { lost, rounds_not_queued: (error as Error).message };
+    return { rounds_not_queued: (error as Error).message };
   }
 }
 

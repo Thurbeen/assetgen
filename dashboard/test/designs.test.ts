@@ -693,11 +693,17 @@ describe("an estimate before every run, and the agent cap", () => {
   after(() => server?.kill());
 
   test("an agent's pick that would rent is queued with the estimate and a warning that names the cap; a person's has no warning", async () => {
-    const agent = await fetch(`${base}/p/demo/api/designs/pick`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-thurcast-task": "kettle-builder" },
-      body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
-    });
+    const ask = (headers: Record<string, string>) =>
+      fetch(`${base}/p/demo/api/designs/pick`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({ asset: "kettle", round: "r1", design: 1 }),
+      });
+    const inATask = await ask({ "x-thurcast-task": "kettle-builder" });
+    assert.equal(inATask.status, 409);
+    assert.match(((await inATask.json()) as { error: string }).error, /--session NAME and --words/);
+    assert.equal(queuedFor("kettle"), false);
+    const agent = await ask({});
     assert.equal(agent.status, 200);
     const { warning, estimate } = (await agent.json()) as { warning: string; estimate: { runsOn: string } };
     assert.match(
