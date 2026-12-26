@@ -170,7 +170,7 @@ type Problem = {
   title?: string;
   standing: string;
   reason?: string;
-  failure?: { asset: string; step: string; kind: "stage" | "gate"; error: string; others: number };
+  failure?: { asset: string; step: string; kind: "stage" | "gate"; ran?: string; error: string; others: number };
   replaced_by?: string;
   rents?: Rents;
 };
@@ -543,6 +543,8 @@ type RefusedStart = {
 };
 type BatchStanding = {
   name: string;
+  replaced_by?: string;
+  rents?: string[];
   standing:
     | "on hold"
     | "ready to start"
@@ -1353,6 +1355,7 @@ const FOCUS_KEYS = [
   "data-remove-name",
   "data-drop-change",
   "data-batch",
+  "data-fold",
 ];
 
 function focusSelector(el: Element): string | undefined {
@@ -2455,9 +2458,11 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
 
 function nextForFailed(asset: string, run: Run, step: Step): string {
   if (!state.steps?.runner) return "";
-  const standing = state.steps.batches?.find(({ name }) => name === run.batch)?.standing;
-  const rents = step.placement === "rented" ? { rents: { cost: null } } : {};
-  return failedStepNext(asset, { name: run.batch, standing, ...rents }, step, run.steps);
+  const { standing, replaced_by, rents } = state.steps.batches?.find(({ name }) => name === run.batch) ?? {};
+  const checked = run.steps.find(({ kind, stage }) => kind === "stage" && stage === step.stage);
+  const steps = step.kind === "stage" ? rents : checked?.placement === "rented" ? [step.stage] : undefined;
+  const next = { name: run.batch, standing, replaced_by, ...(steps ? { rents: { cost: null, steps } } : {}) };
+  return failedStepNext(asset, next, step, run.steps);
 }
 
 function failureNext(asset: string, name: string): string {
@@ -4206,6 +4211,7 @@ function connect() {
     const composing = document.activeElement instanceof HTMLTextAreaElement;
     const cameBack = isAway && !composing;
     isAway &&= composing;
+    mustReadTrackAgain ||= cameBack;
     const changed = cameBack || (before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0);
     if (changed && route() !== "workflow") {
       const r = route();
@@ -5624,7 +5630,7 @@ const FITS_ON_ONE_LINE = 40;
 
 function cutToOneLine(line: string, whole: string, key: string): string {
   if (whole.length <= FITS_ON_ONE_LINE && !whole.includes("\n")) return `<span class="cut-whole">${esc(whole)}</span>`;
-  return `<details class="cut" data-keep-open="${esc(key)}"${state.openFolds.has(key) ? " open" : ""}><summary><span class="cut-line">${esc(line)}</span><span class="note cut-more">show all</span><span class="note cut-less">show less</span></summary><span class="cut-whole">${esc(whole)}</span></details>`;
+  return `<details class="cut" data-keep-open="${esc(key)}"${state.openFolds.has(key) ? " open" : ""}><summary data-fold="${esc(key)}"><span class="cut-line">${esc(line)}</span><span class="note cut-more">show all</span><span class="note cut-less">show less</span></summary><span class="cut-whole">${esc(whole)}</span></details>`;
 }
 
 function problemOf(problem: Problem): string {
@@ -5636,9 +5642,9 @@ function problemOf(problem: Problem): string {
       : "";
   const boxed = (said: string) => `<div data-problem="${esc(name)}">${said}</div>`;
   if (!failure) return boxed(refusal);
-  const { asset, step, kind, error, others } = failure;
+  const { asset, step, kind, ran, error, others } = failure;
   const made = { kind: "stage" as const, stage: step, state: "done" };
-  const next = failedStepNext(asset, problem, { kind, stage: step, state: "failed" }, [made]);
+  const next = failedStepNext(asset, problem, { kind, stage: step, state: "failed", ran }, [made]);
   const said = cutToOneLine(error, texts?.error ?? error, `error:${name}`);
   return boxed(
     `<div class="problem">${commandName(asset)} ${commandName(step)}<br>${said}</div>${next}${others ? `<p class="note">${counted(others, "other failure", "other failures")} in this batch.</p>` : ""}${refusal}`,
@@ -5663,7 +5669,7 @@ function blockedPanel({ paths, blocked }: Track): string {
     .flatMap((step) => step.blocked.map((reason) => `<li>${commandName(step.name)}: ${esc(reason)}</li>`));
   const more = reasons.length - REASONS_SHOWN;
   const shown = [...reasons.slice(0, REASONS_SHOWN), ...(more > 0 ? [`<li>and ${more} more</li>`] : [])];
-  return `<section class="panel" aria-label="Blocked"><h3>Blocked <span class="mono">${blocked}</span></h3><p class="note">They wait for a rerun or a fix before they move on.</p>${shown.length ? `<ul class="blocked-why">${shown.join("")}</ul>` : ""}<a class="btn ghost" data-nav href="${esc(routeHref("gallery", { state: "blocked" }))}">See them in Assets</a></section>`;
+  return `<section class="panel" aria-label="Blocked"><h3>Blocked <span class="mono">${blocked}</span> ${blocked === 1 ? "asset" : "assets"}</h3><p class="note">They wait for a rerun or a fix before they move on.</p>${shown.length ? `<ul class="blocked-why">${shown.join("")}</ul>` : ""}<a class="btn ghost" data-nav href="${esc(routeHref("gallery", { state: "blocked" }))}">See them in Assets</a></section>`;
 }
 
 function restPanels(track: Track): string {

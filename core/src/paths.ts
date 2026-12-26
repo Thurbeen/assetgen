@@ -1,6 +1,6 @@
 import type { Pipeline } from "./pipeline.ts";
 import type { Starter } from "./rental/allowance.ts";
-import { modelSteps } from "./result-type.ts";
+import { replacedBatches } from "./replaced-batches.ts";
 import type { Gate } from "./runner/schema.ts";
 import {
   decisionsInEveryRun,
@@ -42,7 +42,14 @@ export type PathStep = {
   silent_since?: string;
 };
 
-export type PathFailure = { asset: string; step: string; kind: Step["kind"]; error: string; others: number };
+export type PathFailure = {
+  asset: string;
+  step: string;
+  kind: Step["kind"];
+  ran?: Place;
+  error: string;
+  others: number;
+};
 
 export type PathBatch = {
   name: string;
@@ -91,7 +98,6 @@ type Row = PlacedIn<StandingReport>;
 type BatchRun = Row["run"];
 type Job = { asset: string; run: BatchRun; later: Set<string> };
 type Batch = { name: string; jobs: Job[]; runs: BatchRun[]; steps: string[] };
-type Made = { modelSteps: Set<string>; batches: Set<string> };
 type Seen = { rowsAtStep: Map<string, Row[]>; lines: Map<string, PathBatch>; recipe: NextInRecipe[] };
 
 const GATES_BY_WEIGHT: Gate[] = ["owner", "qa", "checks"];
@@ -225,38 +231,22 @@ function failureOf(failed: Row[]): { failure?: PathFailure } {
   if (!first) return {};
   const { asset, step } = first;
   const error = step.error ?? step.detail;
-  return { failure: { asset, step: step.stage, kind: step.kind, error, others: failed.length - 1 } };
-}
-
-const REPLACED_BY = /^replaced by (\S+?)[,:;.]?(?:\s|$)/i;
-
-function madeIn({ assets }: StandingReport): Made {
-  return {
-    modelSteps: modelSteps(assets),
-    batches: new Set(assets.flatMap(({ runs }) => runs.map(({ batch }) => batch))),
-  };
-}
-
-function replacementOf({ asset, run, step }: Row, { assets }: StandingReport, { modelSteps: models }: Made) {
-  const runs = assets.find(({ id }) => id === asset)?.runs ?? [];
-  const isSameKind = ({ stage, outputs, state }: Step) =>
-    state === "done" && outputs.length > 0 && models.has(stage) === models.has(step.stage);
-  return runs.slice(runs.indexOf(run) + 1).findLast((later) => stagesOf([later]).some(isSameKind))?.batch;
-}
-
-function replacedBy(batch: Batch, failed: Row[], report: StandingReport, made: Made): { replaced_by?: string } {
-  const named = REPLACED_BY.exec(batch.runs[0]?.stop ?? "")?.[1];
-  if (named !== undefined && made.batches.has(named)) return { replaced_by: named };
-  const replacements = failed.map((row) => replacementOf(row, report, made));
-  const [first] = replacements;
-  return first !== undefined && replacements.every(Boolean) ? { replaced_by: first } : {};
+  const ran = placeItRan(step);
+  const about = { asset, step: step.stage, kind: step.kind, ...(ran ? { ran } : {}) };
+  return { failure: { ...about, error, others: failed.length - 1 } };
 }
 
 function lineOf(
   batch: Batch,
-  { report, failed, now, made }: { report: StandingReport; failed: Row[]; now: RunnerNow; made: Made },
+  {
+    report,
+    failed,
+    now,
+    replaced,
+  }: { report: StandingReport; failed: Row[]; now: RunnerNow; replaced: Map<string, string> },
 ): PathBatch[] {
   const { name, runs, jobs } = batch;
+  const replacement = replaced.get(name);
   const alone = { ...report, assets: jobs.map(({ asset, run }) => ({ id: asset, runs: [run] })) };
   const [row] = everyBatch(alone, now.runnerWorks, now.held);
   if (!row) return [];
@@ -278,7 +268,7 @@ function lineOf(
       cost: runs[0]?.batch_cost ?? 0,
       ...(startedBy ? { started_by: startedBy } : {}),
       ...(redone > 0 ? { redone } : {}),
-      ...replacedBy(batch, failedHere, report, made),
+      ...(replacement === undefined ? {} : { replaced_by: replacement }),
       ...failureOf(failedHere),
     },
   ];
@@ -332,8 +322,8 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   const stageRows = rows.filter(({ step }) => isStage(step));
   const batches = [...Map.groupBy(jobsOf(shown), ({ run }) => run.batch)].map(batchNamed);
   const failed = rows.filter((row) => isFailed(rows, row));
-  const made = madeIn(shown);
-  const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now, made }));
+  const replaced = replacedBatches(shown);
+  const lines = batches.flatMap((batch) => lineOf(batch, { report: shown, failed, now, replaced }));
   const seen: Seen = {
     lines: new Map(lines.map((line) => [line.name, line])),
     rowsAtStep: Map.groupBy(stageRows, ({ step }) => step.stage),

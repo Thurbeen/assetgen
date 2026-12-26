@@ -8176,6 +8176,12 @@ a.line-step:hover b {
 .cut:not([open]) .cut-less {
   display: none;
 }
+@media (max-width: 760px) {
+  .cut > summary {
+    min-height: 44px;
+    align-items: center;
+  }
+}
 .cut-whole {
   white-space: pre-line;
 }

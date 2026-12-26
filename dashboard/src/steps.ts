@@ -46,7 +46,8 @@ import {
   noStates,
   stepChip,
 } from "../../core/src/workflow-graph.ts";
-import { batchStandings, heldIn } from "./standing.ts";
+import { replacedBatches } from "../../core/src/replaced-batches.ts";
+import { type BatchStanding, batchStandings, heldIn, rentedStepsLeft, type StandingReport } from "./standing.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, refuseUnseen, Refused } from "./review.ts";
 
@@ -173,9 +174,23 @@ function stepsOf(config: Config, report: StepsReport) {
   };
 }
 
+function nextRunOf(shown: StandingReport) {
+  const replaced = replacedBatches(shown);
+  return ({ name, stages }: BatchStanding) => {
+    const replacement = replaced.get(name);
+    const rents = stages.failed ? rentedStepsLeft(shown, name) : [];
+    return {
+      ...(replacement === undefined ? {} : { replaced_by: replacement }),
+      ...(rents.length ? { rents } : {}),
+    };
+  };
+}
+
 const withBatches = (config: Config, report: StepsReport, runnerWorks: boolean) => {
   const shown = stepsOf(config, report);
-  return { ...shown, batches: batchStandings(shown, runnerWorks, heldIn(shown, config.store)) };
+  const nextRun = nextRunOf(shown);
+  const batches = batchStandings(shown, runnerWorks, heldIn(shown, config.store));
+  return { ...shown, batches: batches.map((batch) => ({ ...batch, ...nextRun(batch) })) };
 };
 
 const runnerWorksOn = (config: Config) => isHeld(runnerLockName(config.store));

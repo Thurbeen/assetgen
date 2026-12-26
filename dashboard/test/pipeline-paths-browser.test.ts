@@ -235,7 +235,10 @@ describe("the Pipeline page is drawn from the batches", {
       assert.match(finished, /^Finished/);
       assert.match(failed, /^Failed 1\s*chest fold\s*the mesh has a hole/);
       assert.match(failed, /thurcast /);
-      assert.match(blocked, /^Blocked 2.*crease: fold is not produced yet.*weave: queued on hold until it is released/);
+      assert.match(
+        blocked,
+        /^Blocked 2 assets.*crease: fold is not produced yet.*weave: queued on hold until it is released/,
+      );
       assert.doesNotMatch(page, /outside the pipeline|planned/i);
       assert.equal(
         await browser.evaluate(

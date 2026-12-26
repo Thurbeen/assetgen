@@ -32,10 +32,10 @@ const boxOf = (place: string) => `(() => {
 type Picture = { asset: string; source: string; letter: string };
 type Box = { left: number; right: number; top: number; bottom: number; height: number };
 
-function nowRents(at: Side, name: string, price?: number) {
+function nowRents(at: Side, name: string, price?: number, steps?: string[]) {
   const file = join(at.world.store, "_pipeline", "queue", `${name}.json`);
   const entry = JSON.parse(readFileSync(file, "utf8"));
-  for (const each of entry.batch.stages) each.placement = "rented";
+  for (const each of entry.batch.stages) if (steps?.includes(each.stage) ?? true) each.placement = "rented";
   entry.batch.workers.fake = {
     ...fakeWorker(at.world),
     rental: {
@@ -58,14 +58,22 @@ describe("what the Pipeline page says is true of the store", {
   let blender: StandInBlender;
   let browser: Browser;
   let dashboard: RunningDashboard;
+  let queued = 0;
 
-  const add = (to: Side, name: string, assets: string[], stages: Parameters<typeof batch>[3], round = "r1") =>
-    answer(to, "batch", "add", fileOf(`${name}.json`, batch(to.world, name, assets, stages, { round })));
+  const add = (
+    to: Side,
+    name: string,
+    assets: Parameters<typeof batch>[2],
+    stages: Parameters<typeof batch>[3],
+    round = "r1",
+  ) => answer(to, "batch", "add", fileOf(`${name}.json`, batch(to.world, name, assets, stages, { round })));
 
   before(async () => {
     blender = standInBlender();
     at = await storeOfModels(blender);
-    add(at, "bowls-1", ["bowl"], [stage("throw", { params: { fail: "the wheel stopped" } })]);
+    const plate = { id: "plate", kind: "prop", params: { throw: { files: ["a.png"] } } };
+    const bowl = { id: "bowl", kind: "prop", params: { throw: { fail: "the wheel stopped" } } };
+    add(at, "bowls-1", [bowl, plate], [stage("throw")]);
     add(at, "bowls-2", ["bowl"], [stage("cast", { params: { files: ["a.png"] } })], "r2");
     for (const name of ["bowls-1", "bowls-2"]) thurcast(at, "batch", "run", name);
 
@@ -79,13 +87,15 @@ describe("what the Pipeline page says is true of the store", {
     );
     add(kiln, "tiles-1", ["tile"], [stage("fire", cold)]);
     add(kiln, "tiles-2", ["slate"], [stage("fuse", cold)]);
-    for (const name of ["vases-1", "tiles-1", "tiles-2"]) thurcast(kiln, "batch", "run", name);
+    add(kiln, "cups-1", ["cup"], [stage("mould", cold), stage("paint", { needs: ["mould"] })]);
+    for (const name of ["vases-1", "tiles-1", "tiles-2", "cups-1"]) thurcast(kiln, "batch", "run", name);
     writeFileSync(
       join(kiln.world.store, "_pipeline", "settings.json"),
       JSON.stringify({ version: 2, rentals: { enabled: true, ceiling: 20, baseUrl: "http://127.0.0.1:9" } }),
     );
     nowRents(kiln, "tiles-1", 0.6);
     nowRents(kiln, "tiles-2");
+    nowRents(kiln, "cups-1", 0.6, ["paint"]);
 
     const config = JSON.parse(readFileSync(at.config, "utf8"));
     config.projects.push({ ...config.projects[0], id: "kiln", name: "Kiln", store: kiln.world.store });
@@ -143,11 +153,30 @@ describe("what the Pipeline page says is true of the store", {
     assert.equal(cost.toFixed(2), "0.30");
     const said = await browser.evaluate<string>(textOf(problem("tiles-1")));
     assert.match(said, /thurcast batch run tiles-1/);
-    assert.match(said, /rents a machine and costs money, about \$0\.30/);
+    assert.match(said, /rents a machine for fire and costs money, about \$0\.30/);
     assert.match(said, /thurcast batch run tiles-1 --dry-run/);
+    assert.match(said, /fire last ran on this machine; its batch now asks for a rented one/);
     const unpriced = await browser.evaluate<string>(textOf(problem("tiles-2")));
-    assert.match(unpriced, /rents a machine and costs money; cost: see the dry run/);
+    assert.match(unpriced, /rents a machine for fuse and costs money; cost: see the dry run/);
     assert.doesNotMatch(unpriced, /\$/);
+  });
+
+  const nextOnActivity = async (project: string, run: string) => {
+    const next = `document.querySelector('[data-run="${run}"] [data-failed-next]')`;
+    await browser.open(`${dashboard.base}/p/${project}/activity?run=${encodeURIComponent(run)}`, next);
+    return browser.evaluate<string>(textOf(next));
+  };
+
+  test("Activity says the same of a run that rents and of a batch that was replaced", async () => {
+    await browser.viewport(sized("laptop"));
+    assert.match(await nextOnActivity("kiln", "tile|tiles-1"), /rents a machine for fire and costs money; cost: see/);
+    assert.match(await nextOnActivity("kiln", "cup|cups-1"), /rents a machine for paint and costs money; cost: see/);
+    assert.match(await nextOnActivity("demo", "bowl|bowls-1"), /Batch bowls-2 replaced it/);
+  });
+
+  test("the count of the blocked says that it counts assets", async () => {
+    await openKiln();
+    assert.match(await browser.evaluate<string>(textOf(panel("Blocked"))), /^Blocked 2 assets/);
   });
 
   test("a batch that a newer one replaced is not offered again", async () => {
@@ -166,8 +195,12 @@ describe("what the Pipeline page says is true of the store", {
       assert.equal(await browser.evaluate(textOf(`${cut}.querySelector('.cut-more')`)), "show all");
       await browser.evaluate(`${cut}.querySelector('summary').click()`);
       await browser.until(`${cut}.innerText.includes("at the door of the kiln")`, "the whole error");
-      await browser.evaluate(`document.dispatchEvent(new Event("visibilitychange")); true`);
+      await browser.evaluate(`${cut}.querySelector('summary').focus(); ${cut}.dataset.old = "yes"; true`);
+      queued += 1;
+      add(kiln, `mugs-${queued}`, [`mug-${queued}`], [stage("wait")], `m${queued}`);
+      await browser.until(`${cut} && !${cut}.dataset.old`, "the page to redraw", 20_000);
       assert.equal(await browser.evaluate(`${cut}.open`), true);
+      assert.equal(await browser.evaluate(`document.activeElement === ${cut}.querySelector('summary')`), true);
       await browser.evaluate(`${cut}.querySelector('summary').click()`);
       assert.equal(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     }

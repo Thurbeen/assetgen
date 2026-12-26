@@ -1,8 +1,10 @@
-import type { BatchPath, PathBatch, PathStep } from "../../core/src/paths.ts";
+import type { BatchPath, PathBatch, PathFailure, PathStep } from "../../core/src/paths.ts";
 import { assetsAtSteps, countAtSteps } from "../../core/src/paths.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import { ContractError } from "../../core/src/contract.ts";
+import { keepingHashesOfUnchangedFiles } from "../../core/src/runner/file-hash.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
+import { rentedStepsLeft } from "../../core/src/standing.ts";
 import type { Scope } from "./api.ts";
 import type { Config } from "./config.ts";
 import { picturesIn } from "./drawn-from.ts";
@@ -26,7 +28,7 @@ export type Track = {
   problemBatches: number;
   firstProblems: Problem[];
 };
-type Rents = { cost: number | null };
+type Rents = { cost: number | null; steps: string[] };
 type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure" | "replaced_by"> & {
   rents?: Rents;
 };
@@ -51,20 +53,40 @@ export const problemOf = ({ name, title, standing, reason, failure, replaced_by,
   ...(rents ? { rents } : {}),
 });
 
-function rentsNow(scope: Scope, { name, failure, where, replaced_by }: PathBatch): { rents?: Rents } {
-  if (!failure || replaced_by !== undefined) return {};
-  const unknown = where.includes("rented") ? { rents: { cost: null } } : {};
+function rentsOfTheNextRun(scope: Scope, batch: string): Rents | undefined {
+  const steps = rentedStepsLeft(reportOf(scope.config), batch);
+  const unpricedRun = steps.length ? { cost: null, steps } : undefined;
   try {
-    const { rentals, unpriced, projected_cost: cost } = dryRunOf(scope, name);
-    if (unpriced.length) return { rents: { cost: null } };
-    return rentals.length ? { rents: { cost } } : unknown;
+    const { rentals, unpriced, projected_cost: cost } = keepingHashesOfUnchangedFiles(() => dryRunOf(scope, batch));
+    if (unpriced.length) return unpricedRun;
+    return rentals.length ? { cost, steps: rentals.flatMap(({ stages }) => stages) } : undefined;
   } catch (error) {
-    if (error instanceof Refusal || error instanceof ContractError) return unknown;
+    if (error instanceof Refusal || error instanceof ContractError) return unpricedRun;
     throw error;
   }
 }
 
-const problemsIn = (paths: BatchPath[]) => paths.flatMap(({ batches }) => batches).filter(isProblem);
+function rentsOfARerun({ config }: Scope, batch: string, { asset, step }: PathFailure): Rents | undefined {
+  const isRented = reportOf(config)
+    .assets.filter(({ id }) => id === asset)
+    .flatMap(({ runs }) => runs.filter((run) => run.batch === batch).flatMap(({ steps }) => steps))
+    .some(({ kind, stage, placement }) => kind === "stage" && stage === step && placement === "rented");
+  return isRented ? { cost: null, steps: [step] } : undefined;
+}
+
+function rentsNow(scope: Scope, { name, failure, replaced_by }: PathBatch): { rents?: Rents } {
+  if (!failure || replaced_by !== undefined) return {};
+  const rents = failure.kind === "gate" ? rentsOfARerun(scope, name, failure) : rentsOfTheNextRun(scope, name);
+  return rents ? { rents } : {};
+}
+
+const isReplaced = ({ replaced_by }: PathBatch) => Number(replaced_by !== undefined);
+
+const problemsIn = (paths: BatchPath[]) =>
+  paths
+    .flatMap(({ batches }) => batches)
+    .filter(isProblem)
+    .toSorted((one, other) => isReplaced(one) - isReplaced(other));
 
 export const textsOfProblems = (paths: BatchPath[]): Record<string, ProblemText> =>
   Object.fromEntries(
