@@ -1,12 +1,13 @@
 import { placeOf } from "./bulk.ts";
+import { PREVIEW_STAGE } from "./designs.ts";
 import type { StandingReport } from "./standing.ts";
 import type { Step } from "./steps.ts";
+import { followsThePicture } from "./two-decisions.ts";
 
 type Run = StandingReport["assets"][number]["runs"][number];
-type Kind = "2d" | "3d";
-type Kinds = Map<string, Kind>;
+type Kinds = Map<string, string>;
 type Work = { asset: string; run: Run; left: Step[] };
-type Made = { batch: string; kind: Kind; at: string; paths: string[] };
+type Made = { batch: string; kind: string; at: string; paths: string[] };
 type IsInStore = (path: string) => boolean;
 
 const NAMED_IN_A_STOP = /^replaced by (\S+?)[,:;.]?(?:\s|$)/i;
@@ -14,10 +15,14 @@ const NAMED_IN_A_STOP = /^replaced by (\S+?)[,:;.]?(?:\s|$)/i;
 const stagesOf = ({ steps }: Run) => steps.filter(({ kind }) => kind === "stage");
 const isMade = ({ state, outputs }: Step) => state === "done" && outputs.length > 0;
 
-function kindMade({ outputs }: Step): Kind | undefined {
-  const media = new Set(outputs.map((file) => file.media));
+const standsOnlyForItsOwnStep = ({ stage, inputs }: Step) =>
+  stage === PREVIEW_STAGE || followsThePicture(stage) || inputs.some(({ media }) => media === "model");
+
+function kindMade(step: Step): string | undefined {
+  const media = new Set(step.outputs.map((file) => file.media));
   if (media.has("model")) return "3d";
-  return media.has("image") ? "2d" : undefined;
+  if (!media.has("image")) return undefined;
+  return standsOnlyForItsOwnStep(step) ? `pictures of ${step.stage}` : "2d";
 }
 
 function kindsOf(runs: Run[]): Kinds {
@@ -40,15 +45,32 @@ const lastTried = (steps: Step[]) =>
     .toSorted()
     .at(-1);
 
-function resultsOf(run: Run, kinds: Kinds): Made[] {
+function refusedKindsIn(run: Run, kinds: Kinds) {
   const sentBack = stagesOf(run).filter((step) => step.asks_redo || isRefused(run, step));
-  const refusedKinds = new Set(sentBack.map(({ stage }) => kinds.get(stage)));
-  if (refusedKinds.has(undefined)) return [];
-  return stagesOf(run).flatMap((step) => {
-    const kind = isMade(step) ? kindMade(step) : undefined;
-    if (!kind || !step.ended_at || refusedKinds.has(kind)) return [];
-    return [{ batch: run.batch, kind, at: step.ended_at, paths: step.outputs.map(({ path }) => path) }];
+  return new Set(sentBack.map(({ stage }) => kinds.get(stage)));
+}
+
+function resultsOf(runs: Run[], kinds: Kinds): Made[] {
+  const made = runs.flatMap((run) => {
+    const refused = refusedKindsIn(run, kinds);
+    return stagesOf(run).flatMap((step) => {
+      const kind = isMade(step) ? kindMade(step) : undefined;
+      if (!kind || !step.ended_at) return [];
+      const paths = step.outputs.map(({ path }) => path);
+      return [
+        { batch: run.batch, kind, at: step.ended_at, paths, counts: !refused.has(kind) && !refused.has(undefined) },
+      ];
+    });
   });
+  const sentBack = new Set(made.filter(({ counts }) => !counts).flatMap(({ paths }) => paths));
+  const seen = new Set<string>();
+  return made
+    .toSorted((one, other) => one.at.localeCompare(other.at))
+    .filter(({ paths }) => {
+      const isNew = !paths.some((path) => sentBack.has(path) || seen.has(path));
+      for (const path of paths) seen.add(path);
+      return isNew;
+    });
 }
 
 function redoneIn({ run, left }: Work, since: string, results: Made[], kinds: Kinds, isInStore: IsInStore) {
@@ -59,7 +81,7 @@ function redoneIn({ run, left }: Work, since: string, results: Made[], kinds: Ki
   const batches: string[] = [];
   for (const [kind, steps] of Map.groupBy(left, ({ stage }) => kinds.get(stage))) {
     const made = later.filter((each) => each.kind === kind && each.paths.every(isInStore));
-    const newest = [...new Map(made.map((each) => [each.paths[0], each])).values()].slice(-steps.length);
+    const newest = made.slice(-steps.length);
     if (kind === undefined || newest.length < steps.length) return undefined;
     batches.push(...newest.map(({ batch }) => batch));
   }
@@ -85,12 +107,7 @@ export function successorsOf(report: StandingReport, store: string): Map<string,
   const kinds = kindsOf(runs);
   const failed = new Set(runs.filter(({ steps }) => steps.some(isFailedStep)).map(({ batch }) => batch));
   const isInStore = remembered((path) => placeOf(store, path) !== "missing");
-  const results = new Map(
-    report.assets.map((asset) => [
-      asset.id,
-      asset.runs.flatMap((run) => resultsOf(run, kinds)).toSorted((one, other) => one.at.localeCompare(other.at)),
-    ]),
-  );
+  const results = new Map(report.assets.map((asset) => [asset.id, resultsOf(asset.runs, kinds)]));
   const unfinished = report.assets
     .flatMap(({ id, runs }) => runs.map((run) => ({ asset: id, run, left: stepsLeft(run) })))
     .filter(({ run, left }) => failed.has(run.batch) && left.length > 0);
@@ -99,7 +116,8 @@ export function successorsOf(report: StandingReport, store: string): Map<string,
     const batchTried = lastTried(works.flatMap(({ left }) => left));
     const redone = works.map((work) => {
       const since = lastTried(work.left) ?? batchTried;
-      const cannotTell = since === undefined || work.left.some(({ asks_redo }) => asks_redo);
+      const cannotTell =
+        since === undefined || work.left.some(({ asks_redo, state }) => asks_redo && state === "queued");
       return cannotTell ? undefined : redoneIn(work, since, results.get(work.asset) ?? [], kinds, isInStore);
     });
     if (redone.every((batches) => batches !== undefined))

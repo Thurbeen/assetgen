@@ -12,6 +12,7 @@ type FakeJob = {
     sleep_ms?: number;
     hold_until_file?: string;
     fail?: string;
+    fail_redo?: string;
     crash?: boolean;
     files?: string[];
     draws_from?: string[];
@@ -52,8 +53,9 @@ await sleep(job.params.sleep_ms ?? 0);
 while (job.params.hold_until_file && !existsSync(job.params.hold_until_file)) await sleep(20);
 if (job.params.crash) process.exit(3);
 
+const failure = job.params.fail ?? (job.params.redo_comments?.length ? job.params.fail_redo : undefined);
 const outputs: Record<string, string> = {};
-if (!job.params.fail) {
+if (!failure) {
   const inputs = Object.entries(job.inputs).map(
     ([name, input]) => `${name}=${readFileSync(join(dir, input.path), "utf8")}`,
   );
@@ -80,13 +82,13 @@ if (job.params.wrong_hash) for (const file of Object.keys(outputs)) outputs[file
 const result = {
   version: 2,
   job_key: job.job_key,
-  status: job.params.fail ? "failed" : "ok",
+  status: failure ? "failed" : "ok",
   outputs,
   metrics: { slept_ms: job.params.sleep_ms ?? 0, ...job.params.metrics },
   model_revision: job.params.model_revision ?? null,
   tool_versions: { fake: "1.0.0" },
   ...(job.params.device ? { device: job.params.device } : {}),
-  ...(job.params.fail ? { error: job.params.fail } : {}),
+  ...(failure ? { error: failure } : {}),
 };
 writeFileSync(join(dir, "result.json.tmp"), JSON.stringify(result));
 renameSync(join(dir, "result.json.tmp"), join(dir, "result.json"));

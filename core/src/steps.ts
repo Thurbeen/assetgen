@@ -275,6 +275,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
   const log = jobKey ? readLogTail(context.store, jobKey) : undefined;
   const known = {
     round: plan.round,
+    ...(plan.redo ? { asks_redo: true as const } : {}),
     ...(jobKey ? { job_key: jobKey } : {}),
     ...timesOf(context.events, jobKey),
     ...(previous ? runOf(previous) : {}),
