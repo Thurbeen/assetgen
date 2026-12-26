@@ -4,6 +4,7 @@ import { own } from "./files.ts";
 import { isProduced, loadManifest } from "./plan.ts";
 import { appendReviews, isTheSameEntry, type NotedReview, overwrittenIn, readReviews } from "./review-log.ts";
 import { designsIn, PREVIEW_STAGE } from "../designs.ts";
+import { endOf } from "../versions.ts";
 import { GATE_2_STAGE, seedsOf, WINNER_STAGE } from "../seeds.ts";
 import { whatChangedOnDisk } from "../files-as-made.ts";
 import { withReviewsLocked } from "./reviews-lock.ts";
@@ -36,7 +37,9 @@ export const recordReview = (...given: Parameters<typeof judgedReview>): NotedRe
     const { outputs } = judgedReview(store, request, at, { ...how, filesAreChecked: true });
     if (!isDeepStrictEqual(outputs, judged.outputs))
       throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
-    const recorded = how?.choosesOne ? theSameChoice(store, judged) : undefined;
+    const canRunAgain = judged.decision === "redo" && !how?.choosesOne;
+    const same = canRunAgain ? undefined : theSameDecision(store, judged);
+    const recorded = same && (how?.choosesOne || !isAnythingOpenSince(store, same)) ? same : undefined;
     if (recorded) return { entry: recorded, ...queueRoundsAfter(store, recorded, at) };
     const { lost, ...kept } = keepReviews(store, [judged]);
     if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
@@ -45,11 +48,24 @@ export const recordReview = (...given: Parameters<typeof judgedReview>): NotedRe
   return { ...entry, ...notQueued, ...(isAnApproval(entry) ? copyItsImages(store, entry) : {}) };
 };
 
-function theSameChoice(store: string, { at: _at, ...asked }: NotedReview): NotedReview | undefined {
+function theSameDecision(store: string, { at: _at, ...asked }: NotedReview): NotedReview | undefined {
   const last = readReviews(store).findLast(({ asset, stage }) => asset === asked.asset && stage === asked.stage);
   if (!last) return undefined;
   const { at: _lastAt, ...leading } = last;
   return isDeepStrictEqual(leading, asked) ? last : undefined;
+}
+
+const ENDED_BADLY = new Set(["failed", "produced", "stopped"]);
+
+function isAnythingOpenSince(store: string, { asset, at }: NotedReview): boolean {
+  const isSince = (time: string | undefined) => time !== undefined && Date.parse(time) >= Date.parse(at);
+  const records = Object.values(loadManifest(store, asset)?.rounds ?? {}).flatMap(({ stages }) =>
+    Object.values(stages),
+  );
+  return (
+    records.some((record) => ENDED_BADLY.has(record.state) && isSince(endOf(record))) ||
+    readReviews(store).some((entry) => entry.asset === asset && entry.decision === "redo" && isSince(entry.at))
+  );
 }
 
 const isAnApproval = (entry: NotedReview) => entry.decision === "approved" && !isAnAgentsChoice(entry);

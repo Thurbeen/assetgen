@@ -42,6 +42,8 @@ export type StepToPlace = {
 
 export type Placement = { version: number; from?: number };
 
+export const endOf = ({ stop, run }: StageRecord) => stop?.at ?? run?.ended_at ?? run?.started_at;
+
 const hasOutputs = ({ record }: Recorded) => Object.keys(record.outputs).length > 0;
 const timeOf = ({ at }: Recorded) => Date.parse(at);
 
