@@ -976,6 +976,15 @@ async function loadAssetVersions(force: boolean) {
   renderIfOpen();
 }
 
+async function readStillsMissedOffline() {
+  const asset = galleryAsset();
+  if (asset === null) return;
+  await loadLine(asset, false, getJson);
+  if (galleryAsset() !== asset) return;
+  render();
+  if (awaitsStill(asset)) await loadAssetVersions(true);
+}
+
 let loadsInFlight = 0;
 let pageLoaded = false;
 
@@ -2712,7 +2721,8 @@ function picturesOfSteps(asset: string, drawn: ShownPicture[]): ShownPicture[] {
 }
 
 function recordedStill(asset: string, { version, preview, results }: LineEntry): string | undefined {
-  const steps = shownVersions(asset)?.steps.get(version) ?? [];
+  const steps = shownVersions(asset)?.steps.get(version);
+  if (!steps) return undefined;
   const files = [...results.flatMap(({ tries }) => tries), ...steps.flatMap((step) => step.files)];
   const isMissing = files.some(({ path, place }) => path === preview && place === "missing");
   return isMissing ? undefined : (preview ?? undefined);
@@ -4423,7 +4433,7 @@ function connect() {
   source.onopen = () => {
     if (!state.live && state.lastUpdate) announcer.textContent = "Live updates are back.";
     state.live = true;
-    if (awaitsStill(galleryAsset() ?? "")) void loadAssetVersions(true);
+    void readStillsMissedOffline();
   };
   source.onerror = () => {
     if (state.live) announcer.textContent = "Live updates stopped. Reconnecting.";

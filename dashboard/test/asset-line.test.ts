@@ -133,7 +133,7 @@ describe("the versions of an asset on one line, in the command and the route", (
       }
     assert.deepEqual(served, said);
     const small = served.versions[1]?.results[0]?.tries[0]?.small;
-    assert.ok(small);
+    assert.ok(small?.tag);
     const first = await get(`${server.base}${small.address}`);
     assert.deepEqual([first.status, first.headers.get("etag")], [200, small.tag]);
     const again = await get(`${server.base}${small.address}`, { "If-None-Match": small.tag });

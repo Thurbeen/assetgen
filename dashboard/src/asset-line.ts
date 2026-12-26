@@ -24,7 +24,7 @@ import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
 import { type ModelPreview, previewsOf, type SmallPreview, smallOf } from "./model-previews.ts";
 
-type ShownPreview = SmallPreview & Partial<Pick<ModelPreview, "shows">>;
+type ShownPreview = { address: string; tag: SmallPreview["tag"] | null } & Partial<Pick<ModelPreview, "shows">>;
 export type PlacedTry = Try & { place: Place; small: ShownPreview | null; says?: string };
 export type PlacedEntry = Omit<LineEntry, "results"> & {
   results: (Omit<VersionResult, "tries"> & { tries: PlacedTry[] })[];
@@ -37,7 +37,7 @@ function smallPreview({ config, previewOf }: Placing, kind: VersionResult["kind"
   if (kind === "picture") return { small: (file.preview !== null && smallOf(config, file.preview)) || null };
   const { shows, address, tag, says } = previewOf(file.path);
   return {
-    small: address === null || tag === null ? null : { address, tag, shows },
+    small: address === null ? null : { address, tag, shows },
     ...(says === null ? {} : { says }),
   };
 }

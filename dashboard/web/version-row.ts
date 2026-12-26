@@ -19,7 +19,7 @@ export type Try = {
   path: string;
   preview: string | null;
   place: "synced" | "bulk" | "missing";
-  small: { address: string; tag: string; shows?: ModelPreview["shows"] } | null;
+  small: { address: string; tag: string | null; shows?: ModelPreview["shows"] } | null;
   says?: string;
 };
 type Result = { kind: "picture" | "model"; step: string; label: string; tries: Try[]; try_count: number };
@@ -76,20 +76,34 @@ export const loadLine = (asset: string, force: boolean, read: Read) =>
   openedLine.load(
     asset,
     force,
-    async () => ({ line: await read<AssetLine>(`/api/asset-versions?asset=${encodeURIComponent(asset)}`) }),
+    async () => ({
+      line: withSettledPreviews(await read<AssetLine>(`/api/asset-versions?asset=${encodeURIComponent(asset)}`)),
+    }),
     {},
   );
 
-export function showStillInLine(model: string, { address, tag, shows, says }: ModelPreview) {
-  const tries = openedLine.last()?.line?.versions.flatMap(({ results }) => results.flatMap((result) => result.tries));
-  const drawn = tries?.find(({ path }) => path === model);
-  if (!drawn) return;
-  drawn.small = address === null || tag === null ? null : { address, tag, shows };
-  drawn.says = says ?? undefined;
+const isBeingDrawn = ({ small }: Try) =>
+  small?.shows === "nothing" ||
+  (small?.shows === "picture" && new URL(small.address, location.href).searchParams.has("from"));
+
+const settledPreviews = new Map<string, ModelPreview>();
+
+function withSettledPreviews(line: AssetLine): AssetLine {
+  for (const each of line.versions.flatMap(({ results }) => results.flatMap(({ tries }) => tries))) {
+    const settled = settledPreviews.get(each.path);
+    if (!settled || !isBeingDrawn(each)) continue;
+    const { address, tag, shows, says } = settled;
+    each.small = address === null ? null : { address, tag, shows };
+    each.says = says ?? undefined;
+  }
+  return line;
 }
 
-const isBeingDrawn = ({ small }: Try) =>
-  small?.shows === "picture" && new URL(small.address, location.href).searchParams.has("from");
+export function showStillInLine(model: string, preview: ModelPreview) {
+  settledPreviews.set(model, preview);
+  const line = openedLine.last()?.line;
+  if (line) withSettledPreviews(line);
+}
 
 export const awaitsStill = (asset: string) =>
   lineOf(asset)?.versions.some(({ results }) => results.some(({ tries }) => tries.some(isBeingDrawn))) ?? false;
@@ -330,7 +344,9 @@ function readingRows(entry: LineEntry, view: RowView): [string, string, string?]
       `<span class="version-about">${about}${tries ? " · " : ""}</span>${tries}`,
       `version-first${tries ? " has-tries" : ""}`,
     ],
-    ...(isKnown(entry.state) ? [] : [["State", esc(entry.state)] satisfies [string, string]]),
+    ...(isKnown(entry.state)
+      ? []
+      : [["State", esc(entry.state), "version-state-row"] satisfies [string, string, string]]),
     ["Changed", changedRow(entry, isFirst)],
     ...(isFirst && !entry.why ? [] : [["Why", whyRow(entry)] satisfies [string, string]]),
     ...(fault ? [["Fault", fault] satisfies [string, string]] : []),
@@ -414,7 +430,7 @@ function previewOf(entry: LineEntry): string {
   const tries = entry.results.flatMap((result) => result.tries);
   const small = tryToPreview(entry)?.small;
   if (small)
-    return `<span class="version-preview" data-keep="preview:${esc(`${small.address}:${small.tag}`)}"><img${small.shows === "model" ? ` class="${MODEL_STILL}"` : ""} alt="" width="160" height="160" decoding="async" data-src="${esc(small.address)}"></span>`;
+    return `<span class="version-preview" data-keep="preview:${esc(`${small.address}:${small.tag}`)}">${small.shows === "nothing" ? "<i>no preview</i>" : ""}<img${small.shows === "model" ? ` class="${MODEL_STILL}"` : ""} alt="" width="160" height="160" decoding="async" data-src="${esc(small.address)}"></span>`;
   const isGone = tries.length > 0 && !tries.some(isHere);
   const says = isGone ? "file not on this computer" : tries.length ? "no preview" : "no result";
   return `<span class="version-preview"><i>${says}</i></span>`;

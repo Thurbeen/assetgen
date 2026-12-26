@@ -5410,6 +5410,9 @@ body:has(.rv-bar) .toasts {
   height: 100%;
   object-fit: contain;
 }
+.version-preview :is(i, img) {
+  grid-area: 1 / 1;
+}
 .version-preview img:not([src]) {
   visibility: hidden;
 }
@@ -5548,6 +5551,9 @@ body:has(.rv-bar) .toasts {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
   gap: 12px;
+}
+.version-reading .version-state-row {
+  display: none;
 }
 .version-reading dt {
   color: var(--muted);
@@ -5809,6 +5815,7 @@ html:has(.asset-view) {
   .version-reading .version-first:not(.has-tries) {
     display: none;
   }
+  .version-reading .version-state-row,
   .version-older:not([hidden]) {
     display: grid;
   }
