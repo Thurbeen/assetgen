@@ -7,7 +7,7 @@ type Link = { asset: string; from: string; version: number };
 type Options = {
   toast: (message: string, tone?: string) => unknown;
   render: () => void;
-  leave: () => void;
+  leave: (asset: string, origin: string) => void;
   refresh: () => Promise<void>;
 };
 export type AttachedLinks = { origin: string; compare: { version: number; href: string } | undefined };
@@ -21,7 +21,7 @@ function question({ asset, from, version, isSending, problem }: NonNullable<type
   const isOff = isSending ? " disabled" : "";
   return `<section class="version-told" role="group" aria-labelledby="detach-question"><p><b id="detach-question" tabindex="-1">Detach Version ${version} of ${esc(from)} from ${esc(asset)}?</b></p>
     <p class="note">This takes only the link and its reason away. ${esc(from)} keeps its versions and its files, and no approval changes.</p>
-    ${problem ? `<p id="detach-problem" role="alert" tabindex="-1">${esc(problem)}</p>` : ""}<p><button type="button" class="btn" data-detach="detach"${isOff}>Detach it</button> <button type="button" class="btn ghost" data-detach="cancel"${isOff}>Cancel</button></p></section>`;
+    ${problem ? `<p id="detach-problem" role="alert" tabindex="-1">${esc(problem)}</p>` : ""}<p><button type="button" id="detach-it" class="btn" data-detach="detach"${isOff}>Detach it</button> <button type="button" id="detach-cancel" class="btn ghost" data-detach="cancel"${isOff}>Cancel</button></p></section>`;
 }
 
 export function attachedReading(asset: string, entry: AttachedEntry, { origin, compare }: AttachedLinks): string {
@@ -71,10 +71,8 @@ async function detach() {
     page.render();
     return focusIfLost("#detach-problem");
   }
-  if (isStillAsked) {
-    asked = undefined;
-    page.leave();
-  }
+  if (isStillAsked) asked = undefined;
+  page.leave(asset, keyOf(sent));
   await page.refresh();
   focusIfLost('.version-entry a[aria-current="true"]');
 }

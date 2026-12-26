@@ -16,6 +16,7 @@ import {
   comparisonView,
   fileList,
   forgetComparison,
+  isComparisonUnanswered,
   forgetVersions,
   type Drawing,
   loadComparison,
@@ -97,6 +98,7 @@ import {
   attachedNow,
   attachedSays,
   forgetLine,
+  isLineUnanswered,
   keyOf,
   initVersionRow,
   type LineEntry,
@@ -966,6 +968,15 @@ async function loadTimeline(force: boolean) {
   render();
 }
 
+const VERSIONS_RETRY_MS = 5000;
+let versionsRetry: number | undefined;
+
+function readUnansweredVersionsSoon() {
+  clearTimeout(versionsRetry);
+  if (isLineUnanswered() || isComparisonUnanswered())
+    versionsRetry = setTimeout(() => void loadAssetVersions(true), VERSIONS_RETRY_MS);
+}
+
 async function loadAssetVersions(force: boolean) {
   const wanted = galleryAsset();
   const pair = comparedPair();
@@ -989,6 +1000,7 @@ async function loadAssetVersions(force: boolean) {
     await Promise.all([loadLine(wanted, true, getJson), pair && loadComparison(wanted, pair, true, getJson)]);
   const shown = shownNumber(wanted);
   if (galleryAsset() === wanted && isRecorded(wanted, shown)) await loadVersions(wanted, shown, false, getJson);
+  readUnansweredVersionsSoon();
   renderIfOpen();
 }
 
@@ -4714,7 +4726,9 @@ initMakeCurrent({
 initAttached({
   toast,
   render,
-  leave: () => navigate(hrefHere({ attached: null })),
+  leave: (asset, origin) => {
+    if (galleryAsset() === asset && filters().get("attached") === origin) navigate(hrefHere({ attached: null }));
+  },
   refresh: () => loadAssetVersions(true),
 });
 initRental({ base: BASE, toast, refresh: render });

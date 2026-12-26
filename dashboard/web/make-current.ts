@@ -62,7 +62,7 @@ function wordsBefore({ asset, version, isSending, problem }: Asked, line: AssetL
   const isOff = isSending ? " disabled" : "";
   return `<section class="version-told" role="group" aria-labelledby="current-question"><p><b id="current-question" tabindex="-1">Make Version ${version} the current version of ${esc(asset)}?</b></p>
     <p class="note">The lists, the review page and the next steps you start will use Version ${version}.${stay} Nothing is approved, nothing is deleted, nothing runs, nothing is spent. A batch already queued keeps the files it was given. You can change it back at any time.</p>
-    ${problem ? `<p id="current-problem" role="alert" tabindex="-1">${esc(problem)}</p>` : ""}<p><button type="button" class="btn" data-make-current="make"${isOff}>Make Version ${version} current</button> <button type="button" class="btn ghost" data-make-current="cancel"${isOff}>Cancel</button></p></section>`;
+    ${problem ? `<p id="current-problem" role="alert" tabindex="-1">${esc(problem)}</p>` : ""}<p><button type="button" id="current-make" class="btn" data-make-current="make"${isOff}>Make Version ${version} current</button> <button type="button" id="current-cancel" class="btn ghost" data-make-current="cancel"${isOff}>Cancel</button></p></section>`;
 }
 
 export function saidThrough(by: string): string {

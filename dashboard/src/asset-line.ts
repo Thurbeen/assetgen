@@ -7,7 +7,7 @@ import { whatReviewAsks } from "../../core/src/review-asks.ts";
 import { undecidedSteps } from "../../core/src/asked-steps.ts";
 import { withQueuedWork } from "../../core/src/queued-work.ts";
 import { applyReviews, asRecorded, loadManifest, readReviews, withItsOwnRecords } from "../../core/src/runner/plan.ts";
-import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
+import { readQueue } from "../../core/src/runner/queue.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
 import type { AttachedResult } from "../../core/src/schema/attached.ts";
 import {
@@ -19,7 +19,7 @@ import {
   versionLine,
 } from "../../core/src/version-line.ts";
 import type { Scope } from "./api.ts";
-import { hasManifest } from "./asset-versions.ts";
+import { hasManifest, refusedInWords } from "./asset-versions.ts";
 import { versionsOf } from "../../core/src/versions.ts";
 import type { Config } from "./config.ts";
 import { Refused } from "./review.ts";
@@ -102,15 +102,6 @@ function readLine(scope: Scope, asset: string): { line: VersionLine; placing: Pl
     clipsOf: clipReader(store, asset, versionsOf(shown)),
   };
   return { line, placing };
-}
-
-function refusedInWords<Result>(read: () => Result): Result {
-  try {
-    return read();
-  } catch (error) {
-    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
-    throw error;
-  }
 }
 
 type PlacedLine = { line: Omit<VersionLine, "versions">; entries: UnmovedEntry[]; placing: Placing };

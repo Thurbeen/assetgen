@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { saveAttached } from "../../core/src/attached.ts";
@@ -214,6 +214,68 @@ describe("Assets: a result made under another name on the line of an asset", {
     await browser.evaluate("window.answerDetach()");
     await browser.until("document.body.textContent.includes('the link is busy')", "the refusal");
     assert.equal(await browser.evaluate(`${SHOWN}?.dataset.version`), "3");
+  });
+
+  test("a comparison read while the connection fails is read again", async () => {
+    const alert = "document.querySelector('.asset-compare [role=alert]')?.textContent";
+    await open(
+      LAPTOP,
+      `type=2d&asset=lantern&compare=${encodeURIComponent(`2-${ORIGIN}`)}`,
+      "document.querySelector('#compare-b')",
+    );
+    await browser.evaluate(`(() => {
+      const send = window.fetch;
+      window.fetch = async (address, options) => {
+        if (window.isBack || !String(address?.url ?? address).includes('/api/asset-compare')) return send(address, options);
+        throw new TypeError('Failed to fetch');
+      };
+    })()`);
+    saveAttached(at.world.store, "lantern", [link, { ...link, from: "anvil" }]);
+    await browser.until(alert, "the notice", LIVE_UPDATE_MS);
+    await browser.evaluate("window.isBack = true");
+    await browser.until(`!${alert}`, "the notice to go", LIVE_UPDATE_MS);
+  });
+
+  test("a damaged document is named in an open comparison", async () => {
+    const alert = "document.querySelector('.asset-compare [role=alert]')?.textContent";
+    writeFileSync(join(at.world.store, ATTACHED), "{");
+    await open(LAPTOP, `type=2d&asset=lantern&compare=${encodeURIComponent(`2-${ORIGIN}`)}`, alert);
+    assert.match(await browser.evaluate(alert), /attached\.json/);
+  });
+
+  test("a live update keeps the focus on the button of a question", async () => {
+    const isLive = (count: number) => `${NAMES}.filter((name) => name === 'Attached').length === ${count}`;
+    const focused = "document.activeElement?.textContent";
+    await openAttached();
+    await press("Detach");
+    await browser.evaluate(`${pressable("Detach it")}.focus()`);
+    saveAttached(at.world.store, "lantern", [link, { ...link, from: "anvil" }]);
+    await browser.until(isLive(2), "the second one", LIVE_UPDATE_MS);
+    assert.equal(await browser.evaluate(focused), "Detach it");
+    await open(LAPTOP, "type=2d&asset=lantern&version=3", `${SHOWN}?.dataset.version === '3'`);
+    await press("Make Version 3 current…");
+    await browser.evaluate("document.querySelector('[data-make-current=make]').focus()");
+    saveAttached(at.world.store, "lantern", [link]);
+    await browser.until(isLive(1), "one again", LIVE_UPDATE_MS);
+    assert.equal(await browser.evaluate(focused), "Make Version 3 current");
+  });
+
+  test("the address forgets a detached result also when the live update comes before the answer", async () => {
+    await openAttached();
+    await browser.evaluate(`(() => {
+      const send = window.fetch;
+      window.fetch = async (address, options) => {
+        const answer = await send(address, options);
+        if (String(address?.url ?? address).includes('/api/asset-detach'))
+          await new Promise((resolve) => { window.answerDetach = resolve; });
+        return answer;
+      };
+    })()`);
+    await press("Detach");
+    await press("Detach it");
+    await browser.until(`window.answerDetach && !${NAMES}.includes('Attached')`, "the live update", LIVE_UPDATE_MS);
+    await browser.evaluate("window.answerDetach()");
+    await browser.until("!new URLSearchParams(location.search).has('attached')", "the address without it");
   });
 
   test("an attached result that cannot be read is not offered in compare", async () => {

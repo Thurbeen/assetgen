@@ -115,8 +115,9 @@ type MadeEntry = Omit<LineEntry, "moved">;
 
 export const keyOf = ({ from, version }: Pick<AttachedEntry, "from" | "version">) => `${from}@${version}`;
 
-const openedLine = latestAnswer<{ line?: AssetLine; problem?: string }>();
+const openedLine = latestAnswer<{ line?: AssetLine; problem?: string; isUnanswered?: boolean }>();
 export const forgetLine = openedLine.forget;
+export const isLineUnanswered = () => openedLine.last()?.isUnanswered === true;
 export const lineOf = (asset: string) => openedLine.of(asset)?.line;
 export const lineProblem = (asset: string) => openedLine.of(asset)?.problem;
 export const loadLine = (asset: string, force: boolean, read: Read) =>

@@ -336,11 +336,21 @@ function compareWithAttached(scope: Scope, asset: string, number: number | undef
   };
 }
 
-export function compareVersions(
-  scope: Scope,
-  asset: string,
-  { a: first, b: second }: { a: number | undefined; b: number | Origin | undefined },
-): Comparison {
+export function refusedInWords<Result>(read: () => Result): Result {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    throw error;
+  }
+}
+
+type Compared = { a: number | undefined; b: number | Origin | undefined };
+
+export const compareVersions = (scope: Scope, asset: string, pair: Compared): Comparison =>
+  refusedInWords(() => comparisonOf(scope, asset, pair));
+
+function comparisonOf(scope: Scope, asset: string, { a: first, b: second }: Compared): Comparison {
   if (typeof second === "object") return compareWithAttached(scope, asset, first, second);
   const numbers = { a: first, b: second };
   if ((numbers.a === undefined) !== (numbers.b === undefined))

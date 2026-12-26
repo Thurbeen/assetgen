@@ -96,7 +96,7 @@ export type AssetVersions = {
   problem?: string;
 };
 
-type Answered = { problem?: string };
+type Answered = { problem?: string; isUnanswered?: boolean };
 
 export function latestAnswer<Answer extends Answered>() {
   let opened: string | undefined;
@@ -122,7 +122,11 @@ export function latestAnswer<Answer extends Answered>() {
       if (key === opened && known && !known.problem && !force && isEnough(known)) return;
       opened = key;
       const turn = ++turns;
-      const answer = await ask().catch((error: Error) => ({ ...(of(key) ?? unread), problem: error.message }));
+      const answer = await ask().catch((error: Error) => ({
+        ...(of(key) ?? unread),
+        problem: error.message,
+        isUnanswered: error instanceof TypeError,
+      }));
       if (turn === turns) held = { key, answer };
     },
   };
@@ -168,6 +172,7 @@ export const pairText = (a: number | string, b: number | string) => `${a}-${b}`;
 
 const openedComparison = latestAnswer<Answered & { found?: Comparison }>();
 export const forgetComparison = openedComparison.forget;
+export const isComparisonUnanswered = () => openedComparison.last()?.isUnanswered === true;
 const comparisonKey = (asset: string, pair: string) => `${asset}/${pair}`;
 
 async function readComparison(asset: string, pair: string, read: Read) {
