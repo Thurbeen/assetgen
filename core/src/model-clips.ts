@@ -54,6 +54,7 @@ type KeysAt = (accessor: number | undefined) => string;
 const COMPONENT_BYTES: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 const OWN_BUFFER = 0;
+const MOST_KEY_BYTES = 128 * 1024 * 1024;
 
 class NotReadable extends Error {}
 
@@ -116,10 +117,12 @@ function readClips(path: string): ClipFacts[] {
   const opened = openSync(path, "r");
   try {
     const { size } = fstatSync(opened);
+    let left = MOST_KEY_BYTES;
     const keysAt = keyReader(gltf, (offset, length) => {
+      left -= length;
       const from = model.binaryAt + offset;
       const isInFile = Number.isInteger(from) && offset >= 0 && length >= 0 && from + length <= size;
-      if (!isInFile) throw new NotReadable();
+      if (!isInFile || left < 0) throw new NotReadable();
       const bytes = Buffer.alloc(length);
       if (readSync(opened, bytes, 0, length, from) < length) throw new NotReadable();
       return bytes;

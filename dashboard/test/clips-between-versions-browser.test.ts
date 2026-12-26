@@ -246,6 +246,7 @@ describe("Assets: the movements of a model from one version to the next", {
     assert.equal(await browser.evaluate(`${second}.getAttribute('aria-pressed')`), "true");
     const [left] = await clips();
     assert.equal(left?.clip, null, "the other side has one clip of that name only");
+    assert.equal(left?.says, `Version ${THREE_CLIPS} has no other clip walk`);
   });
 
   test("compare opens with the clip and the time that were on show", async () => {

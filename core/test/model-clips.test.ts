@@ -113,6 +113,16 @@ test("many channels on the same keys read them once", () => {
   }
 });
 
+test("a file that asks for its bytes again and again is not read to the end", () => {
+  const keys = Buffer.alloc(8 * 1024 * 1024);
+  const accessors = Array.from({ length: 40 }, () => ({ ...FLOATS, count: keys.length / 4 }));
+  const samplers = accessors.map((_, input) => ({ input }));
+  const channels = samplers.map((_, sampler) => ({ ...channel, sampler }));
+  const path = holding({ channels, samplers }, { accessors });
+  appendFileSync(path, Buffer.concat([Buffer.alloc(8), keys]));
+  assert.equal(clipFactsOf(path), null);
+});
+
 test("keys that replace a few of the others count as another movement", () => {
   const withKeys = (key: number) => {
     const sparse = {

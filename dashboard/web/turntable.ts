@@ -479,8 +479,11 @@ async function show(
   let wanted = viewer.clip();
   const tellMissing = () => {
     const { version } = root.dataset;
+    const isNamedAlike = wanted && facts.clips.includes(wanted.name);
     const isMissing = wanted && indexOfClip(facts.clips, wanted) < 0;
-    const says = isMissing ? `${version ? `Version ${version}` : "This model"} has no clip ${wanted?.name}` : "";
+    const says = isMissing
+      ? `${version ? `Version ${version}` : "This model"} has no ${isNamedAlike ? "other " : ""}clip ${wanted?.name}`
+      : "";
     if (missingClip.textContent !== says) missingClip.textContent = says;
   };
   const { rename } = viewer;
