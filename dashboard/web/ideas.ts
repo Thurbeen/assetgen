@@ -9,6 +9,7 @@ import {
 } from "./idea-assets.ts";
 import {
   directionInForce,
+  leadingLine,
   directionTab,
   directionTabMark,
   handleDirectionAction,
@@ -323,9 +324,9 @@ function lead(): string {
   const drafts = ideas().length - ready;
   const current = directionInForce();
   const first = ready
-    ? `${ready} ready ${ready === 1 ? "idea" : "ideas"} ${current ? `${ready === 1 ? "feeds" : "feed"} direction v${current.version}` : "can set the direction"}.`
+    ? `${ready} ready ${ready === 1 ? "idea" : "ideas"}${current ? "." : " can set the direction."}`
     : "No idea is ready yet.";
-  return `${first} ${drafts} ${drafts === 1 ? "draft waits" : "drafts wait"} for you.`;
+  return `${first} ${current ? `${leadingLine(current)} ` : ""}${drafts} ${drafts === 1 ? "draft waits" : "drafts wait"} for you.`;
 }
 
 export type Waiting = { direction: boolean; review: number; reviewHref: string };
