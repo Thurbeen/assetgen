@@ -99,12 +99,14 @@ for (const viewport of [sized("laptop"), sized("phone-390")])
         await browser.send("Emulation.setEmulatedMedia", {
           features: [{ name: "prefers-color-scheme", value: theme }],
         });
-        for (const [address, place] of [
-          [`${page}/assets?type=3d`, tile],
-          [`${page}/review?type=3d`, film],
-        ] as const) {
-          await browser.open(address, `${isDrawn(place(DENSE))} && Boolean(${place(RENDERED)}?.querySelector('img'))`);
-          for (const asset of [DENSE, RENDERED]) seen.add(await browser.evaluate<string>(ground(place(asset))));
+        await browser.open(
+          `${page}/assets?type=3d`,
+          `${isDrawn(tile(DENSE))} && Boolean(${tile(RENDERED)}?.querySelector('img'))`,
+        );
+        for (const asset of [DENSE, RENDERED]) seen.add(await browser.evaluate<string>(ground(tile(asset))));
+        for (const asset of [DENSE, RENDERED]) {
+          await browser.open(`${page}/review?type=3d&asset=${asset}`, `Boolean(${film(asset)}?.querySelector('img'))`);
+          seen.add(await browser.evaluate<string>(ground(film(asset))));
         }
       }
       await browser.send("Emulation.setEmulatedMedia", { features: [] });

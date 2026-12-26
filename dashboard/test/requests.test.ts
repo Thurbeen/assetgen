@@ -57,10 +57,9 @@ test("a failed read is told to all who share it, and is asked again", async () =
 const ASKS_ON_ITS_OWN: Record<string, [number, string]> = {
   "app.ts": [2, "the icons are read once, and an estimate writes nothing"],
   "capabilities.ts": [1, "keeps its one answer"],
-  "pipeline.ts": [1, "a check writes nothing"],
   "requests.ts": [2, "shares the requests of all others"],
   "turntable.ts": [1, "reads a model file"],
-  "welcome.ts": [3, "is a page of its own"],
+  "welcome.ts": [2, "is a page of its own"],
 };
 
 test("every request of the page goes through the shared requests, or is listed with its reason", () => {
