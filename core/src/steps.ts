@@ -193,7 +193,7 @@ function previewRoundsOf(asset: string, manifest: Manifest | undefined): Preview
 
 type Context = {
   alive: WhatIsAlive;
-  events: RecordedEvent[];
+  eventsOf: (jobKey: string | undefined) => RecordedEvent[];
   reviews: NotedReview[];
   findings: ReturnType<typeof readFindings>["findings"];
   notes: Map<StageRecord, string | undefined>;
@@ -254,9 +254,12 @@ function rentalOf(rentals: RentalInstance[], batch: string, stage: string): Step
   return { name, id, gpu_type, gpu_count, state, cost, forgotten, transfers };
 }
 
-function timesOf(events: RecordedEvent[], jobKey: string | undefined): Pick<Step, "started_at" | "ended_at"> {
-  if (!jobKey) return {};
-  const mine = events.filter((event) => event.data.job_key === jobKey);
+function eventsByJob(store: string): Context["eventsOf"] {
+  const ofJob = Map.groupBy(readEvents(store), (event) => event.data.job_key);
+  return (jobKey) => (jobKey && ofJob.get(jobKey)) || [];
+}
+
+function timesOf(mine: RecordedEvent[]): Pick<Step, "started_at" | "ended_at"> {
   const start = mine.findLast((event) => event.type === "thurcast.stage.running");
   const end = start && mine.slice(mine.indexOf(start) + 1).findLast((event) => event.type !== "thurcast.stage.running");
   return { ...(start ? { started_at: start.at } : {}), ...(end ? { ended_at: end.at } : {}) };
@@ -317,7 +320,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
       detail: plan.answeredBy ? `redo answered by ${plan.answeredBy}` : record.state,
       round,
       job_key: record.job_key,
-      ...timesOf(context.events, record.job_key),
+      ...timesOf(context.eventsOf(record.job_key)),
       ...(record.state === "redo" ? { refused: true as const } : {}),
       outputs: Object.entries(record.outputs).map(([path, sha256]) => fileAt(plan.asset, path, sha256)),
       metrics: record.metrics,
@@ -332,7 +335,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
   const known = {
     round: plan.round,
     ...(jobKey ? { job_key: jobKey } : {}),
-    ...timesOf(context.events, jobKey),
+    ...timesOf(context.eventsOf(jobKey)),
     ...(previous ? runOf(previous) : {}),
     ...(log ? { log } : {}),
   };
@@ -341,7 +344,7 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
   if (previous?.state === "stopped")
     return { ...base, ...empty, ...known, state: "stopped", detail: `stopped: ${previous.stop?.reason ?? ""}` };
   const elsewhere =
-    previous?.state === "running" ? ranByAnotherBatch(context.events, jobKey, plan.batch.name) : undefined;
+    previous?.state === "running" ? ranByAnotherBatch(context.eventsOf(jobKey), jobKey, plan.batch.name) : undefined;
   const cutShort = previous && whyCutShort(previous, plan, context.alive);
   if (cutShort && !elsewhere)
     return { ...base, ...empty, ...known, state: "stopped", detail: cutShort, cut_short: cutShort };
@@ -385,9 +388,7 @@ function gateStep(plan: StagePlan, gate: Gate, context: Context): Step {
   const findings = context.findings
     .filter(about)
     .map(({ id, source, severity, status, what, at }) => ({ id, source, severity, status, what, at }));
-  const checkedAt = context.events.findLast(
-    (event) => event.type === "thurcast.stage.checked" && event.data.job_key === record.job_key,
-  )?.at;
+  const checkedAt = context.eventsOf(record.job_key).findLast(({ type }) => type === "thurcast.stage.checked")?.at;
   const endedAt = decisions.at(-1)?.at ?? checkedAt;
   const decided = endedAt ? { ended_at: endedAt } : {};
   const note = context.notes.get(record);
@@ -578,7 +579,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
   );
   const context: Context = {
     store,
-    events: readEvents(store),
+    eventsOf: eventsByJob(store),
     reviews,
     findings: readFindings(store).findings,
     notes: new Map([...decisions].map(([record, decision]) => [record, decision.note])),

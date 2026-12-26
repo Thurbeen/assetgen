@@ -34,7 +34,7 @@ import {
   type Waiting,
 } from "./standing.ts";
 import { newestPicture } from "./review.ts";
-import { steps, withGivenNames } from "./steps.ts";
+import { readingTheStoreOnce, steps, withGivenNames } from "./steps.ts";
 
 export type RunningStage = {
   batch: string;
@@ -184,7 +184,10 @@ function ideasOf(store: string, assets: ListedAsset[], problems: string[]): Idea
   }
 }
 
-export function status(config: Config, env: NodeJS.ProcessEnv = process.env): Status {
+export const status = (config: Config, env: NodeJS.ProcessEnv = process.env): Status =>
+  readingTheStoreOnce(() => readStatus(config, env));
+
+function readStatus(config: Config, env: NodeJS.ProcessEnv): Status {
   const report = steps(config);
   const runnerWorks = isHeld(runnerLockName(config.store));
   const rows = rowsOf(report);
