@@ -2739,9 +2739,9 @@ const attachedModel = ({ made }: AttachedEntry) =>
   shownType() === "3d" && made ? modelIn({ versions: [] }, made, [filters().get("model")])?.path : undefined;
 
 function attachedHero(asset: string, entry: AttachedEntry): string {
-  const { made, not_read } = entry;
+  const { made, still, not_read } = entry;
   const model = attachedModel(entry);
-  const path = made ? (pictureIn(made, null) ?? made.preview) : null;
+  const path = made ? (pictureIn(made, null) ?? still) : null;
   const says = `${asset}, attached: ${entry.from}, Version ${entry.version}`;
   lightboxGroups.gallery = path === null ? [] : [{ src: img(path), label: says }];
   const isModelHere = made !== null && modelIn({ versions: [] }, made, []) !== undefined;

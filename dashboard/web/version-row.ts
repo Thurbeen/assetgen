@@ -109,6 +109,7 @@ export type AttachedEntry = {
   attached_by: string;
   after: number | null;
   made: MadeEntry | null;
+  still: string | null;
   not_read?: string;
 };
 type MadeEntry = Omit<LineEntry, "moved">;

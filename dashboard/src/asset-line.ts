@@ -37,6 +37,7 @@ type UnmovedEntry = Omit<PlacedEntry, "moved">;
 export type AttachedEntry = AttachedResult & {
   after: number | null;
   made: UnmovedEntry | null;
+  still: string | null;
   not_read?: string;
 };
 export type AssetLine = Omit<VersionLine, "versions"> & {
@@ -147,6 +148,11 @@ function originReader(scope: Scope): (origin: Origin) => ReadOrigin {
 
 const placeInTime = ({ made, attached_at }: ReadOrigin & AttachedResult) => Date.parse(made?.at ?? attached_at);
 
+function stillHere(scope: Scope, { made }: ReadOrigin): string | null {
+  const still = made?.preview ?? null;
+  return still !== null && placeOf(storeOf(scope), still) !== "missing" ? still : null;
+}
+
 function attachedEntries(scope: Scope, asset: string, versions: UnmovedEntry[]): AttachedEntry[] {
   const readOrigin = originReader(scope);
   return attachedTo(storeOf(scope), asset)
@@ -154,6 +160,7 @@ function attachedEntries(scope: Scope, asset: string, versions: UnmovedEntry[]):
     .sort((one, other) => placeInTime(one) - placeInTime(other))
     .map((entry) => ({
       ...entry,
+      still: stillHere(scope, entry),
       after: versions.findLast(({ at }) => Date.parse(at) <= placeInTime(entry))?.version ?? null,
     }));
 }

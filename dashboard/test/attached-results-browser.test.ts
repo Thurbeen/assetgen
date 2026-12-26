@@ -283,6 +283,27 @@ describe("Assets: a result made under another name on the line of an asset", {
     assert.equal(await browser.evaluate("new URLSearchParams(location.search).get('attached')"), key);
   });
 
+  test("a picture that is not on this computer is not asked for as the large one", async () => {
+    const files = ["picture/r1/front.png", "shape/r1/still.png"].map((file) => join(at.world.store, STYLE_TEST, file));
+    const kept = files.map((file) => readFileSync(file));
+    for (const file of files) rmSync(file);
+    try {
+      await open(
+        LAPTOP,
+        `type=2d&asset=lantern&attached=${encodeURIComponent(ORIGIN)}`,
+        `${READING}?.includes('Origin')`,
+      );
+      assert.match(await browser.evaluate(`${HERO}.textContent`), /Version 1 has a 3D model and no picture of its own/);
+      const asked = "performance.getEntriesByType('resource').map(({ name }) => decodeURIComponent(name))";
+      assert.deepEqual(
+        await browser.evaluate(`${asked}.filter((name) => name.includes('/img/') && name.includes('still.png'))`),
+        [],
+      );
+    } finally {
+      for (const [index, file] of files.entries()) writeFileSync(file, kept[index] as Buffer);
+    }
+  });
+
   test("an attached result with two tries says so", async () => {
     saveAttached(at.world.store, "lantern", [{ ...link, from: TRIED, version: TWO_TRIES }]);
     const said = "document.querySelector('.version-entry.is-attached small')?.textContent";
