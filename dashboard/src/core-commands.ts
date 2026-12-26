@@ -4,6 +4,8 @@ import { usd } from "../../core/src/estimate.ts";
 import { queueFinalImages } from "../../core/src/final-cli.ts";
 import { type FinalReport, finalReport, finalReportLines } from "../../core/src/final.ts";
 import { GENERIC_PROJECT } from "../../core/src/project/index.ts";
+import { type DirectionShown, directionLine } from "../../core/src/references/direction.ts";
+import { type Linked, linkedLine } from "../../core/src/references/links.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "../../core/src/rentals-report.ts";
 import { reportLines, type VerifyReport, verifyStore } from "../../core/src/verify.ts";
 import { type Watched, watchdog, watchdogLines } from "../../core/src/watchdog.ts";
@@ -75,7 +77,7 @@ type LocatedReport = Omit<FinalReport, "images"> & { images: (FinalReport["image
 export const CORE_COMMANDS: Record<string, Command> = {
   "final queue": {
     usage: "final queue",
-    help: "queue one rented batch of concept images: one per row of --list FILE, or else one per picked preview of each --asset ID (repeats) or of all. Also --gpu TYPE, or --any-gpu for every listed type that holds the model, the cheapest first, up to --max-price USD per hour; --max-cost USD, --revision SHA, --as-written; --hold rents nothing until it is released with batch resume, and a run an agent starts is still held to the agent cap",
+    help: "queue one rented batch of concept images: one per row of --list FILE, or else one per picked preview of each --asset ID (repeats) or of all. Also --gpu TYPE, or --any-gpu for every listed type that holds the model, the cheapest first, up to --max-price USD per hour; --max-cost USD, --revision SHA, --as-written; --hold rents nothing until it is released with batch resume, and a run an agent starts is still held to the agent cap. It prints the direction in force and adds it to no prompt: write the style of a list yourself. A listed picture file that is an idea's picture links the asset to that idea",
     run: async ({ values, scope }) => {
       const { config, agentTask } = scope();
       const project = config.project ?? GENERIC_PROJECT;
@@ -90,11 +92,15 @@ export const CORE_COMMANDS: Record<string, Command> = {
       {
         added,
         assets,
+        direction,
+        linked,
         dry_run,
         release,
       }: {
         added: string;
         assets: string[];
+        direction: DirectionShown | null;
+        linked: Linked[];
         dry_run: string;
         release?: string;
       },
@@ -103,6 +109,8 @@ export const CORE_COMMANDS: Record<string, Command> = {
       [
         `batch ${titleOf(added)}: ${assets.length} final images${release ? `, on hold: ${release} releases it` : ""}`,
         `its cost: ${dry_run}`,
+        directionLine(direction),
+        ...linked.map(linkedLine),
       ].join("\n"),
   },
   "final report": {

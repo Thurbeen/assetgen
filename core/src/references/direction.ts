@@ -24,6 +24,18 @@ export const inForce = (versions: DirectionVersion[]) => versions.findLast(({ st
 export const waiting = (versions: DirectionVersion[]) =>
   versions.at(-1)?.state === "proposed" ? versions.at(-1) : undefined;
 
+export type DirectionShown = Pick<DirectionVersion, "version"> & Pick<DirectionRules, "style">;
+
+export function directionShown(store: string): DirectionShown | null {
+  const confirmed = inForce(readDirections(store));
+  return confirmed ? { version: confirmed.version, style: confirmed.rules.style } : null;
+}
+
+export const directionLine = (shown: DirectionShown | null): string =>
+  shown
+    ? `direction ${shown.version} is in force: ${shown.style.trim().replaceAll(/\s+/g, " ")}`
+    : "no direction is confirmed";
+
 const save = (store: string, versions: DirectionVersion[]) =>
   writeJsonAtomic(
     join(store, DIRECTION_FILE),

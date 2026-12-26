@@ -320,9 +320,13 @@ async function main(): Promise<number> {
   }
   if (command === "final" && rest.length === 1 && rest[0] === "queue") {
     const { queueFinalImages } = await import("./final-cli.ts");
+    const { directionLine } = await import("./references/direction.ts");
+    const { linkedLine } = await import("./references/links.ts");
     const queued = await queueFinalImages(store as string, values, agentTask, refuse);
     print(queued, () => [
       `added batch ${queued.added}: ${queued.assets.length} final images; run --dry-run --batch ${queued.added} shows what it would cost`,
+      directionLine(queued.direction),
+      ...queued.linked.map(linkedLine),
       ...forecastLines(queued),
     ]);
     return 0;

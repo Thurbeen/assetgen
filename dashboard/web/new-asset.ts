@@ -257,13 +257,9 @@ function howItWasDrawn({ drawn, direction, entries }: Origin): string {
   const linked = entries.some(({ linked_by }) => linked_by !== undefined);
   const copied = entries.some(({ linked_by }) => linked_by === undefined);
   return [
-    ...(drawn
-      ? [
-          `Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.`,
-        ]
-      : []),
+    ...(drawn ? [direction === null ? "On record: no direction." : `On record: direction v${direction}.`] : []),
     ...(copied ? ["The pictures were copied into the asset, so a later change on the board does not alter it."] : []),
-    ...(linked ? ["A linked idea was recorded afterwards; the images were not drawn from it."] : []),
+    ...(linked ? ["A linked idea says where the asset comes from; the link itself changes no image."] : []),
   ].join(" ");
 }
 

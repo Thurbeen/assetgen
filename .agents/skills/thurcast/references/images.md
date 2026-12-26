@@ -31,6 +31,10 @@ Final images are drawn by a stronger model on a rented machine, so they cost mon
 
 Before queueing a list, record it with `thurcast asset propose FILE`, naming the ideas each asset comes from, and tie existing assets with `thurcast asset link FILE` ([direct.md](direct.md)). A name queued later then shows under its ideas by itself.
 
+For a list, you write the style: run `thurcast direction show` and put the style, palette and rules in force into each prompt of the file. `final queue` does not add them. It prints the direction in force, or "no direction is confirmed": check your prompts against it before the batch is released. A picked preview keeps the style it was drawn with.
+
+A picture in the list is the ID of a ready idea or a file. A file is not checked: it may be a draft idea. When it is the picture of an idea, the asset is linked to that idea. For an idea you name by its ID, record the link yourself with `thurcast asset link`.
+
 1. `thurcast final queue [--list FILE | --asset ID]... --max-cost USD --hold` queues the batch on hold, which rents nothing. Without `--list` it takes the picked previews. `--any-gpu` lets it use any listed GPU type that holds the model, the cheapest first, and `--max-price USD` leaves out those above a price per hour. Always pass `--hold`.
 2. `thurcast batch run BATCH --dry-run --text` prints the projected cost against each limit. Give it to the person.
 3. Releasing and starting it is the person's decision: they press Release on the Activity page, then Start a run on the Pipeline page. `thurcast batch resume BATCH` releases it too, but a run you start is held to the agent cap: do neither unless the person asked.

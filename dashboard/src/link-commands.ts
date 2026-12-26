@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { NAME } from "../../core/src/compat.ts";
+import { type Linked, linkedLine } from "../../core/src/references/links.ts";
 import { ROUTES } from "./api.ts";
 import type { Command } from "./cli.ts";
 import { jsonFile } from "./input.ts";
@@ -21,8 +22,7 @@ export const LINK_COMMANDS: Record<string, Command> = {
       const links = entries.length ? [{ asset: target, entries }] : linksIn(target);
       return ROUTES["POST /api/asset/link"](scope(), { links });
     },
-    line: ({ linked }: { linked: { asset: string; entries: string[] }[] }) =>
-      linked.map(({ asset, entries }) => `${asset} comes from ${entries.join(", ")}`).join("\n"),
+    line: ({ linked }: { linked: Linked[] }) => linked.map(linkedLine).join("\n"),
   },
   "asset unlink": {
     usage: "asset unlink ASSET [ID...]",

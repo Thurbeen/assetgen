@@ -134,7 +134,7 @@ export function pickedPreviews(store: string, asked: string[]): Source[] {
 
 const DEFAULT_SEED = 1;
 
-export const listedSources = (images: ListedImage[]): Source[] =>
+export const listedSources = (images: ListedImage[], direction: number | undefined): Source[] =>
   images.map(({ row, subject, styles }) => ({
     asset: {
       id: row.id,
@@ -142,6 +142,7 @@ export const listedSources = (images: ListedImage[]): Source[] =>
       prompt: row.prompt.trim(),
       seed: row.seed ?? DEFAULT_SEED,
       ...(row.pose ? { pose: row.pose } : {}),
+      ...(direction === undefined ? {} : { direction }),
     },
     redrawn: subject,
     samples: styles,
