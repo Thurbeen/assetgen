@@ -24,23 +24,40 @@ export type NamedFile = { round: string; stage: string; file: string; sha256: st
 const MANIFEST = "manifest.json";
 const PIPELINE = "_pipeline";
 
-export function readJson(path: string): unknown {
-  let text: string;
+function readText(path: string): string {
   try {
     if (!statSync(path).isFile())
       throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: "is not a regular file" }]);
-    text = readFileSync(path, "utf8");
+    return readFileSync(path, "utf8");
   } catch (error) {
     if (error instanceof ContractError) throw error;
     throw new ContractError(path, [
       { field: WHOLE_DOCUMENT, message: `cannot be read: ${(error as NodeJS.ErrnoException).code ?? String(error)}` },
     ]);
   }
+}
+
+function jsonIn(text: string, path: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
     throw new ContractError(path, [{ field: WHOLE_DOCUMENT, message: `is not JSON: ${(error as Error).message}` }]);
   }
+}
+
+export const readJson = (path: string): unknown => jsonIn(readText(path), path);
+
+export function readerThatChecksOnce<Document>(check: (value: unknown, path: string) => Document) {
+  const textThatPassed = new Map<string, string>();
+  return (path: string): Document => {
+    const text = readText(path);
+    const value = jsonIn(text, path);
+    if (textThatPassed.get(path) !== text) {
+      check(value, path);
+      textThatPassed.set(path, text);
+    }
+    return value as Document;
+  };
 }
 
 const NO_FOLDER_THERE = "ENOTDIR";
