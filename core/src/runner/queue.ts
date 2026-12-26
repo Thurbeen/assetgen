@@ -159,12 +159,6 @@ function carryOverWhenPossible(store: string): void {
   }
 }
 
-export function carryOverBeforeASave(store: string): void {
-  if (waitsForCarryOver(store) && isHeld(runnerLockName(store)))
-    throw new Refusal("a run works on the store: save the pipeline once it ends");
-  carryOverSavedPipeline(store);
-}
-
 const queueFiles = (store: string): string[] =>
   existsSync(queueDir(store))
     ? readdirSync(queueDir(store))

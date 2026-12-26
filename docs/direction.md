@@ -190,7 +190,7 @@ Each group with an asset is a row: its ideas on the left, and on the right the a
 | An existing asset | its picture, its name, its state, 2D or 3D | the asset on the Assets page |
 | A wanted asset | its name, "wanted", and 2D or 3D when `ends_as` is set | its row on the asset list |
 
-A link or a wanted asset an agent made says "by" and the agent's name. The order is failed, waiting for you, running, queued, blocked, done, then wanted. An asset that never went through the pipeline has no state and comes after done. A group shows six tiles, three on a phone, and "+N more" opens the rest in place.
+A link or a wanted asset an agent made says "by" and the agent's name. The order is failed, waiting for you, running, queued, blocked, done, then wanted. An asset for which no step ran has no state and comes after done. A group shows six tiles, three on a phone, and "+N more" opens the rest in place.
 
 The ideas of the groups with no asset, existing or wanted, share one grid under "No asset yet", with their count. Each card names its group, and all of them are drawn. Mark group ready is on the head of a row and, in the grid, under the first draft of a group of two ideas or more; the one idea of a smaller group is marked in its panel. It is offered only while the search and the state filter show every draft of the group.
 

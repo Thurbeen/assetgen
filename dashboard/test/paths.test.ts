@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import type { PathsReport } from "../../core/src/paths.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
+import { pipelineSavedByAnEarlierRelease } from "../../core/test/saved-pipeline.ts";
 import type { Status } from "../src/status.ts";
 import { answer, emptyProject, fileOf, lines, type Side } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
@@ -59,7 +59,7 @@ describe("a decision in a batch whose step a later batch does again", () => {
   });
 });
 
-describe("batches of steps the pipeline does not name", () => {
+describe("batches of steps with any name", () => {
   let at: Side;
   const queue = (name: string, assets: string[], stages: ReturnType<typeof stage>[]) =>
     answer(at, "batch", "add", fileOf(`${name}.json`, batch(at.world, name, assets, stages)));
@@ -82,18 +82,13 @@ describe("batches of steps the pipeline does not name", () => {
     const listed = gates.flatMap(({ waiting }) => waiting.map(({ asset, stage: step }) => `${asset} ${step}`));
     const inStatus = answer<Status>(at, "status").waiting.map(({ asset, stage: step }) => `${asset} ${step}`);
     assert.deepEqual(listed.sort(), inStatus.sort());
-    assert.match(lines(at, "gate", "list"), /^gate-2: lamp$/m);
+    assert.match(lines(at, "gate", "list"), /^concept: lamp$/m);
     assert.match(lines(at, "gate", "list"), /^weave: rug$/m);
   });
 
   test("a gate a saved pipeline gave to an agent is listed as the person's", () => {
-    const { pipeline } = pipelineOf(at.world.store);
-    const stages = pipeline.stages.map((each) =>
-      each.id === "gate-2" ? { ...each, decides: "agent" as const } : each,
-    );
-    savePipeline(at.world.store, { ...pipeline, stages });
-    assert.match(lines(at, "gate", "list"), /^gate-2: lamp$/m);
-    savePipeline(at.world.store, pipeline);
+    pipelineSavedByAnEarlierRelease(at.world.store);
+    assert.match(lines(at, "gate", "list"), /^concept: lamp$/m);
   });
 
   test("board show prints a block per path with its steps, counts and batches", () => {
@@ -104,7 +99,7 @@ describe("batches of steps the pipeline does not name", () => {
     assert.match(shown, /^ {4}Knit, Knot for scarf {2}ready to start, 0 of 2 jobs done$/m);
     assert.match(shown, /^ {4}weave {2}1 waiting for you, local$/m);
     assert.match(shown, /^concept$/m);
-    assert.match(shown, /^ {2}next in the pipeline: views$/m);
+    assert.doesNotMatch(shown, /next in/);
   });
 
   test("status says that a batch asks for no approval, and says nothing on one that does", () => {

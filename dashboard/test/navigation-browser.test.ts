@@ -3,8 +3,8 @@ import type { ChildProcess } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
+import { pipelineSavedByAnEarlierRelease } from "../../core/test/saved-pipeline.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -50,11 +50,13 @@ function gatedProject() {
 
 function agentDecidesConcept() {
   const world = gatedProject();
-  const { pipeline } = pipelineOf(world.store);
-  const stages = pipeline.stages.map((s) =>
-    s.kind === "gate" && s.steps.includes("concept") ? { ...s, decides: "agent" as const } : s,
-  );
-  savePipeline(world.store, { ...pipeline, stages });
+  pipelineSavedByAnEarlierRelease(world.store);
+  return world;
+}
+
+function decidedByNoOne() {
+  const world = makeWorld();
+  assert.equal(addBatch(world, batch(world, "tools", ["anvil"], [stage("engrave")])).code, 0);
   return world;
 }
 
@@ -79,6 +81,7 @@ describe("the left menu, its six places and the Review inbox", {
       "--config",
       configWith([
         { id: "demo", name: "Demo", store: world.store },
+        { id: "bare", name: "Bare", store: decidedByNoOne().store },
         { id: "auto", name: "Auto", store: agentDecidesConcept().store },
       ]),
     ]);
@@ -121,29 +124,21 @@ describe("the left menu, its six places and the Review inbox", {
         page(path),
         `document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(label)}`,
       );
-      const opensOn = path === "/settings" ? "/settings/pipeline" : path;
+      const opensOn = path === "/settings" ? "/settings/style" : path;
       await browser.until(`location.pathname === "/p/demo${opensOn}"`, `${label} on ${opensOn}`);
       assert.equal(
         await browser.evaluate<string>(`document.querySelector('#side [aria-current="page"]')?.dataset.entry`),
         label,
       );
-      assert.match(await browser.evaluate<string>("document.title"), new RegExp(`\\b${label}\\b`));
+      assert.match(
+        await browser.evaluate<string>("document.title"),
+        new RegExp(`\\b${label === "Settings" ? "Style" : label}\\b`),
+      );
     }
   });
 
   test("no label on any page says lane, workflow or column: each is a stage", async () => {
-    const settings = [
-      "pipeline",
-      "step-kinds",
-      "compute",
-      "rental",
-      "gates",
-      "storage",
-      "limits",
-      "projects",
-      "access",
-      "style",
-    ];
+    const settings = ["style", "rental", "projects", "access"];
     const paths = [...PLACES.map(([, path]) => path), ...settings.map((name) => `/settings/${name}`)];
     const words = `(() => [document.title, document.body.innerText, ...[...document.querySelectorAll('[aria-label], [title], [placeholder]')].flatMap((el) => [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('placeholder')])].filter(Boolean).join("\\n").split("\\n").filter((line) => /\\b(lanes?|workflows?|columns?)\\b/i.test(line) && !/\\b(GET|POST) /.test(line)))()`;
     for (const path of paths) {
@@ -231,8 +226,8 @@ describe("the left menu, its six places and the Review inbox", {
       labels: Record<string, string>;
     };
     for (const group of inbox.groups) assert.equal(inbox.labels[group.stage], group.label);
-    assert.ok(!inbox.groups.some((g) => g.stage === "views"), "nothing waits at views");
-    assert.equal(inbox.labels.views, inbox.labels.concept, "views shares concept's gate and so its heading");
+    const listed = await (await fetch(`${dashboard.base}/p/bare/api/inbox`)).json();
+    assert.deepEqual(listed, { ...(listed as object), groups: [], labels: { engrave: "Engrave" } });
   });
 
   test("a gate a saved pipeline gave to an agent reaches Review", async () => {

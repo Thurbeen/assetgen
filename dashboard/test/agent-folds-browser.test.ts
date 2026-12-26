@@ -55,9 +55,7 @@ describe("the For agents folds", {
   const panels: [string, string][] = [
     ["/review", "document.querySelector('.inbox-detail .pf-doors')"],
     ["/assets?asset=anvil&stage=concept", "document.querySelector('.pf-doors')"],
-    ["/pipeline?stage=previews", "document.querySelector('.stage-panel .pf-doors')"],
-    ["/settings/pipeline", "document.querySelector('.pf-doors')"],
-    ["/settings/compute", "document.querySelector('.pf-doors')"],
+    ["/pipeline?stage=concept", "document.querySelector('.stage-panel .pf-doors')"],
     ["/settings/rental", "document.querySelector('.pf-doors')"],
     ["/settings/projects", "document.querySelector('.pf-doors')"],
     ["/settings/access", "document.querySelector('.pf-doors')"],
@@ -89,12 +87,10 @@ describe("the For agents folds", {
         1,
         `${path}: opening one panel leaves the others closed`,
       );
-      assert.equal(
-        await browser.evaluate<string>(
-          `${last}.querySelector('[data-action="capability-copy"]').closest(".pf-doors").querySelector("pre").textContent`,
-        ),
-        await browser.evaluate<string>(`${last}.querySelector("pre").textContent`),
+      const [copied, shown] = await browser.evaluate<string[]>(
+        `[${last}.querySelector('[data-action="capability-copy"]').closest(".pf-doors"), ${last}].map((panel) => panel.querySelector("pre").textContent)`,
       );
+      assert.equal(copied, shown);
     });
 
   test("a For agents panel opened just before a late answer redraws the page stays open", async () => {

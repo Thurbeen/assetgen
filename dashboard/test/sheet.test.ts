@@ -309,7 +309,7 @@ describe("thurcast sheet makes one picture a chat can show", { concurrency: 4 },
     ];
     assert.ok(listed.length > 5);
     const gates = await json<{ id: string; waiting: { asset: string; pictures: Picture[] }[] }[]>("gate", "list");
-    const waiting = gates.find((gate) => gate.id === "gate-1")?.waiting.find(({ asset }) => asset === "crate");
+    const waiting = gates.find((gate) => gate.id === "preview")?.waiting.find(({ asset }) => asset === "crate");
     assert.equal(waiting?.pictures.length, 2);
     for (const { path, file } of [...listed, ...(waiting?.pictures ?? [])]) {
       assert.equal(file, join(world.store, path));

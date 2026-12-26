@@ -249,7 +249,7 @@ describe("Assets: a grid of pictures that stops at 60, and an asset inspector be
       };
     })()`);
     assert.ok(shown.turntable, "room for the turntable in the hero");
-    assert.equal(shown.stages, 3, "concept, shape and the next step in the recipe");
+    assert.equal(shown.stages, 2, "concept and shape");
     assert.ok(shown.agents, "For agents closed at rest");
     assert.ok(shown.onScreen, "the hero is on the first screen");
   });

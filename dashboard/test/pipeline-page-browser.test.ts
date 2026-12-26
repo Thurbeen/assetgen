@@ -110,13 +110,15 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
     );
   });
 
-  test("Start a run and Edit stages stay reachable from the header", async () => {
+  test("Start a run stays reachable from the header, and no link edits stages", async () => {
     await browser.viewport(DESKTOP);
     await browser.open(page, STATIONS);
-    const reachable = await browser.evaluate<string[]>(
-      `['[data-action="start-run"]', 'a[href$="/settings/pipeline"]'].filter((s) => document.querySelector(s))`,
+    assert.deepEqual(
+      await browser.evaluate(
+        `[document.querySelector('[data-action="start-run"]') !== null, document.querySelector('a[href*="/settings/pipeline"]')]`,
+      ),
+      [true, null],
     );
-    assert.equal(reachable.length, 2, JSON.stringify(reachable));
   });
 
   for (const viewport of [DESKTOP, PHONE])
@@ -136,24 +138,21 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
         answers: string[];
         here: number;
         folds: string[];
-        save: string;
         url: string;
       }>(`(() => {
         const panel = document.querySelector('.stage-panel');
         return {
           top: panel.getBoundingClientRect().top,
-          answers: [...panel.querySelectorAll('[data-card] .stage-answer-q')].map((q) => q.textContent.trim()),
+          answers: [...panel.querySelectorAll('.stage-answer-q')].map((q) => q.textContent.trim()),
           here: panel.querySelectorAll('.stage-here a[href*="/activity?run="] .pic img').length,
           folds: [...panel.querySelectorAll('details > summary')].map((s) => s.textContent.trim()),
-          save: panel.querySelector('.stage-save button')?.textContent.trim() ?? '',
           url: location.search,
         };
       })()`);
       assert.ok(panel.top < viewport.height - 120, `the panel starts at ${panel.top}px`);
-      assert.deepEqual(panel.answers, ["What it does", "Where it runs", "Who decides", "Where it lands"]);
+      assert.deepEqual(panel.answers, ["What it made", "Where it ran"]);
       assert.ok(panel.here > 0, "here now shows pictures");
-      assert.deepEqual(panel.folds, ["Limits and routing", "For agents: file, command, route"]);
-      assert.equal(panel.save, "Nothing to save yet");
+      assert.deepEqual(panel.folds, ["For agents: file, command, route"]);
       assert.match(panel.url, /[?&]stage=/);
       await browser.evaluate(`document.querySelector('.stage-panel [data-action="stage-close"]').click()`);
       await browser.until(
@@ -161,24 +160,4 @@ describe("the Pipeline page: stations with pictures, one next decision and the s
         "a closed panel",
       );
     });
-
-  test("removing a stage in Settings goes through a row menu named after the stage", async () => {
-    await browser.viewport(DESKTOP);
-    await browser.open(`${dashboard.base}/p/demo/settings/pipeline`, "document.querySelector('.pl-row')");
-    const rows = await browser.evaluate<{ label: string; menu: string; remove: string; bare: number }[]>(`(() => {
-      const visible = ${VISIBLE};
-      return [...document.querySelectorAll('.pl-row')].map((row) => ({
-        label: row.querySelector('.pl-name b').textContent.replace(/^\\d+\\. /, ''),
-        menu: row.querySelector('details.row-menu > summary')?.getAttribute('aria-label') ?? '',
-        remove: row.querySelector('details.row-menu [data-action="pipeline-remove"]')?.textContent.trim() ?? '',
-        bare: [...row.querySelectorAll('[data-action="pipeline-remove"]')].filter(visible).length,
-      }));
-    })()`);
-    assert.ok(rows.length > 0);
-    for (const row of rows) {
-      assert.equal(row.menu, `More for ${row.label}: move, duplicate, remove`);
-      assert.equal(row.remove, `Remove ${row.label}`);
-      assert.equal(row.bare, 0, `${row.label}: the remove action is hidden until its menu opens`);
-    }
-  });
 });

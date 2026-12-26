@@ -49,12 +49,21 @@ test("a decided image stays listed when its batch is refused", () => {
   assert.deepEqual(refused.decided, ["lamp concept"]);
 });
 
-test("a redo on a stage that no person reviews adds nothing to Review", () => {
+test("a redo on a stage that no person reviews is in Decided, and adds nothing to what waits or failed", () => {
   const world = makeWorld();
   addBatch(world, batch(world, "icons-1", ["lamp"], [stage("polish")]));
   assert.equal(cli(world, "run").code, 0);
+  const before = inboxOf(world.store);
   decide(world, "lamp", "redo", "smoother", "polish");
-  assert.deepEqual(inboxOf(world.store).groups, []);
+  const { groups, total, waiting, failed } = inboxOf(world.store);
+  assert.deepEqual([total, waiting, failed], [before.total, before.waiting, before.failed]);
+  assert.deepEqual([total, waiting, failed], [0, [], []]);
+  assert.deepEqual(
+    groups.flatMap(({ decided }) =>
+      decided.map(({ asset, stage, decision, by, note }) => [asset, stage, decision, by, note]),
+    ),
+    [["lamp", "polish", "redo", "owner", "smoother"]],
+  );
 });
 
 test("a redo is decided until it runs, failed once its run failed, and waiting once it is drawn", () => {

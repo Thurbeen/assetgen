@@ -1,4 +1,3 @@
-import type { Pipeline } from "./pipeline.ts";
 import type { Starter } from "./rental/allowance.ts";
 import { type Successor, successorsOf } from "./replaced-batches.ts";
 import type { Gate } from "./runner/schema.ts";
@@ -12,6 +11,7 @@ import {
   type Standing,
   type StandingReport,
 } from "./standing.ts";
+import type { ResultType } from "./result-type.ts";
 import type { Step, StepsReport } from "./steps.ts";
 import {
   meanPercent,
@@ -31,6 +31,7 @@ export type PathAsset = { asset: string; batch: string; state: NodeState; pictur
 
 export type PathStep = {
   name: string;
+  makes?: ResultType;
   needs: string[];
   counts: NodeCounts;
   gate: Gate;
@@ -69,8 +70,6 @@ export type PathBatch = {
   failure?: PathFailure;
 };
 
-export type NextInRecipe = { step: string; label: string };
-
 export type BatchPath = {
   id: string;
   label: string;
@@ -78,7 +77,6 @@ export type BatchPath = {
   batches: PathBatch[];
   cost: number;
   approval?: "by you" | "none asked";
-  next?: NextInRecipe;
 };
 
 export type PathAnswers = {
@@ -99,7 +97,7 @@ type Row = PlacedIn<StandingReport>;
 type BatchRun = Row["run"];
 type Job = { asset: string; run: BatchRun; later: Set<string> };
 type Batch = { name: string; jobs: Job[]; runs: BatchRun[]; steps: string[] };
-type Seen = { rowsAtStep: Map<string, Row[]>; lines: Map<string, PathBatch>; recipe: NextInRecipe[] };
+type Seen = { rowsAtStep: Map<string, Row[]>; lines: Map<string, PathBatch> };
 
 const GATES_BY_WEIGHT: Gate[] = ["owner", "qa", "checks"];
 const WAITING: Standing[] = ["waiting for a machine", "waiting for you", "ready to start", "on hold"];
@@ -119,7 +117,7 @@ const placeItRan = (step: Step): Place | undefined => {
   return step.run?.where?.placement ?? (step.rental ? "rented" : placeAsked(step.placement));
 };
 
-function placesOf(steps: Step[]): Place[] {
+export function placesOf(steps: Step[]): Place[] {
   const ran = unique(steps.flatMap((step) => placeItRan(step) ?? []));
   if (ran.length) return ran;
   const asked = unique(steps.flatMap(({ placement }) => placeAsked(placement) ?? []));
@@ -198,6 +196,12 @@ const firstOfEachAsset = (assets: PathAsset[]) =>
 
 const firstOf = (assets: PathAsset[]) => assets.slice(0, ASSETS_SHOWN);
 
+function whatItMakes(name: string, runs: BatchRun[]): { makes?: ResultType } {
+  const last = runs.flatMap(({ steps }) => steps).findLast(({ stage, outputs }) => stage === name && outputs.length);
+  const made = new Set(last?.outputs.map(({ media }) => media));
+  return made.has("model") ? { makes: "3d" } : made.has("image") ? { makes: "2d" } : {};
+}
+
 function stepOf(name: string, runs: BatchRun[], rows: Row[]): PathStep {
   const uses = runs.flatMap((run) => run.steps.filter((step) => step.stage === name).map((step) => ({ run, step })));
   const stages = uses.filter(({ step }) => isStage(step));
@@ -206,6 +210,7 @@ function stepOf(name: string, runs: BatchRun[], rows: Row[]): PathStep {
   const percent = meanPercent(rows.map(({ step }) => step));
   return {
     name,
+    ...whatItMakes(name, runs),
     needs: unique(stages.flatMap(({ run, step }) => needsOf(run, step))),
     counts,
     gate: GATES_BY_WEIGHT.find((gate) => uses.some(({ step }) => step.gate === gate)) ?? "checks",
@@ -279,25 +284,24 @@ function labelOf(names: string[], batchNames: string): string {
   return names.length > 1 ? `${first} to ${names.at(-1)} (${names.length} steps)` : first;
 }
 
-function pathOf(group: Batch[], { rowsAtStep, lines, recipe }: Seen): BatchPath {
+function pathOf(group: Batch[], { rowsAtStep, lines }: Seen): BatchPath {
   const runs = group.flatMap((batch) => batch.runs);
   const steps = inNeedsOrder(
     unique(group.flatMap(({ steps }) => steps)).map((name) => stepOf(name, runs, rowsAtStep.get(name) ?? [])),
   );
   const batches = group.flatMap(({ name }) => lines.get(name) ?? []);
   const [first] = steps;
-  const names = steps.map(({ name }) => name);
-  const reached = recipe.findLastIndex(({ step }) => names.includes(step));
-  const next = reached < 0 ? undefined : recipe[reached + 1];
   const batchNames = group.map(({ name }) => name).join(", ");
   return {
     id: first?.name ?? `batch/${batchNames}`,
-    label: labelOf(names, batchNames),
+    label: labelOf(
+      steps.map(({ name }) => name),
+      batchNames,
+    ),
     steps,
     batches,
     cost: sum(batches.map(({ cost }) => cost)),
     ...(first ? { approval: steps.some(({ gate }) => gate === "owner") ? "by you" : "none asked" } : {}),
-    ...(next ? { next } : {}),
   };
 }
 
@@ -306,9 +310,6 @@ export function assetsAtSteps(report: StepsReport, names: string[]): PathAsset[]
   return firstOfEachAsset(assetsIn(rows));
 }
 
-export const countAtSteps = ({ assets }: StepsReport, names: string[]) =>
-  assets.filter(({ runs }) => stagesOf(runs).some(({ stage }) => names.includes(stage))).length;
-
 const runningNow = (report: StepsReport): RunnerNow => ({
   runnerWorks: report.assets.some(({ runs }) =>
     runs.some(({ steps }) => steps.some(({ state }) => state === "running")),
@@ -316,7 +317,7 @@ const runningNow = (report: StepsReport): RunnerNow => ({
   held: new Set(),
 });
 
-export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow = runningNow(report)): PathsReport {
+export function pathsOf(report: StepsReport, now: RunnerNow = runningNow(report)): PathsReport {
   const shown = withChips(report);
   const rows = rowsOf(shown);
   const stageRows = rows.filter(({ step }) => isStage(step));
@@ -327,9 +328,6 @@ export function pathsOf(report: StepsReport, recipe?: Pipeline, now: RunnerNow =
   const seen: Seen = {
     lines: new Map(lines.map((line) => [line.name, line])),
     rowsAtStep: Map.groupBy(stageRows, ({ step }) => step.stage),
-    recipe: (recipe?.stages ?? [])
-      .filter(({ kind }) => kind !== "gate")
-      .flatMap(({ steps, label }) => steps.map((step) => ({ step, label }))),
   };
   const running = now.runnerWorks ? stageRows.filter(({ step }) => step.state === "running") : [];
   const forYou = decisionsInEveryRun(shown).filter((waiting) => waiting.for === "you");

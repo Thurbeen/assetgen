@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
 import { PROFILE } from "../../core/test-klein/support.ts";
 import {
   batch,
@@ -15,6 +14,7 @@ import {
   until,
   type World,
 } from "../../core/test/runner/support.ts";
+import { pipelineSavedByAnEarlierRelease } from "../../core/test/saved-pipeline.ts";
 import {
   enabled,
   RTX_4090,
@@ -262,13 +262,7 @@ describe("thurcast status names every standing a batch can have", () => {
     );
     assert.equal(thurcast(at, "batch", "run", "--all", "--json").code, 0);
     assert.equal(standingOf(statusOf(at), "drafts")?.standing, "waiting for you");
-    const { pipeline } = pipelineOf(at.world.store);
-    savePipeline(at.world.store, {
-      ...pipeline,
-      stages: pipeline.stages.map((each) =>
-        each.kind === "gate" && each.steps.includes("concept") ? { ...each, decides: "agent" as const } : each,
-      ),
-    });
+    pipelineSavedByAnEarlierRelease(at.world.store);
     const status = statusOf(at);
     assert.equal(standingOf(status, "drafts")?.standing, "waiting for you");
     assert.deepEqual(

@@ -78,30 +78,27 @@ describe("pop-up menus close and the focus stays where the person works", {
   const settle = () =>
     browser.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
 
-  for (const [page, menu] of [
-    ["settings/pipeline", ".pl-row details.row-menu"],
-    ["settings/rental", '[data-account="second"] details.row-menu'],
-  ] as const)
-    test(`the row menu on ${page} closes on Escape, back on its button, and on a click outside`, async () => {
-      await browser.viewport(viewport("desktop"));
-      await browser.open(`${base}/p/demo/${page}`, `document.querySelector(${JSON.stringify(menu)})`);
-      await browser.evaluate(`document.querySelector(${JSON.stringify(`${menu} > summary`)}).focus()`);
-      await browser.key("Enter");
-      await browser.until(`document.querySelector(${JSON.stringify(menu)}).open`, "the menu to open");
-      await browser.evaluate(`document.querySelector(${JSON.stringify(`${menu} .row-menu-list button`)}).focus()`);
-      await browser.key("Escape");
-      await browser.until(`!document.querySelector(${JSON.stringify(menu)}).open`, "Escape to close the menu");
-      assert.equal(
-        await browser.evaluate<boolean>(
-          `document.activeElement === document.querySelector(${JSON.stringify(`${menu} > summary`)})`,
-        ),
-        true,
-        "the focus goes back to the menu's button",
-      );
-      await browser.evaluate(`document.querySelector(${JSON.stringify(menu)}).open = true`);
-      await browser.evaluate(`document.querySelector('.settings-content h2').click()`);
-      await browser.until(`!document.querySelector(${JSON.stringify(menu)}).open`, "a click outside to close the menu");
-    });
+  test("a row menu closes on Escape, back on its button, and on a click outside", async () => {
+    const menu = '[data-account="second"] details.row-menu';
+    await browser.viewport(viewport("desktop"));
+    await browser.open(`${base}/p/demo/settings/rental`, `document.querySelector(${JSON.stringify(menu)})`);
+    await browser.evaluate(`document.querySelector(${JSON.stringify(`${menu} > summary`)}).focus()`);
+    await browser.key("Enter");
+    await browser.until(`document.querySelector(${JSON.stringify(menu)}).open`, "the menu to open");
+    await browser.evaluate(`document.querySelector(${JSON.stringify(`${menu} .row-menu-list button`)}).focus()`);
+    await browser.key("Escape");
+    await browser.until(`!document.querySelector(${JSON.stringify(menu)}).open`, "Escape to close the menu");
+    assert.equal(
+      await browser.evaluate<boolean>(
+        `document.activeElement === document.querySelector(${JSON.stringify(`${menu} > summary`)})`,
+      ),
+      true,
+      "the focus goes back to the menu's button",
+    );
+    await browser.evaluate(`document.querySelector(${JSON.stringify(menu)}).open = true`);
+    await browser.evaluate(`document.querySelector('.settings-content h2').click()`);
+    await browser.until(`!document.querySelector(${JSON.stringify(menu)}).open`, "a click outside to close the menu");
+  });
 
   test("the open phone project sheet leaves the machine dot in sight", async () => {
     await browser.viewport(viewport("phone-360"));
@@ -119,7 +116,7 @@ describe("pop-up menus close and the focus stays where the person works", {
 
   test("the top bar sticks to the top of a long page scrolled down", async () => {
     await browser.viewport(viewport("desktop"));
-    await browser.open(`${base}/p/demo/settings/pipeline`, "document.querySelector('#bar .switcher')");
+    await browser.open(`${base}/p/demo/settings/style`, "document.querySelector('#bar .switcher')");
     await browser.evaluate(`document.querySelector('#main').style.minHeight = '3000px'`);
     await browser.evaluate(`scrollTo(0, 1200)`);
     await settle();
@@ -183,8 +180,8 @@ describe("pop-up menus close and the focus stays where the person works", {
     test(`on a scrolled Settings page the settings menu and a scroll target sit below the top bar, ${safeTop}px notch`, async () => {
       await browser.viewport(viewport("desktop"));
       await browser.open(
-        `${base}/p/demo/settings/pipeline`,
-        "document.querySelector('.settings-nav a') && document.querySelector('.pl-row')",
+        `${base}/p/demo/settings/rental`,
+        "document.querySelector('.settings-nav a') && document.querySelector('.rental-account')",
       );
       await notch(safeTop);
       await browser.evaluate(`(() => {

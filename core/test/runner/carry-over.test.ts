@@ -3,7 +3,6 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { forecastStart } from "../../src/estimate.ts";
-import { savePipeline } from "../../src/pipeline.ts";
 import { dryRun } from "../../src/rental/dry-run.ts";
 import { runnerLockName, tryLock } from "../../src/runner/lock.ts";
 import { loadManifests, planBatch } from "../../src/runner/plan.ts";
@@ -144,22 +143,11 @@ test("a batch queued after the carry-over with no placement runs local, in the q
   assert.deepEqual(forecastStart(world.store, [{ stage: "shape" }], 1, undefined), {});
 });
 
-test("a pipeline first saved by this release changes no queued batch", () => {
-  const world = makeWorld();
-  addToQueue(world.store, batch(world, "b1", ["lantern"], [unplaced("shape")]));
-  savePipeline(world.store, { stages: [{ id: "make", label: "Make", kind: "run", steps: ["shape"], ...RENTED }] });
-  readQueue(world.store);
-  assert.equal(stageInFile(world).placement, undefined);
-});
-
-test("while another runner works on the store its files stay as they are, a read shows where the batch runs, and a save is refused", async () => {
+test("while another runner works on the store its files stay as they are, and a read shows where the batch runs", async () => {
   const world = storeOfTheReleaseBefore(RENTED);
   const lock = await tryLock(runnerLockName(world.store), "the runner of the release before");
   assert.ok("release" in lock);
   assert.equal(readQueue(world.store)[0]?.batch.stages[0]?.placement, "rented");
-  assert.throws(() => savePipeline(world.store, { stages: [] }), /no stage/);
-  const mine = { stages: [{ id: "make", label: "Make", kind: "run" as const, steps: ["shape"] }] };
-  assert.throws(() => savePipeline(world.store, mine), /a run works on the store/);
   assert.equal(stageInFile(world).placement, undefined);
   assert.equal(existsSync(inStore(world, "pipeline-carried-over.json")), false);
   await lock.release();

@@ -13,7 +13,7 @@ import {
   tempDir,
   type World,
 } from "../../core/test/runner/support.ts";
-import { pipelineOf, savePipeline } from "../../core/src/pipeline.ts";
+import { pipelineSavedByAnEarlierRelease } from "../../core/test/saved-pipeline.ts";
 import { recordReview } from "../../core/src/runner/reviews.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -177,12 +177,12 @@ describe("the workflow view", () => {
     const report = await workflow();
     const waiting = (id: string) => report.gates.find((gate) => gate.id === id)?.waiting ?? [];
     assert.deepEqual(
-      waiting("gate-1").map((w) => [w.asset, w.url]),
+      waiting("preview").map((w) => [w.asset, w.url]),
       [["kettle", "/p/demo/activity?run=kettle%7Cb1"]],
     );
-    assert.deepEqual(waiting("gate-2"), []);
+    assert.deepEqual(waiting("cutout"), []);
     assert.equal(report.rentals.warning, true);
-    const adapters = report.lanes.find((lane) => lane.id === "adapters")?.adapters ?? [];
+    const adapters = report.lanes.find((lane) => lane.id === "train")?.adapters ?? [];
     assert.deepEqual(
       adapters.map((loop) => [loop.loop, loop.kept?.round, loop.rounds.map((r) => [r.round, r.state, r.url])]),
       [
@@ -227,16 +227,15 @@ describe("the workflow view", () => {
         ["preview", "stage", "local"],
         ["train", "stage", "local"],
         ["polish", "stage", "local"],
-        ["gate-1", "user gate", "local"],
-        ["concept", "rented batch", "rental"],
+        ["preview.gate", "user gate", "local"],
+        ["concept", "stage", "local"],
         ["cutout", "stage", "local"],
-        ["gate-2", "user gate", "local"],
-        ["shape", "rented batch", "rental"],
+        ["cutout.gate", "user gate", "local"],
+        ["shape", "stage", "local"],
       ],
     );
-    assert.ok(edges.some((edge) => edge.from === "gate-1" && edge.to === "concept"));
-    const planned = nodes.filter((node) => node.planned).map((node) => node.id);
-    assert.ok(planned.includes("views") && planned.includes("bake"), planned.join());
+    assert.ok(edges.some((edge) => edge.from === "preview.gate" && edge.to === "concept"));
+    assert.ok(nodes.every((node) => !node.planned));
     assert.deepEqual(
       nodes
         .find((node) => node.id === "concept")
@@ -245,14 +244,14 @@ describe("the workflow view", () => {
       ["mug"],
     );
     const at = (id: string) => nodes.find((node) => node.id === id) as GraphNode;
-    assert.equal(at("gate-1").counts["waiting-for-you"], 1);
-    assert.equal(at("gate-2").counts["waiting-for-you"], 0);
+    assert.equal(at("preview.gate").counts["waiting-for-you"], 1);
+    assert.equal(at("cutout.gate").counts["waiting-for-you"], 0);
     assert.equal(at("polish").counts.failed, 1);
-    assert.equal(at("gate-1").links.gate, "/p/demo/review?asset=kettle&batch=b1");
-    assert.equal(at("gate-1").links.review, "/p/demo/assets?filter=all&assets=kettle");
+    assert.equal(at("preview.gate").links.gate, "/p/demo/review?asset=kettle&batch=b1");
+    assert.equal(at("preview.gate").links.review, "/p/demo/assets?filter=all&assets=kettle");
     assert.equal(at("preview").links.runs, "/p/demo/activity");
     assert.deepEqual(
-      at("gate-1")
+      at("preview.gate")
         .assets.filter((asset) => asset.state === "waiting-for-you")
         .map((asset) => [asset.asset, asset.url]),
       [["kettle", "/p/demo/activity?run=kettle%7Cb1"]],
@@ -260,14 +259,8 @@ describe("the workflow view", () => {
   });
 
   test("a gate a saved pipeline gave to an agent opens Review from the graph", async () => {
-    const { pipeline } = pipelineOf(world.store);
-    const byAgent = pipeline.stages.map((s) => (s.id === "gate-1" ? { ...s, decides: "agent" as const } : s));
-    savePipeline(world.store, { ...pipeline, stages: byAgent });
-    try {
-      const gate = (await graph()).nodes.find((node) => node.id === "gate-1") as GraphNode;
-      assert.equal(gate.links.gate, "/p/demo/review?asset=kettle&batch=b1");
-    } finally {
-      savePipeline(world.store, pipeline);
-    }
+    pipelineSavedByAnEarlierRelease(world.store);
+    const gate = (await graph()).nodes.find((node) => node.id === "preview.gate") as GraphNode;
+    assert.equal(gate.links.gate, "/p/demo/review?asset=kettle&batch=b1");
   });
 });

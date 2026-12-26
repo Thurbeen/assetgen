@@ -104,9 +104,20 @@ describe("gate 1 with no rental to run batch A", () => {
       queuedBefore,
     );
     const report = await workflowOf(base);
-    assert.deepEqual(report.gates.find((gate) => gate.id === "gate-1")?.waiting, []);
+    assert.deepEqual(report.gates.find((gate) => gate.id === "preview")?.waiting, []);
     const kettle = report.assets.find((position) => position.asset === "kettle");
-    assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "waits-on-rental"]);
+    assert.deepEqual([kettle?.lane, kettle?.status], [null, "waits-on-rental"]);
+  });
+
+  test("a picked design waits at no step that never followed the previews", async () => {
+    addBatch(world, batch(world, "scarves-1", ["scarf"], [stage("knit")]));
+    assert.equal(cli(world, "run").code, 0);
+    const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
+    assert.deepEqual([kettle?.lane, kettle?.status], [null, "waits-on-rental"]);
+    const graph = (await (await fetch(`${base}/p/demo/api/workflow/graph`)).json()) as {
+      nodes: { id: string; counts: { blocked: number } }[];
+    };
+    assert.equal(graph.nodes.find(({ id }) => id === "knit")?.counts.blocked, 0);
   });
 
   test("with a template but rentals off, a pick still queues nothing", async () => {
@@ -130,7 +141,7 @@ describe("gate 1 with no rental to run batch A", () => {
     assert.equal(picked.status, 200, await picked.clone().text());
     assert.equal(((await picked.json()) as { batch: string }).batch, "a1-kettle");
     const kettle = (await workflowOf(base)).assets.find((position) => position.asset === "kettle");
-    assert.deepEqual([kettle?.lane, kettle?.status], ["batch-a", "queued"]);
+    assert.deepEqual([kettle?.lane, kettle?.status], ["concept", "queued"]);
   });
 
   test("with rentals off again, a new pick is refused while an earlier batch A is still in the queue, even after a runner pass", async () => {
@@ -157,7 +168,7 @@ describe("gate 1 on the dashboard", () => {
     const report = (await (await fetch(`${base}/p/demo/api/workflow`)).json()) as {
       gates: { id: string; waiting: { asset: string }[] }[];
     };
-    return report.gates.find((gate) => gate.id === "gate-1")?.waiting.map((w) => w.asset);
+    return report.gates.find((gate) => gate.id === "preview")?.waiting.map((w) => w.asset);
   };
   const picksOf = (asset: string) =>
     readQueue(world.store).flatMap((entry) =>

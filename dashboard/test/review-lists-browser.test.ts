@@ -43,25 +43,6 @@ const listed = (name: string) => `/review?${new URLSearchParams({ list: "Final i
 type Entry = { asset: string; stage: string; round: string; decision: string; comment: string; by: string; at: string };
 type Group = { label: string; items: { asset: string }[]; decided: object[]; failed: object[] };
 
-const PIPELINE = {
-  version: 1,
-  versions: [
-    {
-      n: 1,
-      at: "2026-01-01T00:00:00.000Z",
-      pipeline: {
-        name: "Images",
-        stages: [
-          { id: "draw", label: "Draw", kind: "run", steps: ["final"], place: "local-gpu" },
-          { id: "review", label: "Final images", kind: "gate", steps: ["final"], decides: "owner" },
-          { id: "print", label: "Print", kind: "run", steps: ["poster"], place: "local-gpu" },
-          { id: "posters", label: "Posters", kind: "gate", steps: ["poster"], decides: "owner" },
-        ],
-      },
-    },
-  ],
-};
-
 describe("Review counts from the store and lists what is decided and what failed", {
   skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
 }, () => {
@@ -96,14 +77,16 @@ describe("Review counts from the store and lists what is decided and what failed
 
   before(async () => {
     world = makeWorld();
-    writeFileSync(join(world.store, "_pipeline", "pipeline.json"), JSON.stringify(PIPELINE));
     const picture = join(tempDir("review-lists-pictures"), "picture.png");
     writeFileSync(picture, markedPng(256, 256));
-    const drawn = (name: string) =>
-      stage(name, { gate: "owner", params: { files: [], copies: { [`${name}.png`]: picture } } });
+    const drawn = (name: string, more = {}) =>
+      stage(name, { ...more, gate: "owner", params: { files: [], copies: { [`${name}.png`]: picture } } });
     const broken = { id: BROKEN, kind: "prop", params: { final: { fail: REASON } } };
-    assert.equal(addBatch(world, batch(world, "icons-1", [...ICONS, broken], [drawn("final")])).code, 0);
-    assert.equal(addBatch(world, batch(world, "posters-1", POSTERS, [drawn("poster")])).code, 0);
+    assert.equal(
+      addBatch(world, batch(world, "icons-1", [...ICONS, broken], [drawn("final", { label: "Final images" })])).code,
+      0,
+    );
+    assert.equal(addBatch(world, batch(world, "posters-1", POSTERS, [drawn("poster", { label: "Posters" })])).code, 0);
     cli(world, "run");
     const manifest = readManifestJson(world, WARPED);
     Object.assign(manifest.rounds.r1?.stages.final ?? {}, {

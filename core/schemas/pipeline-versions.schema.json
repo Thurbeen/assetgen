@@ -39,12 +39,12 @@
                     "id": {
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_-]*$",
-                      "description": "unique in the pipeline; the board's stage id"
+                      "description": "unique in the pipeline"
                     },
                     "label": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "the name every surface shows"
+                      "description": "the name it was given"
                     },
                     "kind": {
                       "enum": ["run", "gate", "agent"],
@@ -99,12 +99,12 @@
                     },
                     "decides": {
                       "enum": ["owner", "editor", "agent"],
-                      "description": "the decider the page editor shows for a gate; every gate is the person's"
+                      "description": "ignored: every gate is the person's"
                     },
                     "reviews": {
                       "type": "string",
                       "minLength": 1,
-                      "description": "what a gate's decider reviews"
+                      "description": "ignored: what a gate reviewed"
                     },
                     "input": {
                       "type": "string",
@@ -149,7 +149,7 @@
                     },
                     "board": {
                       "type": "boolean",
-                      "description": "false hides its column; the asset strips still count it"
+                      "description": "ignored: whether it had a column"
                     },
                     "optional": {
                       "type": "boolean",
@@ -158,19 +158,19 @@
                   },
                   "additionalProperties": false
                 },
-                "description": "the board's columns, left to right"
+                "description": "the stages an earlier release saved, in order"
               }
             },
             "additionalProperties": false,
-            "description": "a project's stages: the board, the counts and the gate queues follow it"
+            "description": "the stages a project defined in an earlier release; nothing follows them"
           }
         },
         "additionalProperties": false
       },
-      "description": "every saved pipeline, oldest first; only the pages read the last one"
+      "description": "every saved pipeline, oldest first; only the carry-over reads the last one"
     }
   },
   "additionalProperties": false,
   "title": "Pipeline versions",
-  "description": "_pipeline/pipeline.json: a project's saved pipelines"
+  "description": "_pipeline/pipeline.json: the pipelines an earlier release saved; nothing writes it any more"
 }

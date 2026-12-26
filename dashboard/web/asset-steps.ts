@@ -1,4 +1,4 @@
-import { esc, NEXT_IN_RECIPE } from "./labels.ts";
+import { esc, NEXT_ON_OTHERS } from "./labels.ts";
 import { type ChipState, stateChip } from "./states.ts";
 
 export type VersionHeading = {
@@ -349,7 +349,7 @@ export function stepLine(
     const { stage, label, chip, reason, facts } = station;
     const says = chip
       ? `${stateChip(chip, reason ? { reason } : {})}${besideChip(station)}`
-      : `<small>${NEXT_IN_RECIPE}</small>`;
+      : `<small>${NEXT_ON_OTHERS}</small>`;
     const inside = `<span class="line-node" aria-hidden="true"></span>${stepPicture(facts, drawing)}<span class="line-says"><b>${esc(label)}</b><span class="line-state">${says}</span>${facts ? smallLines(facts) : ""}</span>`;
     return chip
       ? `<li><a class="line-step" data-nav data-stage="${esc(stage)}" href="${esc(hrefOf(station))}"${isStation(picked, station) ? ` aria-current="step"` : ""}>${inside}</a></li>`

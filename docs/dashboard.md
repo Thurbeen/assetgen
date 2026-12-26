@@ -134,7 +134,7 @@ On Assets, an asset opens over the whole window: its picture, or the model of it
 | Compare versions | | Puts two versions side by side. Shown when the asset has two versions or more. |
 | Regenerate… | | Makes a new version from what is wrong with this one. See [Regenerate](#regenerate). |
 
-**Steps.** Details starts with one line of the steps that made the shown version, in the order they ran, whatever a saved pipeline says. Each step has its picture, its name, its state and three facts: the model and its short revision (or the tool and its version), where it ran with its GPU, and its time and cost. A fact no record holds reads "not recorded". A step made elsewhere reads "made outside Thurcast", and a step the version took over reads "kept from Version N". On the newest version, the steps that wait to run follow. Pressing a step shows what made it under the line: the full revision, the licence, every recorded setting, the machine and the memory used, what the cost counts, who started it and when, and the comment it answers, then its files, its log, Rerun from here and Run only this step. A step with many files shows how many there are and the first six, and one press shows the rest. A step you ran with `thurcast step run` has the name you gave it.
+**Steps.** Details starts with one line of the steps that made the shown version, in the order they ran. Each step has its picture, its name, its state and three facts: the model and its short revision (or the tool and its version), where it ran with its GPU, and its time and cost. A fact no record holds reads "not recorded". A step made elsewhere reads "made outside Thurcast", and a step the version took over reads "kept from Version N". On the newest version, the steps that wait to run follow. Pressing a step shows what made it under the line: the full revision, the licence, every recorded setting, the machine and the memory used, what the cost counts, who started it and when, and the comment it answers, then its files, its log, Rerun from here and Run only this step. A step with many files shows how many there are and the first six, and one press shows the rest. A step you ran with `thurcast step run` has the name you gave it.
 
 **Versions.** With two versions or more, a row above the asset lists each one with its date and the comment that led to it. Pressing one changes the picture, the model and the steps together, and `version=N` in the address keeps it. An address with only `model=` or `stage=` opens the newest version that holds that file or that step. When a version has no picture or model of its own, the page shows another version's and says so. Rounds keep their stored names in addresses and files; the page names versions and batch titles instead.
 
@@ -181,22 +181,21 @@ An asset's state is the first of failed, waiting for you, running, queued, block
 
 ### Pipeline page
 
-The steps on the page are the ones batches ran or run, not the ones the saved pipeline plans, so a batch of any step shows. The page draws what it has first. The track waits for two small reports, and each address is read once per load:
+The steps on the page are the ones batches ran or run, so a batch of any step shows, and a store with no batch shows none. The page draws what it has first. The track waits for one small report, and each address is read once per load:
 
 ```text
-GET api/summary ──┐
-                  ├─► steps, counts, reasons, next decision ─► GET api/paths?pictures ─► pictures
-GET api/pipeline ─┘                                                         │
-                                           a stage opens ─► GET api/workflow/graph?row=STAGE ─► its asset list
+GET api/summary ─► steps, counts, reasons, next decision ─► GET api/paths?pictures ─► pictures
+                                                                       │
+                                        a step opens ─► GET api/workflow/graph?row=STEP ─► its asset list
 ```
 
 - **A line of steps** per [path](pipeline.md#paths), in the order of their `needs`. With several paths each line has its label above it, and `no approval asked` beside the label when none of its steps has an owner gate. A step shows up to three assets, where its jobs ran, its counts, why it is blocked and since when a rented machine gives no answer. A step is gold, with a diamond, while at least one of its jobs waits for you. A step is dim when it is blocked and none of its jobs ran.
 - **Pictures**: a step that makes 3D models shows the preview the Assets page has of the current model of each asset, and so does Finished. An asset with no picture and no preview shows its first letter.
 - **Your next decision**: the first asset of the Review queue with its picture, or the preview of the model that waits, and the button that opens Review.
 - **Finished**, **Failed** and **Blocked**. Failed counts the failed jobs, as the steps and `thurcast status` do, and says which job failed, why and what happens next. A batch that was refused is counted beside it as Refused. Blocked gives each step's reason. An error is cut to one line, and `show all` opens the rest in place. A run that rents a machine says so beside its command and names the steps that need one, with the projected cost of `thurcast batch run BATCH --dry-run`, or `cost: see the dry run` when no price is known. A batch that [a newer one replaced](pipeline.md#paths) is not offered again: the panel names the newer batch. A batch that a newer one only seems to have redone is still offered, and the panel names both. Activity and Assets say the same two things, without the cost.
-- **The stage panel**: a step that a stage of the saved pipeline covers opens that stage's settings. Its save is the next version of the pipeline, which [no run reads](pipeline.md).
+- **The step panel**: pressing a step shows what it made, where it ran and the assets that are at it now. It changes nothing.
 
-Edit stages opens Settings › Pipeline. On a phone in portrait the steps are stacked.
+The stages editor is gone. Its old addresses open this page with one line that says so and links to Assets. On a phone in portrait the steps are stacked.
 
 Three facts are not on this page. A command shows each:
 
@@ -260,9 +259,9 @@ No step is required: assets can be created without an idea or a direction. Creat
 
 ## Settings
 
-Settings has five pages: Pipeline (tabs Stages and All fields) and Style for the project, then GPU rental, Projects and storage, and Access and limits for every project. The project's store and bulk folders are on Projects and storage. The five old one-concern pages (step kinds, compute, gates, storage, limits) keep their addresses as redirects to `/settings/pipeline?tab=fields`, with the concern's column in view.
+Settings has four pages: Style for the project, then GPU rental, Projects and storage, and Access and limits for every project. The project's store and bulk folders are on Projects and storage.
 
-Pipeline's Stages tab lists one row per stage with its place or who decides, an Edit button that opens the stage's panel, and a row menu to move, duplicate or remove it. Add a stage and Start over from a template open on request, and Save sits in the page head. Access and limits (`/settings/access`) shows who may act, whether renting is on and up to what ceiling, the agent cap, and the audit file with the rate limit. It changes nothing itself: renting is changed on GPU rental, the agent cap with `thurcast rental agent-cap USD`, and the rest in the config.
+Access and limits (`/settings/access`) shows who may act, whether renting is on and up to what ceiling, the agent cap, and the audit file with the rate limit. It changes nothing itself: renting is changed on GPU rental, the agent cap with `thurcast rental agent-cap USD`, and the rest in the config.
 
 Style, GPU rental and Projects and storage show what is set first and open an editor only on request. Style shows the palette, the glowing accents, the profile and up to four pictures of each kind; the colour pickers and the proposal open behind Edit palette or Propose a change. GPU rental shows the renting switch, the spend against `rentals.ceiling` and each account's enabled switch. An account is added in a dialog, and its key, test, order, ceiling and removal are in its row menu. The store ceiling opens in a dialog behind Change the ceiling; an empty amount removes it, and nothing is rented without one. Projects and storage shows each project with its mark, its folders, its asset count and up to three pictures; the folder changes open behind the project's Edit, and the default bulk root behind its own fold.
 
@@ -274,7 +273,7 @@ Each account's key is its own keychain entry; the older single key lives under `
 
 ## Review page
 
-Review has one tab per gate. The line under the title names the shown gate and counts its images in the store, for instance "Final images: 8 decided, 19 waiting for you, 1 failed". The progress bar uses the same numbers. They are the same after a reload and in another browser, and move when a decision is written, not during its 6 seconds of Undo. The Review badge in the menu counts only what waits for you.
+Review has one tab per step that has something to list, by the name its batch gave it. The line under the title names the shown step and counts its images in the store, for instance "Final images: 8 decided, 19 waiting for you, 1 failed". The progress bar uses the same numbers. They are the same after a reload and in another browser, and move when a decision is written, not during its 6 seconds of Undo. The Review badge in the menu counts only what waits for you.
 
 A person decides at most two things about an asset: its picture, and its 3D result. The 3D result is the last model of a version that its batch asks a person about, once no later model step with an owner gate is still to run. An asset that stays 2D has one decision. An owner gate between the two asks nobody and still holds: its result reads `nothing asked, not continued`, is listed with the results left out, and opens there to be decided all the same. Review asks only for the newest version of an asset that has a result: the newest picture, and the newest model. An older version that still waits is neither approved nor rejected: it reads `replaced by Version N`, and no count of what waits includes it. A new picture replaces no model, and a new model no picture. The approval of a 3D result settles every waiting picture drawn before it, in its version or an older one, and no picture drawn after it. The settled ones say so: they read `covered by the 3D approval of Version N`, no count includes them, and nothing is approved in their name. A newer version replaces an older result once it asks for a result of its own, or has made that step or a later one; until then, and when it failed or its batch was stopped or refused before a decision, the older one still asks. The rule is in [what Review asks for](pipeline.md#what-review-asks-for). One line says how many results are left out, and its link (`/review?show=replaced`) lists them, each with its date and an Open link to decide it all the same.
 
@@ -285,10 +284,10 @@ Each gate has three lists, each with its count:
 | List | What it shows |
 | --- | --- |
 | To decide | The images that wait for you, in the grid or one by one, as below. |
-| Decided | Each decided image, newest first: its picture, stage and round, the decision (approved, redo or QA passed), who recorded it, when, and its note. A redo that has not run yet says that it waits for a run. |
+| Decided | The last decision a person recorded about each asset and step, newest first, also at a step whose batch asks nobody: its picture, stage and round, the decision (approved, redo or QA passed), who recorded it, when, and its note. A redo that has not run yet says that it waits for a run. |
 | Failed | Each image whose stage or automatic check failed: its stage, its batch and the recorded reason, with the next step. |
 
-On an approved image in Decided, **Ask for a redo** opens the note, then asks you to confirm the estimate, then records the redo at once, with no Undo. In Failed, the next step is the one Activity shows for the batch: Try again opens the Start a run dialog, and nothing starts before you confirm there. A failed check links to the page of the asset, where you change its settings and queue it again. With no next step, the row links to Activity. Failed covers the stages that a person's gate reviews; a failure in any other stage shows on Activity only. A gate can cover several stages: each one an image was decided at has its own row. The address keeps the shown list (`/review?list=GATE&show=decided`), and a link to an asset that no longer waits leads to its list.
+On an approved image in Decided, **Ask for a redo** opens the note, then asks you to confirm the estimate, then records the redo at once, with no Undo. In Failed, the next step is the one Activity shows for the batch: Try again opens the Start a run dialog, and nothing starts before you confirm there. A failed check links to the page of the asset, where you change its settings and queue it again. With no next step, the row links to Activity. Failed lists each failed step of the version that [Review asks for](pipeline.md#what-review-asks-for), also when its batch asks nobody about that step. `thurcast status` counts failed jobs, and Review lists the failures of what it asks about, so a failure of a version that a newer one replaced is in `thurcast status` and on Activity only. Each step has its own list. The address keeps the shown list (`/review?list=GATE&show=decided`), and a link to an asset that no longer waits leads to its list.
 
 In To decide, the switch **One by one / Grid** (key `G`) changes the view, and the browser remembers it per project. Until you choose, a list opens in the grid when every image in it is 512 px or smaller on both sides, and one by one otherwise. A link to one asset (`/review?asset=ID`) always opens that asset one by one. A list has no grid when a decision in it needs a choice (a design, a seed or a shape try) or an item has no picture.
 

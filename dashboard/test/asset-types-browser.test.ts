@@ -171,7 +171,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     const shown = "document.querySelector('.inbox-detail h2')?.textContent";
     const GATE = "document.querySelector('.inbox-detail [data-stage]')?.dataset.stage";
     await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
-    await browser.open(`${review}?list=owner%20approval`, `${GATE} === "game"`);
+    await browser.open(`${review}?list=Game`, `${GATE} === "game"`);
     await browser.evaluate(
       `document.querySelector('.rv-film .inbox-item[data-asset="${BOTH_WAIT}"][data-key$="|game"]').click()`,
     );

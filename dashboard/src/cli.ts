@@ -420,7 +420,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "board show": {
     usage: "board show",
-    help: "the paths the batches make: a block per path with its steps and their counts, its batches and where each stands, and the step that usually comes next",
+    help: "the paths the batches make: a block per path with its steps and their counts, and its batches and where each stands",
     ...onRoute("GET /api/paths", (operation, { scope }) => operation(scope())),
     line: pathLines,
   },

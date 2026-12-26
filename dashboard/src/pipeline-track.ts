@@ -1,6 +1,5 @@
 import type { BatchPath, PathBatch, PathFailure, PathStep } from "../../core/src/paths.ts";
-import { assetsAtSteps, countAtSteps } from "../../core/src/paths.ts";
-import { pipelineOf } from "../../core/src/pipeline.ts";
+import { assetsAtSteps } from "../../core/src/paths.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { keepingHashesOfUnchangedFiles } from "../../core/src/runner/file-hash.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
@@ -17,9 +16,7 @@ import { reportOf, workflowGraph } from "./steps.ts";
 export type TrackStep = Omit<PathStep, "needs" | "shown">;
 export type TrackPath = Pick<BatchPath, "id" | "label" | "approval"> & { steps: TrackStep[] };
 export type Track = {
-  pipelineVersion: number;
   paths: TrackPath[];
-  here: Record<string, number>;
   running: number;
   finished: number;
   blocked: number;
@@ -109,11 +106,7 @@ export function trackOf(scope: Scope): Track {
   const { config } = scope;
   const { paths, answers } = batchPaths(config);
   const problems = problemsIn(paths);
-  const { version, pipeline } = pipelineOf(config.store, config.project);
-  const report = reportOf(config);
   return {
-    pipelineVersion: version,
-    here: Object.fromEntries(pipeline.stages.map(({ id, steps }) => [id, countAtSteps(report, steps)])),
     paths: paths.map(({ id, label, approval, steps }) => ({
       id,
       label,
@@ -158,13 +151,13 @@ export function nextDecisionOf(config: Config, { groups }: ReturnType<typeof inb
   return { asset, round, label: group.label, ...(model ? { model } : {}), pictures: newest ? [newest] : drawn };
 }
 
-function assetsAtStage(config: Config, id: string) {
-  const stage = pipelineOf(config.store, config.project).pipeline.stages.find((candidate) => candidate.id === id);
-  if (!stage) throw new Refused(404, `no stage ${id} in this project's pipeline`);
-  return { id, assets: assetsAtSteps(reportOf(config), stage.steps).map(({ asset }) => asset) };
+function assetsAtStep(config: Config, id: string) {
+  const assets = assetsAtSteps(reportOf(config), [id]).map(({ asset }) => asset);
+  if (!assets.length) throw new Refused(404, `no asset of this project has a step ${id}`);
+  return { id, assets };
 }
 
 export function graphAsked(config: Config, query: URLSearchParams) {
   const row = query.get("row");
-  return row === null ? workflowGraph(config) : assetsAtStage(config, row);
+  return row === null ? workflowGraph(config) : assetsAtStep(config, row);
 }

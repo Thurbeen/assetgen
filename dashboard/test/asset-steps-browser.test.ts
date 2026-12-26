@@ -22,17 +22,10 @@ const drawn = (step: string, state: string, words = state): Cell => ({
   next: false,
   says: `${step} ${words}`,
 });
-const recipeNext = (step: string): Cell => ({
-  step,
-  state: null,
-  next: true,
-  says: `${step} next in the recipe`,
-});
-
 const EXPECTED: Record<string, Cell[]> = {
   rug: [drawn("weave", "done")],
   scarf: [drawn("knit", "done"), drawn("felt", "waiting-for-you", "waiting for you")],
-  lantern: [drawn("concept", "done"), drawn("shape", "done"), recipeNext("winner")],
+  lantern: [drawn("concept", "done"), drawn("shape", "done")],
 };
 
 describe("Assets: an asset shows the steps of its own runs", {
@@ -84,7 +77,7 @@ describe("Assets: an asset shows the steps of its own runs", {
   }
 
   for (const viewport of [VIEWPORTS[0], PHONE]) {
-    test(`the tab of a step the pipeline does not name opens its files and its rerun at ${viewport.name}`, async () => {
+    test(`the tab of a step with any name opens its files and its rerun at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${page}?asset=scarf`, "document.querySelector('.asset-stages [data-stage=\"knit\"]')");
       await browser.evaluate(`document.querySelector('.asset-stages [data-stage="knit"]').click()`);
@@ -131,17 +124,6 @@ describe("Assets: an asset shows the steps of its own runs", {
         "document.querySelector('.asset-stage [data-failed-next] code')?.textContent ?? ''",
       ),
       "thurcast batch run glaze-1",
-    );
-  });
-
-  test("the next step in the recipe offers nothing to run, since no batch of the asset holds it", async () => {
-    await browser.viewport(VIEWPORTS[0]);
-    await browser.open(`${page}?asset=lantern&stage=winner`, "document.querySelector('.asset-step')");
-    assert.deepEqual(
-      await browser.evaluate(
-        `[document.querySelector('.asset-stages .is-next').matches('a, button'), document.querySelector('.asset-step').dataset.step]`,
-      ),
-      [false, "shape"],
     );
   });
 
