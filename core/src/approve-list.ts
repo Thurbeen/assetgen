@@ -23,6 +23,9 @@ import { fileIn, imagesToKeep } from "./bulk.ts";
 import { hashesOnDisk, whyNotToJudge } from "./files-as-made.ts";
 import { needsAPick } from "./needs-a-pick.ts";
 import { recordUnlessMoved, withReviewsLocked } from "./runner/reviews-lock.ts";
+import { type CopiesTakenBack, takeBackCopies } from "./undo-copies.ts";
+import type { Review } from "./documents.ts";
+import type { ReviewNote } from "./schema/review-notes.ts";
 import { type Outputs, seenValue } from "./seen.ts";
 import { readJson } from "./store.ts";
 import { versionsOf } from "./versions.ts";
@@ -274,7 +277,8 @@ function madeFrom(store: string, { asset, round, stage, outputs, at }: NotedRevi
   return trained && `the adapter round ${trained.asset} was queued with it`;
 }
 
-export type Undone = { withdrawn: { asset: string }[]; kept: LeftOut[]; not_recorded: LeftOut[] };
+type Withdrawn = { withdrawn: Review[]; kept: LeftOut[]; not_recorded: LeftOut[] };
+export type Undone = Omit<Withdrawn, "withdrawn"> & { withdrawn: { asset: string }[] } & CopiesTakenBack;
 
 const overwritten = (lost: { asset: string }[]): LeftOut[] =>
   lost.map(({ asset }) => ({ asset, reason: overwrittenIn("the reviews") }));
@@ -288,6 +292,15 @@ const namesOf = (entries: { asset: string }[]) => entries.map(({ asset }) => ({ 
 
 export function undoApprovals(store: string, call: string, by: string): Undone {
   const notes = readNotes(store).filter((note) => note.call === call);
+  const { withdrawn, ...undone } = withdrawApprovals(store, call, by, notes);
+  const withItsCopies = withdrawn.map((entry) => ({
+    ...entry,
+    copied: notes.find(isTheSameEntry(entry))?.copied ?? [],
+  }));
+  return { withdrawn: namesOf(withdrawn), ...undone, ...takeBackCopies(store, withItsCopies) };
+}
+
+function withdrawApprovals(store: string, call: string, by: string, notes: ReviewNote[]): Withdrawn {
   if (notes.length === 0) throw new Refusal(`no approval call ${call} is in this store; nothing changed`);
   const isOfTheCall = (entry: Parameters<typeof isTheSameEntry>[0]) => notes.some(isTheSameEntry(entry));
   const cutShort = withReviewsLocked(store, () => finishWithdrawal(store));
@@ -301,7 +314,7 @@ export function undoApprovals(store: string, call: string, by: string): Undone {
         const goes = judged.filter(({ reason }) => reason === undefined).map(({ entry }) => entry);
         const { withdrawn, lost } = goes.length ? withdrawReviews(store, goes, by) : { withdrawn: [], lost: [] };
         return {
-          withdrawn: namesOf([...finished, ...withdrawn]),
+          withdrawn: [...finished, ...withdrawn],
           kept: judged.flatMap(({ entry: { asset }, reason }) => (reason === undefined ? [] : [{ asset, reason }])),
           not_recorded: overwritten([...notFinished, ...lost]),
         };
@@ -315,7 +328,7 @@ export function undoApprovals(store: string, call: string, by: string): Undone {
     const { message: reason } = error;
     const rest = readReviews(store).filter((entry) => entry.call === call);
     return {
-      withdrawn: namesOf(finished),
+      withdrawn: finished,
       kept: rest.map(({ asset }) => ({ asset, reason })),
       not_recorded: overwritten(notFinished),
     };

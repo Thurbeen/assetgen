@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { approveListed, listToApprove, undoApprovals } from "../src/approve-list.ts";
+import { fileIn, useBulkRoot } from "../src/bulk.ts";
+import { recordReview } from "../src/runner/reviews.ts";
+import { justBeforeLock } from "./just-before-lock.ts";
+import { addBatch, batch, cli, makeWorld, stage } from "./runner/support.ts";
+
+process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "undo-copies-"));
+
+const BY = "owner, through session chat";
+const pictureOf = (asset: string) => `${asset}/concept/r1/one.png`;
+
+function storeWithABulkFolder(assets: string[]) {
+  const world = makeWorld();
+  const picture = stage("concept", { gate: "owner", params: { files: ["one.png"] } });
+  const { code, stderr } = addBatch(world, batch(world, "b1", assets, [picture]));
+  assert.equal(code, 0, stderr);
+  cli(world, "run");
+  const { store } = world;
+  const bulk = mkdtempSync(join(tmpdir(), "undo-copies-bulk-"));
+  for (const path of assets.map(pictureOf)) {
+    mkdirSync(dirname(join(bulk, path)), { recursive: true });
+    cpSync(join(store, path), join(bulk, path));
+    rmSync(join(store, path));
+  }
+  useBulkRoot(store, bulk);
+  return { store, bulk, isCopied: (asset: string) => existsSync(join(store, pictureOf(asset))) };
+}
+
+function approve(store: string, ...assets: string[]) {
+  const { listed } = listToApprove(store, { assets }, () => {});
+  return approveListed(store, { assets }, listed, { words: "yes, these", by: BY }, () => {});
+}
+
+const undo = (store: string, call: string) => undoApprovals(store, call, BY);
+
+test("an undo takes the pictures that its approval copied out of the project folder, and they still show", () => {
+  const { store, bulk, isCopied } = storeWithABulkFolder(["lantern", "anvil", "kettle"]);
+  const { call } = approve(store, "lantern", "anvil");
+  approve(store, "kettle");
+  assert.deepEqual(["lantern", "anvil", "kettle"].map(isCopied), [true, true, true]);
+  const { withdrawn, copies_removed, copies_left } = undo(store, call);
+  assert.equal(withdrawn.length, 2);
+  assert.deepEqual(copies_removed.toSorted(), ["anvil", "lantern"].map(pictureOf));
+  assert.deepEqual(copies_left, []);
+  assert.deepEqual(["lantern", "anvil", "kettle"].map(isCopied), [false, false, true]);
+  assert.equal(fileIn(store, pictureOf("lantern")), join(bulk, pictureOf("lantern")));
+});
+
+test("a picture that was in the project folder before the approval stays", () => {
+  const { store, bulk, isCopied } = storeWithABulkFolder(["lantern"]);
+  cpSync(join(bulk, pictureOf("lantern")), join(store, pictureOf("lantern")));
+  const { copies_removed } = undo(store, approve(store, "lantern").call);
+  assert.deepEqual([copies_removed, isCopied("lantern")], [[], true]);
+});
+
+test("a copy stays, with the reason, when it is not the same file as the one in the bulk folder", () => {
+  const changes: [string, (at: { store: string; bulk: string }, path: string) => void, RegExp][] = [
+    ["lantern", ({ store }, path) => writeFileSync(join(store, path), "edited by hand"), /it was changed/],
+    ["anvil", ({ bulk }, path) => rmSync(join(bulk, path)), /the bulk folder no longer has it/],
+    ["kettle", ({ bulk }, path) => writeFileSync(join(bulk, path), "drawn over"), /the bulk folder no longer has it/],
+  ];
+  for (const [asset, change, why] of changes) {
+    const at = storeWithABulkFolder([asset]);
+    const { call } = approve(at.store, asset);
+    change(at, pictureOf(asset));
+    const { withdrawn, copies_removed, copies_left } = undo(at.store, call);
+    assert.deepEqual([withdrawn, copies_removed, at.isCopied(asset)], [[{ asset }], [], true]);
+    assert.match(copies_left[0]?.reason ?? "", why);
+  }
+});
+
+test("without its bulk folder an undo removes nothing", () => {
+  const { store, isCopied } = storeWithABulkFolder(["lantern"]);
+  const { call } = approve(store, "lantern");
+  useBulkRoot(store, undefined);
+  const { copies_removed, copies_left } = undo(store, call);
+  assert.deepEqual([copies_removed, isCopied("lantern")], [[], true]);
+  assert.match(copies_left[0]?.reason ?? "", /no bulk folder is given/);
+});
+
+test("a picture approved again before its copy is removed keeps the copy", () => {
+  const { store, isCopied } = storeWithABulkFolder(["lantern"]);
+  const { call } = approve(store, "lantern");
+  const again = {
+    asset: "lantern",
+    round: "r1",
+    stage: "concept",
+    decision: "approved",
+    comment: "",
+    by: "owner",
+  } as const;
+  const { copies_removed } = justBeforeLock(
+    3,
+    () => recordReview(store, again),
+    () => undo(store, call),
+  );
+  assert.deepEqual([copies_removed, isCopied("lantern")], [[], true]);
+});

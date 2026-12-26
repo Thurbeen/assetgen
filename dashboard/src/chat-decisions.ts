@@ -162,11 +162,24 @@ export const CHAT_DECISIONS: Record<string, Command> = {
       );
       return { ...undone, ...written, ...stillWaiting(call) };
     },
-    line: ({ withdrawn, kept, not_recorded, ...left }: Undone & StillWaiting & WordsNotRecorded) =>
+    line: ({
+      withdrawn,
+      kept,
+      not_recorded,
+      copies_removed,
+      copies_left,
+      ...left
+    }: Undone & StillWaiting & WordsNotRecorded) =>
       [
         ...withdrawn.map(({ asset }) => `${asset}  approval withdrawn`),
         ...kept.map(({ asset, reason }) => `${asset}  still approved: ${reason}`),
         ...notRecordedLines(not_recorded),
+        ...(copies_removed.length
+          ? [
+              `${copies_removed.length} copied ${copies_removed.length === 1 ? "picture" : "pictures"} removed from the project folder; the bulk folder keeps them`,
+            ]
+          : []),
+        ...copies_left.map(({ reason }) => `the copy stays in the project folder: ${reason}`),
         ...wordsLost(left),
         waitNow(left),
       ].join("\n"),

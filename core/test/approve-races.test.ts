@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +8,7 @@ import { keepVersion } from "../src/current-version.ts";
 import { recordUnlessMoved } from "../src/runner/reviews-lock.ts";
 import { writeJsonAtomic } from "../src/runner/files.ts";
 import { readReviews } from "../src/runner/plan.ts";
+import { justBeforeLock } from "./just-before-lock.ts";
 import { addBatch, batch, cli, makeWorld, stage, type World } from "./runner/support.ts";
 
 process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "approve-races-"));
@@ -21,22 +21,6 @@ const model = (needs: string[] = []) => stage("game", { gate: "owner", needs, pa
 function add(world: World, name: string, stages: Parameters<typeof batch>[3]) {
   const { code, stderr } = addBatch(world, batch(world, name, ["lantern"], stages));
   assert.equal(code, 0, stderr);
-}
-
-function justBeforeLock<T>(nth: number, change: () => void, work: () => T): T {
-  const { exec } = DatabaseSync.prototype;
-  let locks = 0;
-  DatabaseSync.prototype.exec = function (sql) {
-    if (sql === "BEGIN EXCLUSIVE" && ++locks === nth) change();
-    return exec.call(this, sql);
-  };
-  try {
-    const result = work();
-    assert.ok(locks >= nth, `the lock was taken ${locks} times, so the change was not made`);
-    return result;
-  } finally {
-    DatabaseSync.prototype.exec = exec;
-  }
 }
 
 const approveAll = ({ store }: World) => {
