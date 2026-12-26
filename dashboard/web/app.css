@@ -5838,6 +5838,9 @@ html:has(.asset-view) {
   .asset-view .asset-hero:has(.version-row) > .asset-lit {
     flex-basis: min(300px, 60dvh);
   }
+  .asset-view .asset-hero:has(.version-row) > .turntable-slot {
+    flex-basis: 640px;
+  }
   .asset-bar .meta {
     flex: none;
   }

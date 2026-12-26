@@ -99,6 +99,7 @@ import {
   noResultText,
   pictureIn,
   settleVersionRow,
+  awaitsStill,
   showStillInLine,
   versionKeys,
   versionNow,
@@ -2710,26 +2711,25 @@ function picturesOfSteps(asset: string, drawn: ShownPicture[]): ShownPicture[] {
   return made.slice(0, MOST_PICTURES).map(({ path }) => ({ path, view: views.get(path) ?? viewIn(path) }));
 }
 
-function recordedStill(asset: string, { version, preview }: LineEntry): string | undefined {
-  const steps = shownVersions(asset)?.steps.get(version);
-  const isMissing = steps?.some(({ files }) =>
-    files.some(({ path, place }) => path === preview && place === "missing"),
-  );
+function recordedStill(asset: string, { version, preview, results }: LineEntry): string | undefined {
+  const steps = shownVersions(asset)?.steps.get(version) ?? [];
+  const files = [...results.flatMap(({ tries }) => tries), ...steps.flatMap((step) => step.files)];
+  const isMissing = files.some(({ path, place }) => path === preview && place === "missing");
   return isMissing ? undefined : (preview ?? undefined);
 }
 
 function versionPictures(asset: string, drawn: ShownPicture[]): { pictures: ShownPicture[]; first?: ShownPicture } {
   const entry = shownEntry(asset);
+  const isRead = shownVersions(asset)?.steps.has(entry?.version ?? 0) ?? false;
+  const known = isRead ? picturesOfSteps(asset, drawn) : drawn;
   const showsRender = shownType() === "2d" || finishedModel(asset) === undefined;
   const own = entry && pictureIn(entry, filters().get("picture"));
   const path = own ?? (entry && showsRender ? recordedStill(asset, entry) : undefined);
-  const known = shownVersions(asset)?.steps.has(entry?.version ?? 0) ? picturesOfSteps(asset, drawn) : drawn;
   if (!path) return { pictures: known };
   const first = known.find((picture) => picture.path === path);
   if (first) return { pictures: known, first };
   const ofLine = { path, view: viewIn(path) };
-  const isOfThisVersion = shownVersions(asset)?.steps.has(entry.version);
-  const others = isOfThisVersion ? known.filter(({ view }) => view !== ofLine.view) : [];
+  const others = isRead ? known.filter(({ view }) => view !== ofLine.view) : [];
   return { pictures: [ofLine, ...others].slice(0, MOST_PICTURES), first: ofLine };
 }
 
@@ -4423,6 +4423,7 @@ function connect() {
   source.onopen = () => {
     if (!state.live && state.lastUpdate) announcer.textContent = "Live updates are back.";
     state.live = true;
+    if (awaitsStill(galleryAsset() ?? "")) void loadAssetVersions(true);
   };
   source.onerror = () => {
     if (state.live) announcer.textContent = "Live updates stopped. Reconnecting.";

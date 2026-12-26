@@ -88,6 +88,12 @@ export function showStillInLine(model: string, { address, tag, shows, says }: Mo
   drawn.says = says ?? undefined;
 }
 
+const isBeingDrawn = ({ small }: Try) =>
+  small?.shows === "picture" && new URL(small.address, location.href).searchParams.has("from");
+
+export const awaitsStill = (asset: string) =>
+  lineOf(asset)?.versions.some(({ results }) => results.some(({ tries }) => tries.some(isBeingDrawn))) ?? false;
+
 const isHere = ({ place }: Try) => place !== "missing";
 const triesOf = ({ results }: LineEntry, kind: Result["kind"]) =>
   results.find((result) => result.kind === kind)?.tries.filter(isHere) ?? [];

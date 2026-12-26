@@ -3,8 +3,13 @@ import type { ChildProcess } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
+import { REMADE, addRemadeAsset, standInBlender, storeOfModels, type StandInBlender } from "./model-store.ts";
+import { answer, fileOf, type Side } from "./command-support.ts";
+import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
+import { batch, stage } from "../../core/test/runner/support.ts";
 import { GLASS, HANDLE, MANY, RENT_IT, storeOfVersions } from "./version-store.ts";
 
 const chromium = findChromium();
@@ -95,7 +100,11 @@ describe("Assets: the row of versions under the picture", {
         ],
       );
       assert.equal(drawn[3]?.preview, "no result");
-      assert.match(drawn[4]?.preview ?? "", /game\/final-5\/still\.png\?w=160/);
+      assert.match(drawn[4]?.preview ?? "", /picture\/r2\/front\.png\?w=160/);
+      assert.match(
+        await browser.evaluate("document.querySelector('.version-entry.is-current .preview-says').textContent"),
+        /^The picture, not the model: /,
+      );
       const layout = await browser.evaluate<Record<string, boolean>>(`(() => {
         const row = ${ROW}.getBoundingClientRect();
         const list = document.querySelector('.version-list');
@@ -289,6 +298,7 @@ describe("Assets: the row of versions under the picture", {
     await browser.key(" ");
     await browser.until(`${VIEW}.dataset.drawing === 'false'`, "Space to stop it");
     const moment = "document.querySelector('.mv-moment input').value";
+    await browser.key(",");
     const at = await browser.evaluate<string>(moment);
     await browser.key(".");
     assert.notEqual(await browser.evaluate(moment), at);
@@ -309,6 +319,12 @@ describe("Assets: the row of versions under the picture", {
     await browser.until(ROW, "the asset again");
     await browser.key("Escape");
     await browser.until("!document.querySelector('.asset-view')", "the list");
+  });
+
+  test("a model keeps a stage of 300 px above the row on a phone", async () => {
+    await open(PHONE, "type=3d&asset=lantern", `${isShown(5)} && ${LOADED}`);
+    const height = await browser.evaluate<number>("document.querySelector('.mv-stage').getBoundingClientRect().height");
+    assert.ok(height >= 300, `the stage is ${height} px high`);
   });
 
   test("tries stand inside their version, and each one opens large", async () => {
@@ -397,8 +413,115 @@ describe("Assets: the row of versions under the picture", {
     await browser.until(isShown(1), "the oldest");
     const drawn = await previews();
     assert.equal(new Set(drawn.map(({ url }) => url)).size, drawn.length, "each once");
-    assert.equal(drawn.length, MANY - 2, "one for each version with a result");
+    const shown = await browser.evaluate(
+      "new Set([...document.querySelectorAll('.version-preview img')].map((e) => e.dataset.src)).size",
+    );
+    assert.equal(drawn.length, shown, "one for each picture of the row");
     const bytes = drawn.reduce((sum, each) => sum + each.bytes, 0);
     assert.ok(bytes <= 1.6 * 1024 * 1024, `${bytes} bytes`);
   });
+});
+
+type Assets = Parameters<typeof batch>[2];
+
+function runBatch(at: Side, round: string, asset: Assets[number], stages: Parameters<typeof batch>[3]) {
+  answer(at, "batch", "add", fileOf("batch.json", batch(at.world, round, [asset], stages, { round })));
+  answer(at, "batch", "run", round);
+}
+
+const LATE_CONNECTION = `{
+  const Live = window.EventSource;
+  window.EventSource = class extends EventTarget {
+    constructor(address) {
+      super();
+      window.goLive = () => {
+        const live = new Live(address);
+        live.onopen = () => this.onopen?.();
+      };
+    }
+    close() {}
+  };
+}`;
+
+describe("Assets: what a model and a state that asks nothing show in the row", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let browser: Browser;
+  let dashboard: { server: ChildProcess; base: string };
+  let blender: StandInBlender;
+  let at: Side;
+  let assets: string;
+  const entry = (version: number) => `document.querySelector('.version-entry[data-version="${version}"]')`;
+  const says = (version: number) => `(${entry(version)}.querySelector('.preview-says')?.textContent ?? '')`;
+  const small = (version: number) =>
+    `decodeURIComponent(${entry(version)}.querySelector('.version-preview img')?.src ?? '')`;
+
+  before(async () => {
+    blender = standInBlender();
+    at = await storeOfModels(blender);
+    await addRemadeAsset(at);
+    for (const seed of [1, 2]) {
+      const picture = stage("picture", { gate: "owner", params: { seed, files: ["front.png"] } });
+      runBatch(at, `jug-${seed}`, "jug", [picture]);
+    }
+    dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
+    assets = `${dashboard.base}/p/demo/assets`;
+    browser = await Browser.launch(chromium as string, { webgl: true });
+  });
+
+  after(async () => {
+    blender?.release();
+    await browser?.close();
+    dashboard?.server.kill();
+  });
+
+  test("a model shows the picture it was made from with the words of the line, then its still", async () => {
+    blender.hold();
+    await browser.viewport(LAPTOP);
+    await browser.open(`${assets}?type=3d&asset=${REMADE}`, `${ROW} && ${small(1)}`);
+    assert.equal(await browser.evaluate(says(1)), "The picture, not the model yet");
+    blender.release();
+    await browser.until(`${small(1)}.includes('&still=') && ${says(1)} === ''`, "the still of Version 1", 20_000);
+    assert.equal(await browser.evaluate(`Boolean(${entry(1)}.querySelector('.version-preview .model-still'))`), true);
+  });
+
+  test("a still that is ready before the live connection opens shows once it does", async () => {
+    blender.hold();
+    const outside = scratchFolder();
+    for (const shift of [31, 32]) {
+      const picture = writePng(outside, `lamp-${shift}`, 48, 48, (x, y) => [x * 5, shift, y * 5, 255]);
+      const mesh = await writeGlb(outside, `lamp-${shift}`, [cube()], { translation: [shift, 0, 0] });
+      const params = { concept: { copies: { "concept.png": picture } }, dense: { copies: { "mesh.glb": mesh } } };
+      const steps = [stage("concept"), stage("dense", { needs: ["concept"] })];
+      runBatch(at, `lamp-${shift}`, { id: "late-lamp", kind: "prop", params }, steps);
+    }
+    await browser.viewport(LAPTOP);
+    const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: LATE_CONNECTION,
+    });
+    await browser.open(`${assets}?type=3d&asset=late-lamp`, `${ROW} && ${small(1)} && Boolean(window.goLive)`);
+    assert.equal(await browser.evaluate(says(1)), "The picture, not the model yet");
+    blender.release();
+    const isMade = async () =>
+      (await (await fetch(`${dashboard.base}/p/demo/api/asset-versions?asset=late-lamp`)).text()).includes("&still=");
+    for (let tries = 0; tries < 200 && !(await isMade()); tries += 1) await pause(100);
+    assert.ok(await isMade(), "the still is made");
+    assert.equal(await browser.evaluate(says(1)), "The picture, not the model yet");
+    await browser.evaluate("window.goLive()");
+    await browser.until(`${small(1)}.includes('&still=') && ${says(1)} === ''`, "the still of Version 1");
+    await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  });
+
+  for (const viewport of BOTH)
+    test(`a version that a newer one replaced says so in full, inside its entry, at ${viewport.name}`, async () => {
+      await browser.viewport(viewport);
+      await browser.open(`${assets}?type=2d&asset=jug&version=1`, `${ROW} && ${SHOWN} === 'Version 1'`);
+      const state = `${entry(1)}.querySelector('.version-state')`;
+      assert.equal(await browser.evaluate(`${state}.textContent`), "replaced by Version 2");
+      assert.equal((await browser.evaluate<Record<string, string>>(READING)).State, "replaced by Version 2");
+      assert.equal(await browser.evaluate(`${entry(2)}.querySelector('.version-state').textContent`), "checked");
+      const box = `((state, entry) => state.right <= entry.right && state.width > 0)(${state}.getBoundingClientRect(), ${entry(1)}.getBoundingClientRect())`;
+      assert.equal(await browser.evaluate(box), true);
+      assert.equal(await browser.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
+    });
 });
