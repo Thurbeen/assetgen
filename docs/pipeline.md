@@ -108,7 +108,7 @@ Review asks only for the newest version of an asset that has a result: the newes
 
 ### Batch titles
 
-People read a batch by its title: the one given with `--title`, else one made from its steps and assets each time it is read, such as `Picture for 28 assets` or `Shape, Reduce for lantern`. Equal titles are told apart by the date, then by a number (`core/src/runner/titles.ts`). The JSON of the reports has `title` beside `name`, and every command that takes a batch accepts either.
+People read a batch by its title: the one given with `--title`, else one made from its steps and assets each time it is read, such as `Picture for 28 assets` or `Shape, Reduce for lantern`. Equal titles are told apart by the date, then by a number. The date is the UTC day on every machine, because a command takes the title as the name of the batch (`core/src/runner/titles.ts`). The JSON of the reports has `title` beside `name`, and every command that takes a batch accepts either.
 
 ### Plug in a new step
 
