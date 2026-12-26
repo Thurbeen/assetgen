@@ -277,6 +277,46 @@ describe("Review counts from the store and lists what is decided and what failed
     );
   });
 
+  test("a redo whose connection broke stops only its own image, and is recorded once when tried again", async () => {
+    await browser.open(page(listed("decided")), ROWS);
+    const before = entries().length;
+    await browser.evaluate(`(() => {
+      const real = window.fetch;
+      window.clicks = [];
+      window.fetch = (url, options) => {
+        if (options?.method !== "POST" || !String(url).endsWith("/api/stage-reviews")) return real(url, options);
+        window.clicks.push(options.headers["Decision-Id"]);
+        const answer = real(url, options);
+        return window.clicks.length > 1 ? answer : answer.then(() => Promise.reject(new TypeError("offline")));
+      };
+    })()`);
+    const image = row(APPROVED_IN_A_CHAT);
+    await browser.clickAt(`${image} ${action("decided-redo")}`);
+    await browser.type("Shorter legs");
+    await browser.clickAt(`${image} ${action("decided-redo")}`);
+    await browser.confirm("the redo");
+    await browser.until(`document.querySelector('${image} .unanswered')`, "the words beside the image");
+    await browser.clickAt(`${image} textarea`);
+    await browser.type(" and a round seat");
+    await browser.clickAt(`${action("review-show")}[data-show="waiting"]`);
+    await browser.until("document.querySelector('.rv-tile img')", "the images that wait");
+    await browser.clickAt(`.rv-tile[data-asset="${WAITING[0]}"]`);
+    await browser.key("a");
+    await browser.until("document.querySelector('[data-held]')", "the approval of another image");
+    await browser.evaluate("document.querySelector('[data-held] button').click()");
+    await browser.clickAt(`${action("review-show")}[data-show="decided"]`);
+    await browser.until(`document.querySelector('${image} .unanswered')`, "the words again");
+    await browser.clickAt(`${image} ${action("send-again")}`);
+    await browser.until("/and was not sent/.test(document.querySelector('.toasts').textContent)", "the added words");
+    assert.match(
+      await browser.evaluate<string>("document.querySelector('.toasts').textContent"),
+      /Shorter legs and a round seat/,
+    );
+    assert.equal(entries().length, before + 1);
+    assert.equal(entries().at(-1)?.comment, "Shorter legs");
+    assert.equal(await browser.evaluate("window.clicks.length === 2 && new Set(window.clicks).size"), 1);
+  });
+
   test("the counts move when a decision is written, here and in another browser", async () => {
     await browser.open(page("/review"), "document.querySelector('.rv-tile img')");
     await browser.clickAt(`.rv-tile[data-asset="${WAITING[0]}"]`);

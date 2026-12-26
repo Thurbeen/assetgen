@@ -304,8 +304,22 @@ describe("gate 1 after the designs were drawn again", () => {
       }))()`);
       assert.deepEqual(seen.picks, ["r1-2/1", "r1-2/2", "r1-2/3", "r1/1", "r1/2", "r1/3"]);
       assert.deepEqual(seen.labels, ["Round r1-2, the newest · 3 designs", "Round r1 · 3 designs"]);
+      await browser.evaluate(`{
+        const real = window.fetch;
+        window.clicks = [];
+        window.fetch = (url, options) => {
+          if (options?.method !== "POST" || !String(url).endsWith("/api/designs/pick")) return real(url, options);
+          window.clicks.push(options.headers["Decision-Id"]);
+          return window.clicks.length > 1 ? real(url, options) : Promise.reject(new TypeError("offline"));
+        };
+      }`);
       await browser.evaluate(`document.querySelector('${buttons}[data-round="r1-2"][data-design="2"]').click()`);
       await browser.confirm("the pick");
+      const again = "document.querySelector('.inbox-detail [data-asset=vase] .unanswered button')";
+      await browser.until(again, "the words beside the designs");
+      assert.equal(await browser.evaluate(`document.querySelectorAll('${buttons}:not(:disabled)').length`), 0);
+      await browser.evaluate(`${again}.click()`);
+      assert.equal(await browser.evaluate("window.clicks.length === 2 && new Set(window.clicks).size"), 1);
       for (let i = 0; pinnedOf("vase").length === 0 && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
       assert.deepEqual(pinnedOf("vase"), ["preview/r1-2/design-2.png"]);
     } finally {

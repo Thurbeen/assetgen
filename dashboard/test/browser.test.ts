@@ -951,6 +951,10 @@ describe("thurcast dashboard in a browser", {
     }`);
     await comment("");
     assert.match(await browser.evaluate<string>(TOASTS), /rusted_gate is still being recorded/);
+    for (const typed of ["a wider basex", "a wider base"])
+      await browser.evaluate(
+        `${COMMENT_BOX}.value = ${JSON.stringify(typed)}; ${COMMENT_BOX}.dispatchEvent(new Event("input", { bubbles: true }))`,
+      );
     await browser.evaluate("window.answerNow()");
     await browser.until("window.sent.length", "the first comment to be recorded");
     await sleep(500);
