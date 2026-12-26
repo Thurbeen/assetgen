@@ -28,6 +28,7 @@ import { PIPELINE } from "./runner/queue.ts";
 import { queueAsRun } from "./runner/stage-settings.ts";
 import { batchTitles } from "./runner/titles.ts";
 import type { Batch, BatchState, Gate, QueueEntry } from "./runner/schema.ts";
+import { runnerSeenSince, type WhatIsAlive, whyCutShort } from "./runner/cut-short.ts";
 import type { RentalWait } from "./rental/schema.ts";
 import { readWaits } from "./rental/waiting.ts";
 import { type RentalInstance, type RentalsReport, rentalsReport } from "./rentals-report.ts";
@@ -89,6 +90,7 @@ export type Step = {
   progress?: StepProgress;
   ahead?: number;
   slots?: number;
+  cut_short?: string;
 };
 
 export type Run = {
@@ -150,6 +152,7 @@ function previewRoundsOf(asset: string, manifest: Manifest | undefined): Preview
 }
 
 type Context = {
+  alive: WhatIsAlive;
   events: RecordedEvent[];
   reviews: Review[];
   findings: ReturnType<typeof readFindings>["findings"];
@@ -291,9 +294,12 @@ function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context:
     return { ...base, ...empty, ...known, state: "stopped", detail: `stopped: ${previous.stop?.reason ?? ""}` };
   const elsewhere =
     previous?.state === "running" ? ranByAnotherBatch(context.events, jobKey, plan.batch.name) : undefined;
-  if (elsewhere)
+  const cutShort = previous && whyCutShort(previous, plan, context.alive);
+  if (cutShort && !elsewhere)
+    return { ...base, ...empty, ...known, state: "stopped", detail: cutShort, cut_short: cutShort };
+  if (elsewhere && !cutShort)
     return { ...base, ...empty, round: plan.round, state: "queued", detail: `running in batch ${elsewhere}` };
-  if (previous?.state === "running") {
+  if (previous?.state === "running" && !cutShort) {
     const progress = jobKey ? readProgress(context.store, jobKey) : undefined;
     return { ...base, ...empty, ...known, state: "running", detail: "running", ...(progress ? { progress } : {}) };
   }
@@ -458,6 +464,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
       assets: [],
       rentals,
     };
+  const runnerWorked = runnerSeenSince(store);
   const entries = queueAsRun(store);
   const refusals = new Map(entries.map((entry) => [entry, entryProblems(store, entry.batch).join("; ")]));
   const manifests = loadManifests(
@@ -476,6 +483,7 @@ function readSteps(store: string, now: number, live: LiveSources): StepsReport {
     findings: readFindings(store).findings,
     notes: new Map([...decisions].map(([record, decision]) => [record, decision.note])),
     rentals: rentals.instances,
+    alive: { runnerWorks: runnerWorked(), machines: rentals.instances },
     ahead: queuePositions(entries, plansByEntry),
   };
   const titles = batchTitles(entries);

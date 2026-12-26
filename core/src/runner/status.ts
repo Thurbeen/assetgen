@@ -3,6 +3,9 @@ import { type RecordedEvent, ranByAnotherBatch, readEvents } from "./journal.ts"
 import { readQueue } from "./queue.ts";
 import type { BatchState, QueueEntry } from "./schema.ts";
 import { batchTitles } from "./titles.ts";
+import { runnerSeenSince, type WhatIsAlive, whyCutShort } from "./cut-short.ts";
+import { rentalsReport } from "../rentals-report.ts";
+import { startOf } from "../standing.ts";
 
 export type StageStatus = {
   stage: string;
@@ -50,6 +53,7 @@ function stageStatus(
   plan: StagePlan,
   noteOf: (plan: StagePlan) => string | undefined,
   events: RecordedEvent[],
+  alive: WhatIsAlive,
 ): StageStatus {
   const note = noteOf(plan);
   const noted = note ? { note } : {};
@@ -84,8 +88,17 @@ function stageStatus(
     };
   const elsewhere =
     previous?.state === "running" ? ranByAnotherBatch(events, previous.job_key, plan.batch.name) : undefined;
-  if (elsewhere) return { stage: plan.stage, state: "queued", note: `running in batch ${elsewhere}` };
-  if (previous?.state === "running")
+  const cutShort = previous && whyCutShort(previous, plan, alive);
+  if (cutShort && !elsewhere)
+    return {
+      stage: plan.stage,
+      state: "stopped",
+      round: plan.round,
+      job_key: previous.job_key,
+      note: `${cutShort}; next: ${startOf(plan.batch.name)}`,
+    };
+  if (elsewhere && !cutShort) return { stage: plan.stage, state: "queued", note: `running in batch ${elsewhere}` };
+  if (previous?.state === "running" && !cutShort)
     return { stage: plan.stage, state: "running", round: plan.round, job_key: previous.job_key };
   return {
     stage: plan.stage,
@@ -95,6 +108,8 @@ function stageStatus(
 }
 
 export function statusReport(store: string): StatusReport {
+  const runnerWorked = runnerSeenSince(store);
+  const { instances: machines } = rentalsReport(store);
   const entries = readQueue(store);
   const refusals = new Map(entries.map((entry) => [entry, entryProblems(store, entry.batch).join("; ")]));
   const manifests = loadManifests(
@@ -104,6 +119,7 @@ export function statusReport(store: string): StatusReport {
   const { decisions } = applyReviews(store, manifests, readReviews(store));
   const noteOf = (plan: StagePlan) => (plan.kind === "done" ? decisions.get(plan.record)?.note : undefined);
   const events = readEvents(store);
+  const alive = { runnerWorks: runnerWorked(), machines };
   const titles = batchTitles(entries);
   return {
     store,
@@ -118,7 +134,7 @@ export function statusReport(store: string): StatusReport {
         ...(entry.stop ? { stop: entry.stop } : {}),
         assets: entry.batch.assets.map(({ id }) => ({
           id,
-          stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf, events)),
+          stages: plans.filter((plan) => plan.asset === id).map((plan) => stageStatus(plan, noteOf, events, alive)),
         })),
       };
     }),

@@ -132,7 +132,9 @@ With a bulk root, new outputs go to `<bulk root>/<asset>/<stage>/<round>/<file>`
 
 ## Stopping a batch
 
-A worker or runner killed by hand leaves its stages `running`. `stop` records that:
+A worker or runner killed by hand leaves its stages `running` in the manifest. The status and the pages do not repeat that: such a stage reads `stopped, not finished` once no runner holds the store, or once its rented machine is deleted, and the next `run` makes it. This is worked out on each read and changes no file. One case is missed: a stage of this computer left by a killed runner reads as running again while a later run works on something else.
+
+`stop` records that a batch is not to go on:
 
 ```sh
 node src/cli.ts stop --batch turns-1 --reason "the card is needed for something else" --store ~/assets

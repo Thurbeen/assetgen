@@ -8,7 +8,7 @@
 | `waiting for you` | a decision of the person, with the command that records it, or `on the page: no command yet` | show the pictures, ask, then run that command; without a command, tell the person where it waits |
 | `waiting for a machine` | the provider has no machine of that type free; the run asks again by itself and nothing is charged | wait, or tell the person |
 | `failed` | a stage ended with an error, or its check did not pass; the reason is on the next line | read it; fix the cause when it names one; then run the `next:` command |
-| `ready to start` | a batch has jobs that can start | the `next:` command; while another run works there is none: wait for that run |
+| `ready to start` | a batch has jobs that can start | the `next:` command; while another run works, wait for that run first. `stopped, not finished` on the line: its runner ended or its machine was deleted while a stage ran |
 | `on hold` | a batch waits on something, named on the line: it was queued with `--hold`, or a person set a hold after a stage | fix what the line names; `thurcast batch resume BATCH` only when asked, since later stages may rent |
 | `stopped` | the batch was stopped, by a person or by a new pick; the reason is on the line | `thurcast batch resume BATCH` only when asked |
 | `refused` | the batch cannot run, or the provider refused its machine; the reason is on the line | report the reason; when its cause is gone, run the `next:` command |
