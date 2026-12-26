@@ -319,7 +319,8 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
   };
 }
 
-const WITHOUT_ITS_END = new Set<VersionState>(["running", "failed", "stopped"]);
+const ENDED_WITHOUT_ITS_RESULT = new Set<VersionState>(["failed", "stopped"]);
+const WITHOUT_ITS_END = new Set<VersionState>([...ENDED_WITHOUT_ITS_RESULT, "running"]);
 
 export function currentVersion(entries: Pick<LineEntry, "version" | "state" | "results">[]): number | null {
   const withResult = entries.filter(({ results }) => results.length > 0);
@@ -341,8 +342,6 @@ export function currentModel(manifest: Manifest, recorded = versionsOf(manifest)
   const model = versions.find(({ version }) => version === current)?.models.at(-1);
   return model === undefined ? null : `${manifest.id}/${model}`;
 }
-
-const ENDED_WITHOUT_ITS_RESULT = new Set<VersionState>(["failed", "stopped"]);
 
 export const hasItsResult = (asset: string, step: VersionStep): boolean =>
   !ENDED_WITHOUT_ITS_RESULT.has(stateOf([step])) && resultsOf(asset, [step]).length > 0;
