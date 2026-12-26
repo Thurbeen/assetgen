@@ -361,7 +361,7 @@ async function queuedText({ assets = [], batches = [] }: Answer, mayStart: boole
   const warnings = batches.flatMap(({ warning }) => (warning ? [` ${warning}.`] : [])).join("");
   const held = batches.filter(({ state }) => state === "on hold");
   if (held.length) {
-    const others = batches.length > held.length ? " The rest is queued and starts with your next run." : "";
+    const others = batches.length > held.length ? " The rest is queued: start it from Activity." : "";
     return {
       said: `${versions}: on hold as “${held[0]?.title}”. Nothing is rented until you release it on Activity and start a run.${others}${warnings}`,
       opens: "activity",

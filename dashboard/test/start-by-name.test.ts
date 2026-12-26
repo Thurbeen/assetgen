@@ -230,6 +230,15 @@ for (const { name, run } of COMMAND_LINES) {
     for (const { rents, problem } of rows) assert.equal(/bulk folder/.test(problem ?? ""), rents);
   });
 
+  test(`${name} leaves out a finished rented batch when rentals are off, and names one with work left`, async (t) => {
+    const at = await fiveReadyBatches(t);
+    assert.equal(run(at, ...(name.startsWith("thurcast") ? ["kettle-1"] : ["--batch", "kettle-1"])).code, 0);
+    writeSettings(at.world, { ...enabled(at.provider), enabled: false });
+    const rentedIn = (rows: Ready[]) => rows.filter(({ rents }) => rents).map(({ batch: listedName }) => listedName);
+    assert.deepEqual(rentedIn(parsed<Listed>(run(at, "--json")).ready), ["barrel-1"]);
+    assert.deepEqual(rentedIn(parsed<Ran>(run(at, "--all", "--json")).left), ["barrel-1"]);
+  });
+
   test(`${name} without a batch does not count a batch that is refused as ready`, async (t) => {
     const at = await fiveReadyBatches(t);
     mkdirSync(join(at.world.store, "anvil"), { recursive: true });

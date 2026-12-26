@@ -5863,7 +5863,7 @@ async function copyStartCommands(target: HTMLElement) {
   if (holder && !holder.closest("dialog")?.querySelector(".start-run-commands"))
     holder.insertAdjacentHTML(
       "afterend",
-      `<p class="note">List the assets in a batch file, queue it, then run every job that can start.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
+      `<p class="note">List the assets in a batch file, queue it, then start it by its name. With --all, every batch that rents nothing starts.</p><pre class="mono start-run-commands">${esc(doors.cli)}</pre>`,
     );
   if (!window.isSecureContext || !navigator.clipboard) return;
   const copied = await navigator.clipboard.writeText(doors.cli).then(
