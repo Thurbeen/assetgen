@@ -1,4 +1,4 @@
-import { type Origin, attachedTo, shownOn } from "../../core/src/attached.ts";
+import { type Origin, attachedTo, type ShownOn, shownOn } from "../../core/src/attached.ts";
 import { type Place, placeOf } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { keptVersion } from "../../core/src/current-version.ts";
@@ -42,7 +42,8 @@ export type AttachedEntry = AttachedResult & {
 export type AssetLine = Omit<VersionLine, "versions"> & {
   versions: PlacedEntry[];
   attached: AttachedEntry[];
-  shown_on: { asset: string; version: number }[];
+  shown_on: ShownOn[];
+  attached_not_read?: string;
 };
 
 type Placing = {
@@ -166,13 +167,23 @@ function attachedEntries(scope: Scope, asset: string, versions: UnmovedEntry[]):
     }));
 }
 
+type Links = Pick<AssetLine, "attached" | "shown_on" | "attached_not_read">;
+
+function linksOf(scope: Scope, asset: string, versions: UnmovedEntry[]): Links {
+  try {
+    return { attached: attachedEntries(scope, asset, versions), shown_on: shownOn(storeOf(scope), asset) };
+  } catch (error) {
+    if (error instanceof ContractError) return { attached: [], shown_on: [], attached_not_read: error.message };
+    throw error;
+  }
+}
+
 export const assetLine = (scope: Scope, asset: string): AssetLine =>
   refusedInWords(() => {
     const { line, entries, placing } = placedLine(scope, asset);
     return {
       ...line,
       versions: withWhatMoved(entries, placing),
-      attached: attachedEntries(scope, asset, entries),
-      shown_on: shownOn(storeOf(scope), asset),
+      ...linksOf(scope, asset, entries),
     };
   });

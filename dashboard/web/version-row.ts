@@ -98,7 +98,8 @@ export type AssetLine = {
   kept_version?: { version: number; kept_at: string; kept_by: string; session?: string };
   versions: LineEntry[];
   attached: AttachedEntry[];
-  shown_on: { asset: string; version: number }[];
+  shown_on: { asset: string; version: number; attached_at: string }[];
+  attached_not_read?: string;
 };
 export type AttachedEntry = {
   from: string;
@@ -733,7 +734,7 @@ function bringIntoView(row: HTMLElement, list: HTMLElement) {
 export function settleVersionRow() {
   const row = rowOnPage();
   const list = row && listIn(row);
-  if (!row?.closest(".asset-hero")) forgetTheQuestion();
+  if (!row?.querySelector("#current-question")) forgetTheQuestion();
   if (!row || !list) {
     previews?.disconnect();
     placedAt = undefined;

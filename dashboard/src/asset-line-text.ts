@@ -155,6 +155,7 @@ export function assetLineText({
   versions,
   attached,
   shown_on,
+  attached_not_read,
   sheet,
 }: AssetLine & { sheet: string }): string {
   if (!versions.length && !attached.length) return `${asset}: nothing has run for it yet`;
@@ -170,6 +171,7 @@ export function assetLineText({
       current === null ? "no version has a result" : `current: Version ${current} (${whyCurrent})`,
     ),
     ...(shown_on.length ? [`also shown on ${[...new Set(shown_on.map((each) => each.asset))].join(", ")}`] : []),
+    ...(attached_not_read ? [`attached results not read: ${attached_not_read}`] : []),
     ...attachedAfter(null),
     ...versions.flatMap((entry) => [...entryLines(entry), ...attachedAfter(entry.version)]),
     ...(current === null ? [] : [`Sheet of every version: ${sheet}`]),

@@ -179,6 +179,85 @@ describe("Assets: a result made under another name on the line of an asset", {
     assert.deepEqual(left, untouched);
   });
 
+  test("a question that was left is closed when its entry is shown again", async () => {
+    const isAt = (version: number) => `${SHOWN}?.dataset.version === '${version}'`;
+    await openAttached();
+    await press("Detach");
+    await browser.until("document.querySelector('#detach-question')", "the question");
+    await browser.key("n");
+    await browser.until(isAt(3), "Version 3");
+    await press("Make Version 3 current…");
+    await browser.until("document.querySelector('#current-question')", "the other question");
+    await browser.key("p");
+    await browser.until(IS_ATTACHED_SHOWN, "the attached result again");
+    assert.equal(await browser.evaluate("document.querySelector('#detach-question')"), null);
+    await browser.key("n");
+    await browser.until(isAt(3), "Version 3 again");
+    assert.equal(await browser.evaluate("document.querySelector('#current-question')"), null);
+  });
+
+  test("a refused detach is told also after the person moved on", async () => {
+    await openAttached();
+    await browser.evaluate(`(() => {
+      const send = window.fetch;
+      window.fetch = async (address, options) => {
+        if (!String(address?.url ?? address).includes('/api/asset-detach')) return send(address, options);
+        await new Promise((resolve) => { window.answerDetach = resolve; });
+        return new Response(JSON.stringify({ error: 'the link is busy' }), { status: 409 });
+      };
+    })()`);
+    await press("Detach");
+    await press("Detach it");
+    await browser.until("window.answerDetach", "the detach to be sent");
+    await browser.key("n");
+    await browser.until(`${SHOWN}?.dataset.version === '3'`, "Version 3");
+    await browser.evaluate("window.answerDetach()");
+    await browser.until("document.body.textContent.includes('the link is busy')", "the refusal");
+    assert.equal(await browser.evaluate(`${SHOWN}?.dataset.version`), "3");
+  });
+
+  test("an attached result that cannot be read is not offered in compare", async () => {
+    saveAttached(at.world.store, "lantern", [{ ...link, version: 9 }]);
+    const entry = "document.querySelector('.asset-compare .version-entry.is-attached a')";
+    await open(LAPTOP, "type=2d&asset=lantern&compare=2-3", entry);
+    assert.deepEqual(
+      await browser.evaluate(
+        `[${entry}.getAttribute('aria-disabled'), ${entry}.hasAttribute('href'), ${entry}.hasAttribute('data-shift-href')]`,
+      ),
+      ["true", false, false],
+    );
+  });
+
+  test("a comparison whose attached result is detached elsewhere says so and keeps its choice", async () => {
+    const right = "document.querySelector('#compare-b')?.value";
+    await open(
+      LAPTOP,
+      `type=2d&asset=lantern&compare=${encodeURIComponent(`2-${ORIGIN}`)}`,
+      `${right} === '${ORIGIN}'`,
+    );
+    saveAttached(at.world.store, "lantern", []);
+    await browser.until(
+      "document.querySelector('.asset-compare [role=alert]')?.textContent.includes('is not attached to lantern')",
+      "the notice",
+      LIVE_UPDATE_MS,
+    );
+    assert.equal(await browser.evaluate(right), ORIGIN);
+  });
+
+  test("the open origin shows each asset it is also shown on once, without a reload", async () => {
+    const also = "document.querySelector('.also-shown')?.textContent";
+    saveAttached(at.world.store, "lantern", []);
+    await open(LAPTOP, "type=2d&asset=anvil", `${SHOWN} && !${also}`);
+    saveAttached(at.world.store, "lantern", [
+      { ...link, from: "anvil" },
+      { ...link, from: "anvil", version: 2 },
+    ]);
+    await browser.until(also, "where it is also shown", LIVE_UPDATE_MS);
+    assert.equal(await browser.evaluate(also), "Also shown on lantern");
+    saveAttached(at.world.store, "lantern", []);
+    await browser.until(`!${also}`, "the note to go", LIVE_UPDATE_MS);
+  });
+
   test("its own asset says where it is also shown, and leads there and back", async () => {
     await openAttached();
     await press(`Open ${STYLE_TEST}`);

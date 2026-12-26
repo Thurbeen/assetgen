@@ -85,7 +85,7 @@ import {
   tickBox,
   tickedBar,
 } from "./regenerate.ts";
-import { attachedReading, closeDetachQuestion, initAttached } from "./attached.ts";
+import { attachedReading, closeDetachQuestion, initAttached, settleDetachQuestion } from "./attached.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage } from "./ideas.ts";
@@ -985,7 +985,8 @@ async function loadAssetVersions(force: boolean) {
     pair && loadComparison(wanted, pair, force, getJson).then(renderIfOpen),
   ]);
   if (galleryAsset() !== wanted) return;
-  if (lineMissesAChoice()) await loadLine(wanted, true, getJson);
+  if (lineMissesAChoice())
+    await Promise.all([loadLine(wanted, true, getJson), pair && loadComparison(wanted, pair, true, getJson)]);
   const shown = shownNumber(wanted);
   if (galleryAsset() === wanted && isRecorded(wanted, shown)) await loadVersions(wanted, shown, false, getJson);
   renderIfOpen();
@@ -1003,7 +1004,7 @@ function lineMissesAChoice(): boolean {
   const isShown =
     kept === line.kept_version?.kept_at &&
     attached.toSorted().join() ===
-      line.attached
+      [...line.attached, ...line.shown_on]
         .map(({ attached_at }) => attached_at)
         .toSorted()
         .join();
@@ -1648,6 +1649,7 @@ function render() {
   keepCurrentInFilm();
   dockTurntables(keepTurntable);
   settleVersionRow();
+  settleDetachQuestion();
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -2738,7 +2740,10 @@ function attachedHero(asset: string, entry: AttachedEntry): string {
 }
 
 function alsoShown(asset: string): string {
-  const links = (lineOf(asset)?.shown_on ?? []).map(({ asset: other, version }) => {
+  const { shown_on = [], attached_not_read: problem } = lineOf(asset) ?? {};
+  if (problem) return `<p class="note" role="alert">The attached results could not be read: ${esc(problem)}</p>`;
+  const lastOnEach = new Map(shown_on.map(({ asset: other, version }) => [other, version]));
+  const links = [...lastOnEach].map(([other, version]) => {
     const attached = keyOf({ from: asset, version });
     const query = new URLSearchParams({ type: shownType(), asset: other, attached });
     return `<a data-nav href="${esc(`${location.pathname}?${query}`)}">${esc(other)}</a>`;
@@ -2946,6 +2951,8 @@ function rowToPick(asset: string, left: number, right: string): string {
   const line = lineOf(asset);
   if (!line) return "";
   const ifRecorded = (version: number, href: string) => (isRecorded(asset, version) ? href : undefined);
+  const ifReadable = (origin: string, href: string) =>
+    line.attached.some((entry) => entry.made && keyOf(entry) === origin) ? href : undefined;
   return versionRow({
     line,
     shown: left,
@@ -2955,13 +2962,14 @@ function rowToPick(asset: string, left: number, right: string): string {
     links: {
       version: (version) => ifRecorded(version, pairHref(version, String(version) === right ? left : right)),
       made: () => "",
-      attached: (origin) => pairHref(left, origin),
+      attached: (origin) => ifReadable(origin, pairHref(left, origin)),
     },
     beside: {
       key: right,
       pick: (key) => {
-        if (key !== String(left))
-          return key.includes("@") || isRecorded(asset, Number(key)) ? pairHref(left, key) : undefined;
+        const href = pairHref(left, key);
+        if (key.includes("@")) return ifReadable(key, href);
+        if (key !== String(left)) return ifRecorded(Number(key), href);
         return right.includes("@") ? undefined : pairHref(Number(right), left);
       },
     },
@@ -4704,6 +4712,7 @@ initMakeCurrent({
   },
 });
 initAttached({
+  toast,
   render,
   leave: () => navigate(hrefHere({ attached: null })),
   refresh: () => loadAssetVersions(true),

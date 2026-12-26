@@ -197,7 +197,7 @@ A result that was made under another asset name, such as a style test, can stand
 - Refused: the asset itself, an unknown asset or version, a version with no result, and a missing reason. A version that is attached already stays as it was recorded.
 - It is a person's decision, as the [current version](#the-current-version) is. The page only detaches, over `POST /p/<project>/api/asset-detach`, which refuses an agent's call.
 
-`_pipeline/attached.json` holds the links ([store contract](store-contract.md)). An earlier Thurcast ignores the file. `core/src/attached.ts` is the one place that reads it.
+`_pipeline/attached.json` holds the links ([store contract](store-contract.md)). An earlier Thurcast ignores the file. `core/src/attached.ts` is the one place that reads it. When the file cannot be read, the line shows the reason in place of the attached results, `asset attach` and `asset detach` refuse, and everything else goes on.
 
 ### Batch titles
 

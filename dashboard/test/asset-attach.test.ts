@@ -63,7 +63,10 @@ describe("a result made under another name is attached to an asset", () => {
     );
     assert.equal(attached[0]?.made?.state, "checked");
     assert.match(attached[0]?.made?.results.at(-1)?.tries[0]?.path ?? "", /^lantern-style-test\/shape\/r1\//);
-    assert.deepEqual(lineOf(STYLE_TEST).shown_on, [{ asset: "lantern", version: 1 }]);
+    assert.deepEqual(
+      lineOf(STYLE_TEST).shown_on.map(({ asset, version }) => ({ asset, version })),
+      [{ asset: "lantern", version: 1 }],
+    );
     const said = lines(at, "asset", "versions", "lantern");
     assert.match(said, /5 versions · 1 attached/);
     assert.match(
@@ -109,6 +112,27 @@ describe("a result made under another name is attached to an asset", () => {
     answer(at, "asset", "detach", "lantern", STYLE_TEST, ...CHAT);
     const { [ATTACHED]: _document, ...others } = snapshot(at.world.store);
     assert.deepEqual([others, documentOf().assets], [before, {}]);
+  });
+
+  test("a damaged document hides the attached results with the reason, and stops nothing else", async () => {
+    attach(STYLE_TEST, "1");
+    const dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
+    try {
+      for (const damaged of ['{"schema": 1, "assets": {', '{"schema": 2, "assets": {}}']) {
+        writeFileSync(join(at.world.store, ATTACHED), damaged);
+        const line = lineOf();
+        assert.deepEqual([line.versions.length, line.attached, line.shown_on], [5, [], []]);
+        assert.match(line.attached_not_read ?? "", /attached\.json/);
+        assert.match(lines(at, "asset", "versions", "lantern"), /attached results not read: .*attached\.json/);
+        assert.equal(answer<{ current: number }>(at, "asset", "current", "lantern", "3", ...CHAT).current, 3);
+        answer(at, "asset", "current", "lantern", "--newest", ...CHAT);
+        assert.equal((await fetch(`${dashboard.base}/p/demo/api/summary`)).status, 200);
+        assert.match(refusal(at, "asset", "detach", "lantern", STYLE_TEST, ...CHAT).error, /attached\.json/);
+        assert.equal(readFileSync(join(at.world.store, ATTACHED), "utf8"), damaged);
+      }
+    } finally {
+      dashboard.server.kill();
+    }
   });
 
   test("itself, an unknown asset or version, no result, no reason and nobody who decided are refused", () => {

@@ -1,4 +1,5 @@
-import { attachedResults } from "../../core/src/attached.ts";
+import { linkDates } from "../../core/src/attached.ts";
+import { ContractError } from "../../core/src/contract.ts";
 import { readDirections, waiting } from "../../core/src/references/direction.ts";
 import { createHash } from "node:crypto";
 import { NAME } from "../../core/src/compat.ts";
@@ -92,6 +93,15 @@ function directionsWaiting(config: Config): number {
 export const summary = (dashboard: Dashboard, config: Config) =>
   readingTheStoreOnce(() => summaryOf(dashboard, config));
 
+function linkDatesOf({ store }: Config): Record<string, string[]> {
+  try {
+    return linkDates(store);
+  } catch (error) {
+    if (error instanceof ContractError) return {};
+    throw error;
+  }
+}
+
 const digestOf = (report: unknown) => createHash("sha1").update(JSON.stringify(report)).digest("hex").slice(0, 16);
 
 function summaryOf(dashboard: Dashboard, config: Config) {
@@ -128,12 +138,7 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     keptAt: Object.fromEntries(
       Object.entries(keptVersions(config.store)).map(([asset, { kept_at }]) => [asset, kept_at]),
     ),
-    attachedAt: Object.fromEntries(
-      Object.entries(attachedResults(config.store)).map(([asset, results]) => [
-        asset,
-        results.map(({ attached_at }) => attached_at),
-      ]),
-    ),
+    attachedAt: linkDatesOf(config),
   };
 }
 

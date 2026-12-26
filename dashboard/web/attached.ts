@@ -4,10 +4,15 @@ import { focusIfLost, focusOn, saidThrough, sendChange } from "./make-current.ts
 import { type AttachedEntry, keyOf, madeWithRow } from "./version-row.ts";
 
 type Link = { asset: string; from: string; version: number };
-type Options = { render: () => void; leave: () => void; refresh: () => Promise<void> };
+type Options = {
+  toast: (message: string, tone?: string) => unknown;
+  render: () => void;
+  leave: () => void;
+  refresh: () => Promise<void>;
+};
 export type AttachedLinks = { origin: string; compare: { version: number; href: string } | undefined };
 
-let page: Options = { render: () => {}, leave: () => {}, refresh: async () => {} };
+let page: Options = { toast: () => undefined, render: () => {}, leave: () => {}, refresh: async () => {} };
 let asked: (Link & { isSending: boolean; problem?: string }) | undefined;
 
 const dayOf = (at: string) => dayFormat.format(new Date(at));
@@ -40,6 +45,10 @@ export function attachedReading(asset: string, entry: AttachedEntry, { origin, c
   return `${asked ? question(asked) : ""}<dl class="version-reading">${rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl><p class="attached-acts"><button type="button" class="btn ghost" data-detach="ask" data-asset="${esc(asset)}" data-from="${esc(from)}" data-version="${version}">Detach</button> <a class="btn ghost" data-nav href="${esc(origin)}">Open ${esc(from)}</a></p>`;
 }
 
+export function settleDetachQuestion() {
+  if (!document.getElementById("detach-question")) asked = undefined;
+}
+
 export function closeDetachQuestion(): boolean {
   if (!asked || !document.getElementById("detach-question")) return false;
   asked = undefined;
@@ -58,6 +67,7 @@ async function detach() {
   const isStillAsked = asked === sent;
   if ("problem" in answered) {
     if (isStillAsked) asked = { ...sent, isSending: false, problem: answered.problem };
+    else page.toast(answered.problem, "error");
     page.render();
     return focusIfLost("#detach-problem");
   }

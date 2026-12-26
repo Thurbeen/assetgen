@@ -17,10 +17,20 @@ export function attachedResults(store: string): AttachedResults["assets"] {
 
 export const attachedTo = (store: string, asset: string): AttachedResult[] => own(attachedResults(store), asset) ?? [];
 
-export const shownOn = (store: string, origin: string): { asset: string; version: number }[] =>
+export type ShownOn = { asset: string } & Pick<AttachedResult, "version" | "attached_at">;
+
+export const shownOn = (store: string, origin: string): ShownOn[] =>
   Object.entries(attachedResults(store)).flatMap(([asset, results]) =>
-    results.filter(({ from }) => from === origin).map(({ version }) => ({ asset, version })),
+    results.filter(({ from }) => from === origin).map(({ version, attached_at }) => ({ asset, version, attached_at })),
   );
+
+export function linkDates(store: string): Record<string, string[]> {
+  const dates = new Map<string, string[]>();
+  for (const [asset, results] of Object.entries(attachedResults(store)))
+    for (const { from, attached_at } of results)
+      for (const linked of [asset, from]) dates.set(linked, [...(dates.get(linked) ?? []), attached_at]);
+  return Object.fromEntries(dates);
+}
 
 export const isSameOrigin =
   (one: Origin) =>

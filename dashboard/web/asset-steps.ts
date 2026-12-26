@@ -586,9 +586,12 @@ function versionPicker(side: "a" | "b", pair: string, { versions, attached }: Co
   if (versions.length + attached.length < 3) return "";
   const { left, right } = sidesOf(pair) ?? {};
   const [picked, other] = side === "a" ? [String(left), right] : [right, String(left)];
+  const attachedOffered = [...new Set([...attached, ...(right?.includes("@") ? [right] : [])])];
   const offered = [
     ...versions.map(({ version }) => [String(version), `Version ${version}`] as const),
-    ...(side === "b" ? attached : []).map((key) => [key, `Attached: ${key.replace("@", ", Version ")}`] as const),
+    ...(side === "b" ? attachedOffered : []).map(
+      (key) => [key, `Attached: ${key.replace("@", ", Version ")}`] as const,
+    ),
   ];
   const options = offered.map(([key, name]) => {
     const mark = key === picked ? " selected" : key === other ? " disabled" : "";
@@ -633,5 +636,6 @@ export function comparisonView(asset: string, pair: string, drawing: Drawing, pa
   const steps = found.not_compared
     ? `<p class="note">The steps are not compared: ${esc(found.not_compared)}.</p>`
     : found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("");
-  return `<div class="compare-results">${result("a")}${result("b")}</div>${camera}${picked ? row(picked.left, picked.right) : ""}${steps}`;
+  const notice = problem ? `<p class="note" role="alert">${esc(problem)}</p>` : "";
+  return `${notice}<div class="compare-results">${result("a")}${result("b")}</div>${camera}${picked ? row(picked.left, picked.right) : ""}${steps}`;
 }
