@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { useBulkRoot } from "../../src/bulk.ts";
 import { readQueue } from "../../src/runner/queue.ts";
 import type { Batch, QueueEntry, RunnerEvent } from "../../src/runner/schema.ts";
 import { rentsAMachine } from "../../src/runner/which-batches.ts";
@@ -85,6 +86,7 @@ export function makeWorld(options: { fleet?: boolean; gpuLock?: string; initiali
     gpuUsers: join(root, "gpu-users.csv"),
   };
   mkdirSync(world.store);
+  useBulkRoot(world.store, undefined);
   mkdirSync(bin);
   symlinkSync(process.execPath, join(bin, "node"));
   if (options.initialised ?? true) {

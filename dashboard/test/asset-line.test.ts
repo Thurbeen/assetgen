@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { after, before, describe, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { useBulkRoot } from "../../core/src/bulk.ts";
 import { sha256Of } from "../../core/src/references/library.ts";
 import type { Manifest } from "../../core/src/documents.ts";
 import { encodeRgb, filled } from "../../core/src/image/pixels.ts";
@@ -451,6 +452,7 @@ function scopeOver(store: string): Scope {
 
 function storeOfMany(assets: number, versions: number): string {
   const store = tempDir("many");
+  useBulkRoot(store, undefined);
   mkdirSync(join(store, "_pipeline"));
   writeFileSync(join(store, "_pipeline", "store.json"), JSON.stringify({ version: 2 }));
   const hash = (n: number) => n.toString(16).padStart(64, "0");
