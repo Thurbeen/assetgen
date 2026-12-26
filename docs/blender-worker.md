@@ -43,7 +43,7 @@ One picture of a glb, `still.png`, for the [preview](dashboard.md#preview-of-a-3
 
 - The angle is the "Three-quarter" view of the 3D viewer, for every model. The frame is the model's own bounds seen from there, plus 6%.
 - The lights are those of the viewer (`dashboard/web/turntable.ts`): its sky and ground light and its key light. A gamma of 1.6 then lifts the dark tones. A box of sRGB grey 48 has a mean brightness of 77 of 255, and a white one stays below 255.
-- A material with a glow (emissive) texture shows, at each point, the brighter of its colour and its glow times the emissive strength, under the same lights. So a lamp that glows in one spot keeps its lit colour everywhere else, and a glow texture that repeats the colour changes nothing. A tint in the emissive factor is not applied. When either texture has its own UV set, transform or mixed wrapping, only the colour is shown.
+- A material with a glow (emissive) texture shows, at each point, the brighter of its colour and its glow times the emissive strength, under the same lights. So a lamp that glows in one spot keeps its lit colour everywhere else, and a glow texture that repeats the colour changes nothing. A tint in the emissive factor is not applied, and a model with vertex colours but no colour texture shows grey under its glow. The two are combined at 2048 pixels a side at most. When either texture has its own UV set, transform or mixed wrapping, only the colour is shown.
 
 ### unwrap
 

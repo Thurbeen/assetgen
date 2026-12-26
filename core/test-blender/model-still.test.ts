@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, test } from "node:test";
-import { decode } from "fast-png";
+import { decode, encode } from "fast-png";
 import { failureOf, makeStill, type ModelFile, stillOf } from "../src/model-still.ts";
 import { sha256Of } from "../src/references/library.ts";
 import { cube, type Rgba, type Shape, scratchFolder, writeGlb, writePng } from "../test/mesh/shapes.ts";
@@ -47,9 +47,18 @@ const textureOf = (pixel: (x: number, y: number) => Rgba) =>
   readFileSync(writePng(scratchFolder(), "texture", GLOW_PIXELS, GLOW_PIXELS, pixel));
 const patchOnTheFrontFace = (x: number, y: number) => greyPixel(x >= 48 && x < 52 && y >= 28 && y < 32 ? WHITE : 0);
 
-async function stillOfABox(name: string, colour: number | Buffer, glow: Pick<Shape, "glowPng" | "glowFactor"> = {}) {
-  const baseColourPng = typeof colour === "number" ? textureOf(() => greyPixel(colour)) : colour;
-  const box = hashed(await writeGlb(scratchFolder(), name, [{ ...cube(), baseColourPng, ...glow }]));
+type Glow = Pick<Shape, "glowPng" | "glowFactor" | "hasMixedGlowWrapping">;
+
+function deepGrey(grey: number): Uint8Array {
+  const data = new Uint16Array(GLOW_PIXELS * GLOW_PIXELS * 4).map((_, at) => (at % 4 === 3 ? 65_535 : grey * 257));
+  return encode({ width: GLOW_PIXELS, height: GLOW_PIXELS, data, channels: 4, depth: 16 });
+}
+
+async function stillOfABox(name: string, colour: number | Uint8Array | null, glow: Glow = {}) {
+  const baseColourPng = typeof colour === "number" ? textureOf(() => greyPixel(colour)) : (colour ?? undefined);
+  const box = hashed(
+    await writeGlb(scratchFolder(), name, [{ ...cube(), ...(baseColourPng && { baseColourPng }), ...glow }]),
+  );
   assert.equal(await makeStill(box), undefined);
   const { width, height, data } = decode(readFileSync(stillFile(box)));
   const brightness: number[] = [];
@@ -111,6 +120,25 @@ test("a glow texture that the material turns off is not shown", async () => {
     glowFactor: [0, 0, 0],
   });
   assert.deepEqual(unlit, plain);
+});
+
+test("a glowing model whose colour texture has hidden alpha keeps its whole surface", async () => {
+  const halfHidden = textureOf((x) => [MID_GREY, MID_GREY, MID_GREY, x < GLOW_PIXELS / 2 ? 0 : 255]);
+  const plain = await stillOfABox("hidden-anvil", halfHidden);
+  const lantern = await stillOfABox("hidden-lantern", halfHidden, { glowPng: textureOf(() => greyPixel(0)) });
+  assert.deepEqual(lantern, plain);
+});
+
+test("a glowing model with 16-bit textures is as bright as one with 8-bit textures", async () => {
+  const shallow = await stillOfABox("shallow-lantern", MID_GREY, { glowPng: textureOf(() => greyPixel(0)) });
+  const deep = await stillOfABox("deep-lantern", deepGrey(MID_GREY), { glowPng: deepGrey(0) });
+  assert.ok(Math.abs(deep.mean - shallow.mean) < 2, `${deep.mean.toFixed(1)} and ${shallow.mean.toFixed(1)}`);
+});
+
+test("a glow that cannot be laid over the colour never replaces it", async () => {
+  const glowPng = textureOf(() => greyPixel(0));
+  const lantern = await stillOfABox("bare-lantern", null, { glowPng, hasMixedGlowWrapping: true });
+  assert.ok(lantern.mean >= DARK_BRIGHTNESS_FLOOR, `its mean brightness is ${lantern.mean.toFixed(1)}`);
 });
 
 test("a model coloured only at its vertices is drawn in its colour", async () => {

@@ -19,6 +19,7 @@ export type Shape = {
   baseColourPng?: Uint8Array;
   glowPng?: Uint8Array;
   glowFactor?: Point;
+  hasMixedGlowWrapping?: boolean;
   vertexColour?: Point;
 };
 
@@ -26,6 +27,7 @@ export function scratchFolder(): string {
   return mkdtempSync(join(tmpdir(), "thurcast-mesh-"));
 }
 
+const CLAMP_TO_EDGE = 33071;
 const FACE_UV_CELL = 0.3;
 const FACE_UV_SIZE = 0.25;
 const FACE_UV_MARGIN = 0.05;
@@ -180,6 +182,7 @@ export async function writeGlb(
         .setEmissiveTexture(
           document.createTexture(`${materialName}-glow`).setImage(shape.glowPng).setMimeType("image/png"),
         );
+    if (shape.hasMixedGlowWrapping) material.getEmissiveTextureInfo()?.setWrapS(CLAMP_TO_EDGE);
     const corners = shape.withoutIndices ? shape.triangles.flat() : null;
     const positions = corners ? corners.map((corner) => shape.positions[corner] ?? [0, 0, 0]) : shape.positions;
     const uvs = corners && shape.uvs ? corners.map((corner) => shape.uvs?.[corner] ?? [0, 0]) : shape.uvs;

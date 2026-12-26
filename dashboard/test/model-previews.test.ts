@@ -5,6 +5,7 @@ import { after, before, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inflateSync } from "node:zlib";
 import { batch, stage, tempDir } from "../../core/test/runner/support.ts";
+import { sha256Of } from "../../core/src/references/library.ts";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import type { Config } from "../src/config.ts";
 import { type ModelPreview, previewsInStore } from "../src/model-previews.ts";
@@ -173,6 +174,45 @@ describe("every 3D asset has a preview of its model", () => {
     assert.equal(blender.events().length, drawn + 2);
     assert.deepEqual(snapshot(at.world.store), stored);
   });
+});
+
+test("a glowing model whose still is of the earlier look is drawn again, and no other", async () => {
+  const blender = standInBlender();
+  const at = emptyProject();
+  const cache = tempDir("earlier-stills");
+  Object.assign(at.world.env, blender.env, { XDG_CACHE_HOME: cache });
+  const folder = scratchFolder();
+  const png = readFileSync(writePng(folder, "texture", 8, 8, () => [90, 90, 90, 255]));
+  const stills = join(cache, "thurcast", "model-stills");
+  mkdirSync(stills, { recursive: true });
+  const textured = async (id: string, textures: object) => {
+    const mesh = await writeGlb(folder, id, [{ ...cube(), baseColourPng: png, ...textures }]);
+    return { id, kind: "prop", params: { dense: { copies: { "mesh.glb": mesh } } } };
+  };
+  const assets = [await textured(RENDERED, {}), await textured(DENSE, { glowPng: png })];
+  answer(at, "batch", "add", fileOf("batch.json", batch(at.world, "dense-1", assets, [stage("dense")])));
+  answer(at, "batch", "run", "dense-1");
+  for (const { id } of assets) {
+    const stored = readFileSync(join(at.world.store, id, "dense", "r1", "mesh.glb"));
+    writeFileSync(join(stills, `${sha256Of(stored)}.look-2.png`), png);
+  }
+  const { server, base } = await startDashboard(["--config", at.config], { env: at.world.env });
+  const previewOf = async (asset: string) => {
+    const board = (await (await fetch(`${base}/p/demo/api/board`)).json()) as Board;
+    return board.assets.find((row) => row.asset === asset)?.model?.preview as ModelPreview;
+  };
+  try {
+    assert.match((await previewOf(RENDERED)).address ?? "", /-look-2$/);
+    const outdated = await previewOf(DENSE);
+    assert.equal(outdated.shows, "nothing");
+    assert.deepEqual(blender.events(), [], "the list draws nothing");
+    await (await fetch(`${base}${outdated.address}`)).arrayBuffer();
+    await until(async () => (await previewOf(DENSE)).shows === "model", "the new still");
+    assert.match((await previewOf(DENSE)).address ?? "", /-look-2-glow$/);
+    assert.equal(blender.events().filter((event) => event.startsWith("start")).length, 1);
+  } finally {
+    server.kill();
+  }
 });
 
 test("the card shows the model of the current version, not an older finished one or a newer failed one", async () => {

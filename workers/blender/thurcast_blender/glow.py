@@ -1,8 +1,8 @@
 import bpy
 import numpy
-from mathutils import Color
 
 DISPLAY_GAMMA = 2.2
+MOST_PIXELS_A_SIDE = 2048
 
 
 def picture_behind(socket: bpy.types.NodeSocket) -> bpy.types.ShaderNodeTexImage | None:
@@ -17,33 +17,41 @@ def picture_behind(socket: bpy.types.NodeSocket) -> bpy.types.ShaderNodeTexImage
     return None
 
 
-def pixels_of(image: bpy.types.Image) -> numpy.ndarray:
-    width, height = image.size[0], image.size[1]  # type: ignore[index]
-    pixels: numpy.ndarray = numpy.empty(width * height * 4, dtype=numpy.float32)
-    image.pixels.foreach_get(pixels)
-    return pixels.reshape(height, width, 4)
+def as_shown(linear: numpy.ndarray) -> numpy.ndarray:
+    low = linear * 12.92
+    high = 1.055 * numpy.maximum(linear, 0.0031308) ** (1 / 2.4) - 0.055
+    shown: numpy.ndarray = numpy.where(linear <= 0.0031308, low, high)
+    return shown
 
 
-def spread_over(pixels: numpy.ndarray, height: int, width: int) -> numpy.ndarray:
-    rows = numpy.arange(height) * pixels.shape[0] // height
-    columns = numpy.arange(width) * pixels.shape[1] // width
-    spread: numpy.ndarray = pixels[rows[:, None], columns]
-    return spread
+def sides_of(image: bpy.types.Image) -> tuple[int, int]:
+    return image.size[1], image.size[0]  # type: ignore[index]
 
 
-def plain_colour(material: bpy.types.Material) -> numpy.ndarray:
+def pixels_of(image: bpy.types.Image, height: int, width: int) -> numpy.ndarray:
+    stored_height, stored_width = sides_of(image)
+    stored: numpy.ndarray = numpy.empty(stored_height * stored_width * 4, dtype=numpy.float32)
+    image.pixels.foreach_get(stored)
+    rows = numpy.arange(height) * stored_height // height
+    columns = numpy.arange(width) * stored_width // width
+    pixels: numpy.ndarray = stored.reshape(stored_height, stored_width, 4)[rows[:, None], columns]
+    if image.is_float:
+        pixels[..., :3] = as_shown(pixels[..., :3])
+    return pixels
+
+
+def plain_pixels(material: bpy.types.Material, height: int, width: int) -> numpy.ndarray:
     linear = material.diffuse_color
-    shown = Color((linear[0], linear[1], linear[2])).from_scene_linear_to_srgb()  # type: ignore[index]
-    return numpy.array([[[shown.r, shown.g, shown.b, 1.0]]], dtype=numpy.float32)
+    pixels: numpy.ndarray = numpy.ones((height, width, 4), dtype=numpy.float32)
+    pixels[..., :3] = as_shown(numpy.array([linear[0], linear[1], linear[2]]))  # type: ignore[index]
+    return pixels
 
 
-def brighter_of(colour: numpy.ndarray, glow: numpy.ndarray, strength: float) -> bpy.types.Image:
-    height, width = (max(sides) for sides in zip(colour.shape[:2], glow.shape[:2], strict=True))
-    lit = spread_over(colour, height, width)
-    shine = spread_over(glow, height, width)[..., :3] * strength ** (1 / DISPLAY_GAMMA)
-    lit[..., :3] = numpy.maximum(lit[..., :3], shine).clip(max=1.0)
+def picture_of(pixels: numpy.ndarray) -> bpy.types.Image:
+    height, width = pixels.shape[:2]
     image = bpy.data.images.new("colour and glow", width, height, alpha=True)
-    image.pixels.foreach_set(lit.ravel())  # type: ignore[arg-type]
+    image.alpha_mode = "CHANNEL_PACKED"
+    image.pixels.foreach_set(pixels.ravel())  # type: ignore[arg-type]
     image.update()
     return image
 
@@ -61,13 +69,19 @@ def show_in(material: bpy.types.Material) -> None:
     if glow is None or glow.image is None:
         return
     colour = picture_behind(shader.inputs["Base Color"])
-    shown = colour or glow
-    tree.nodes.active = shown
-    if is_placed_by_nodes(shown) or is_placed_by_nodes(glow):
+    canvas = colour or glow
+    tree.nodes.active = canvas
+    pictures = [node.image for node in (colour, glow) if node and node.image]
+    height, width = (min(max(sides), MOST_PIXELS_A_SIDE) for sides in zip(*map(sides_of, pictures), strict=True))
+    can_overlay = not (is_placed_by_nodes(canvas) or is_placed_by_nodes(glow))
+    if colour and not can_overlay:
         return
-    strength = shader.inputs["Emission Strength"].default_value  # type: ignore[attr-defined]
-    under = pixels_of(colour.image) if colour and colour.image else plain_colour(material)
-    shown.image = brighter_of(under, pixels_of(glow.image), strength)
+    lit = pixels_of(colour.image, height, width) if colour and colour.image else plain_pixels(material, height, width)
+    if can_overlay:
+        strength = shader.inputs["Emission Strength"].default_value  # type: ignore[attr-defined]
+        shine = pixels_of(glow.image, height, width)[..., :3] * strength ** (1 / DISPLAY_GAMMA)
+        lit[..., :3] = numpy.maximum(lit[..., :3], shine).clip(max=1.0)
+    canvas.image = picture_of(lit)
 
 
 def show_colour_and_glow(parts: list[bpy.types.Object]) -> None:
