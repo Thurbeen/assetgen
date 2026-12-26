@@ -125,6 +125,16 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
     for (const seed of [6, 7])
       run(`whistle-${seed}`, "whistle", [stage("picture", { params: { seed } })], { round: `r${seed}` });
 
+    const lamp = (handle: string, ...styles: string[]) =>
+      stage("picture", {
+        params: {
+          seed: 1,
+          draws: [{ output: "final.png", prompt: `${PROMPT} and a ${handle} handle`, references: styles }],
+        },
+      });
+    run("lamp-1", "oil-lamp", [lamp("thick iron", "references/a.png", "references/b.png")]);
+    run("lamp-2", "oil-lamp", [lamp("folding", "references/a.png", "references/c.png")], { round: "r2" });
+
     dashboard = await startDashboard(["--config", at.config], { env: at.world.env });
     assets = `${dashboard.base}/p/demo/assets`;
     browser = await Browser.launch(chromium as string, { webgl: true });
@@ -225,7 +235,7 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       assert.equal(seen.sideways, false);
       const [picture, shape] = seen.steps;
       assert.equal(picture?.[0], "Concept");
-      assert.ok(picture?.includes("seed: 1 → 2"), picture?.join(" | "));
+      assert.ok(picture?.includes("seed 1 → 2"), picture?.join(" | "));
       assert.ok(!picture?.some((line) => line.startsWith("prompt")), "a setting that did not change is not listed");
       assert.deepEqual([shape?.[0], shape?.[1]], ["Shape", "same settings"]);
       await browser.key("Escape");
@@ -235,6 +245,22 @@ describe("Assets: the steps, the versions and a comparison of an opened asset", 
       await browser.until(COMPARING, "the comparison again");
       await click(".asset-view .crumb a");
       await browser.until(`!${COMPARING} && document.querySelector('.asset-hero')`, "Close to leave it");
+    });
+
+    test(`a comparison shows the words added and removed, and never raw settings, at ${viewport.name}`, async () => {
+      await open(viewport, "asset=oil-lamp&compare=1-2", COMPARING);
+      const seen = await browser.evaluate<{ lines: string[]; text: string; sideways: boolean }>(`(() => {
+        const page = document.querySelector('.asset-compare');
+        return {
+          lines: [...page.querySelectorAll('.compare-step .diff')].map((e) => e.textContent),
+          text: page.textContent,
+          sideways: page.scrollWidth > page.clientWidth,
+        };
+      })()`);
+      assert.ok(seen.lines.includes("prompt + “folding” − “thick iron”"), seen.lines.join(" | "));
+      assert.ok(seen.lines.includes("style pictures: + 1, − 1"), seen.lines.join(" | "));
+      assert.doesNotMatch(seen.text, /\[\{|"output":|undefined/);
+      assert.equal(seen.sideways, false);
     });
 
     test(`no stored round name is text of the page, at ${viewport.name}`, async () => {

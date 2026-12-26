@@ -14,7 +14,7 @@ import { Refusal } from "../../core/src/runner/queue.ts";
 import { ROUTES, type Scope } from "./api.ts";
 import { type AssetLine, assetLine, type PlacedTry } from "./asset-line.ts";
 import { assetLineText } from "./asset-line-text.ts";
-import type { Comparison, StepFacts } from "./asset-versions.ts";
+import type { ComparedStep, Comparison } from "./asset-versions.ts";
 import { assetList, type ListedAsset } from "./asset-list.ts";
 import type { Command } from "./cli.ts";
 import { forgetFailure, makeStill } from "../../core/src/model-still.ts";
@@ -98,9 +98,12 @@ export function kindFor({ config }: Scope, asset: string, asked: string | undefi
   return kind;
 }
 
-const withPaths = (config: Config, step: StepFacts) => ({ ...step, files: step.files.map(located(config)) });
+const withPaths = <Step extends ComparedStep>(config: Config, step: Step) => ({
+  ...step,
+  files: step.files.map(located(config)),
+});
 
-const picturesOf = (step: StepFacts, version: number): VersionPictures => ({
+const picturesOf = (step: ComparedStep, version: number): VersionPictures => ({
   label: `Version ${version}  ${step.label}`,
   stage: step.step,
   round: step.round,

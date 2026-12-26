@@ -83,7 +83,7 @@ An asset is the steps that were really run for it, read from its manifest alone:
 - A version carries the redo comment that led to it. Its time and cost count its own steps only, with the number of steps that recorded none.
 - A round written before versions gets its number by the same rule each time it is read, step by step: a step made after a redo could then land in the first round.
 
-`thurcast asset steps ASSET [--version N]` prints the versions and the steps of one, each with its model and revision, place and GPU, time and cost; a missing fact reads `not recorded`. `thurcast asset compare ASSET [N] [M]` puts two versions step under step, by default the two newest, and draws one sheet of the pictures of the steps that ran again; `--sheet` draws the preview of each version instead. `GET /p/<project>/api/asset-steps?asset=ID&version=N` and `GET /p/<project>/api/asset-compare?asset=ID&a=N&b=M` serve the same answers to a page, without the sheet and without absolute paths.
+`thurcast asset steps ASSET [--version N]` prints the versions and the steps of one, each with its model and revision, place and GPU, time and cost; a missing fact reads `not recorded`. `thurcast asset compare ASSET [N] [M]` puts two versions step under step, by default the two newest, says [what differs in the settings](#what-differs-in-the-settings), and draws one sheet of the pictures of the steps that ran again; `--sheet` draws the preview of each version instead. `GET /p/<project>/api/asset-steps?asset=ID&version=N` and `GET /p/<project>/api/asset-compare?asset=ID&a=N&b=M` serve the same answers to a page, without the sheet and without absolute paths.
 
 ### The line of versions
 
@@ -95,12 +95,29 @@ An asset is the steps that were really run for it, read from its manifest alone:
 | `results` | A list with a `kind` for each: today `picture` and `model`, and `furthest` marks the one that stands for the version. Each has its `tries`, such as two seeds, with the path of the file and of its preview; at most 8 are listed, and `try_count` counts all. On the route, `small` is the address of a small preview: for a model it is the [preview](dashboard.md#preview-of-a-3d-model) every card shows, `shows` tells the `model` from the `picture` it was made from, and `says` gives the words to show with it. Models that one program made in one batch by several steps are tries of one result, except a model that another step used. |
 | `kept` | The steps taken from an earlier version, which lists their results. |
 | `why` | The comment of a regenerate, else the redo comment this version answers, with where it was said. `null` when neither is recorded. |
-| `changed` | What differs from the version it started from: settings, inputs, model, place, program, steps. An input that the version made again itself under the same name is not listed; under another name, such as that of another seed, it is. An empty `list` says that nothing recorded differs; `recorded: false` says that a record holds no settings. At most 8 changes are listed, and `more` counts the rest. |
+| `changed` | What differs from the version it started from: [settings](#what-differs-in-the-settings), inputs, model, place, program, steps. An input that the version made again itself under the same name is not listed; under another name, such as that of another seed, it is, unless the same draw only wrote its picture under a new name. An empty `list` says that nothing recorded differs; `recorded: false` says that a record holds no settings. At most 8 changes are listed, fewer when their text is long or the asset has many versions, and `more` counts the rest. |
 | `fault` | Why it failed or was stopped. It is shown on that version only. |
 | `made_with` | The program or model, its short revision, the place and the GPU, with the time and the cost of the version's own steps. A fact that is not recorded is `null`. |
 | `current` | For now the newest version that has a result and no step that failed, stopped or is running, else the newest that has a result, from `currentVersion`. While the retry of a failed step is queued, that step counts as queued, not failed. A version can read `replaced by Version N` and be current: the state says what Review asks about, step by step, and `current` names the last version that ended well. |
 
 A batch that is queued shows as a version as soon as it would start one, dated when it was queued but never before a recorded run. A step that needs the result of another queued step shows once that one has run. The line trusts the hashes in the manifest and opens no picture or model, so an approval of a file that changed on disk still reads `approved` here, and a queued batch whose pinned file changed still reads `queued`; `asset steps` and `store verify` hash the files. Each preview has the `address` of its 160 px picture and the `tag` the server answers with, so a page asks again only for a preview whose tag changed. The route compresses its answer for a client that accepts gzip, as a browser does.
+
+### What differs in the settings
+
+`core/src/setting-differences.ts` compares the settings of two runs of a step for `asset compare`, `asset versions` and their routes. It goes into lists and objects and never prints one as raw text. Each difference has its `field`, a `text` to read, and the same facts as data:
+
+| `what` | Data | `text` |
+| --- | --- | --- |
+| `value` | `old`, `new`; one that was not set is absent, and a list or an object is only counted | `seed 41 → 57` |
+| `words` | `added` and `removed`, each a list of runs of neighbouring words; `more_added` and `more_removed` count the words left out | `prompt + “a thin wire” − “thick iron”` |
+| `rewritten` | `new`, the first words; `more` counts the rest. More than half of the words changed | `new prompt “An anvil on a stump” and 40 more words` |
+| `files` | `added` and `removed`, counted by hash: a renamed file is no change | `style pictures: + 1, − 1` |
+| `entries` | `added` and `removed`, counted | `draws: + 1` |
+| `order`, `spacing` | none | `style pictures: another order` |
+
+A list of short values is told like words, one run for each value. The fields of a draw are `prompt`, `style pictures` (its `references`; `reference pictures` when one of them can be the subject that is redrawn) and `draw seed`, with `of back.png` after them when there are several draws. Any other field is named by its path, such as `sampler.cfg`. The name of the picture a draw writes is not a setting. A picture told here is not listed again as an input. A text too long to match word by word, or one of very many in a step, lists the words that only one side has.
+
+`asset compare` holds these in `changed.settings` of each step, and its steps carry no raw settings: `asset steps` has them. In the line of versions they are entries of `changed.list`, beside `input`, `model`, `place`, `program`, `added` and `left out`.
 
 ### What Review asks for
 

@@ -242,7 +242,7 @@ test("a queued version of two steps does not say that the second one is missing"
   assert.equal(second?.state, "queued");
   assert.deepEqual(
     second?.changed?.list.map(({ what }) => what),
-    ["setting"],
+    ["value"],
   );
 });
 
@@ -291,7 +291,7 @@ test("each queued rerun is a version of its own, with the same changes as after 
     answer<Located>(at, "asset", "versions", "lantern").versions.map(({ version, state, changed }) => [
       version,
       state,
-      ...(changed?.list ?? []).map((change) => ("new" in change ? [change.old, change.new] : change.what)),
+      ...(changed?.list ?? []).map((change) => (change.what === "value" ? [change.old, change.new] : change.what)),
     ]);
   assert.deepEqual(seeds(), [
     [1, "checked"],
@@ -334,7 +334,7 @@ test("a running version keeps its place while other reruns wait behind it", asyn
     const { versions } = answer<Located>(at, "asset", "versions", "lantern");
     const seeds = versions.map(({ changed }) =>
       changed?.list.flatMap((change) =>
-        change.what === "setting" && change.key === "seed" ? [change.old, change.new] : [],
+        change.what === "value" && change.field === "seed" ? [change.old, change.new] : [],
       ),
     );
     assert.deepEqual(

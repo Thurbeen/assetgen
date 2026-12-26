@@ -171,7 +171,7 @@ describe("an agent runs a step of its own", () => {
   });
 
   test("the rerun is the next version of the asset, compared with the one before by the value that changed", () => {
-    type Pair = { step: string; changed: { settings: { key: string; old: unknown; new: unknown }[] } };
+    type Pair = { step: string; changed: { settings: { text: string }[] } };
     const { a, b, steps } = answer<{ a: { version: number }; b: { version: number }; steps: Pair[] }>(
       at,
       "asset",
@@ -180,7 +180,7 @@ describe("an agent runs a step of its own", () => {
     );
     assert.deepEqual([a.version, b.version], [1, 2]);
     assert.deepEqual(steps.find((pair) => pair.step === STEP)?.changed.settings, [
-      { key: "triangles", old: 6000, new: 3000 },
+      { field: "triangles", what: "value", old: 6000, new: 3000, text: "triangles 6000 → 3000" },
     ]);
   });
 

@@ -50,7 +50,10 @@ describe("regenerate a whole asset", () => {
 
     const { a, b, steps } = compared(at);
     assert.deepEqual([a.version, b.version, b.comment], [1, 2, "the handle is too thick"]);
-    assert.deepEqual(steps[0]?.changed.settings, [{ key: "prompt", old: PROMPT, new: `${PROMPT}, thin` }]);
+    assert.deepEqual(
+      steps[0]?.changed.settings.map(({ text }) => text),
+      ["prompt + “lantern, thin” − “lantern”"],
+    );
     assert.deepEqual([steps[1]?.step, steps[1]?.same_settings, steps[1]?.same_record], ["shape", true, false]);
     assert.ok(!existsSync(join(at.world.store, "_pipeline", "reviews.json")), "nothing is decided");
   });
