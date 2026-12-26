@@ -3,21 +3,20 @@ import { designFile, pickedBy } from "../../core/src/designs.ts";
 import type { Review } from "../../core/src/documents.ts";
 import { recordedSteps } from "../../core/src/recorded-steps.ts";
 import { type ResultType, typeOfStage } from "../../core/src/result-type.ts";
-import { loadManifest, readReviews, reviewedAsset } from "../../core/src/runner/plan.ts";
+import { loadManifest, readReviews } from "../../core/src/runner/plan.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { mediaOf } from "../../core/src/steps.ts";
 import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
+import { asksAboutFailed, makesAModelIn } from "./failed-on-review.ts";
 import { type DrawnFrom, drawnFrom, picturesIn } from "./drawn-from.ts";
 import { type ModelPreview, previewsInStore } from "./model-previews.ts";
 import { type PictureFile, widestOf } from "./picture-size.ts";
 import { type Decision, type ReviewItem, reviewState, viewsDecided } from "./review.ts";
 import { isFailed, type Placed, rowsOf } from "./standing.ts";
 import { steps } from "./steps.ts";
-import { undecidedSteps } from "../../core/src/asked-steps.ts";
-import { isSameStep, type NotAsked, whatReviewAsks } from "../../core/src/review-asks.ts";
+import type { NotAsked } from "../../core/src/review-asks.ts";
 import { isLeftOut, waitsForAPerson, waitsInReview } from "../../core/src/undecided.ts";
-import { versionsOf } from "../../core/src/versions.ts";
 
 export type Modelled = { model?: string; preview?: ModelPreview };
 export type InboxItem = {
@@ -261,23 +260,6 @@ const failedImage = ({ asset, run, step }: Placed, modelled: ModelledFrom): Fail
   ...modelled(outputsOf(run.steps, step.stage)),
 });
 
-function asksAbout({ store }: Config, { runner }: Report): (failed: Placed) => boolean {
-  const entriesOf = Map.groupBy(
-    readQueue(store).flatMap((entry) => entry.batch.assets.map(({ id }) => ({ id, entry }))),
-    ({ id }) => id,
-  );
-  return ({ asset, run, step }) => {
-    const reviewed = runner ? reviewedAsset(store, asset) : undefined;
-    if (!reviewed) return true;
-    const { manifest, decisions } = reviewed;
-    const entries = (entriesOf.get(asset) ?? []).map(({ entry }) => entry);
-    const undecided = undecidedSteps(store, manifest, decisions, entries);
-    const failed = { round: step.round ?? run.round, stage: step.stage };
-    const waiting = [...undecided.waiting, failed];
-    return whatReviewAsks(asset, versionsOf(manifest), { ...undecided, waiting }).asks.some(isSameStep(failed));
-  };
-}
-
 type Inbox = { total: number; replaced: ReplacedItem[]; groups: InboxGroup[]; labels: Record<string, string> };
 
 export const inbox = (config: Config): Inbox => readingManifestsOnce(() => readInbox(config));
@@ -352,12 +334,19 @@ function readInbox(config: Config): Inbox {
     });
   }
   const rows = rowsOf(report);
-  const failed = failedRows(rows);
-  const wouldAsk = asksAbout(config, report);
-  for (const row of failed) if (wouldAsk(row)) groupOf(row.step.stage).failed.push(failedImage(row, modelled));
+  const failed = failedRows(rows).filter(asksAboutFailed(config.store, report));
+  const makesAModel = makesAModelIn(report.assets);
+  for (const row of failed) {
+    const image = failedImage(row, modelled);
+    groupOf(row.step.stage).failed.push(makesAModel(row.step.stage) ? { ...image, type: "3d" } : image);
+  }
   const decided = decidedImages(config, report, failed, modelled);
   for (const image of decided) groupOf(image.stage).decided.push(image);
-  const listed = new Set([...decisions, ...decided.map(({ asset, type }) => `${asset}|${type}`)]);
+  const onlyChecked = new Set(
+    rows.filter(({ step }) => step.gate === "checks").map(({ asset, step }) => imageKey(asset, step.stage)),
+  );
+  const decidedAtAGate = decided.filter(({ asset, stage }) => !onlyChecked.has(imageKey(asset, stage)));
+  const listed = new Set([...decisions, ...decidedAtAGate.map(({ asset, type }) => `${asset}|${type}`)]);
   for (const item of [...review.approved, ...review.commented, ...review.rigPose]) {
     if (listed.has(`${item.asset}|2d`)) continue;
     const images = decidedInImageReview(config, item);

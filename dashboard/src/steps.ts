@@ -44,7 +44,6 @@ import { GENERIC_PROJECT, type ProjectConfig } from "../../core/src/project/inde
 import { workflowOf, type WorkflowSpec } from "../../core/src/workflow.ts";
 import {
   assetStates,
-  flow,
   neverRan,
   type GraphNode,
   workflowGraph as graphOf,
@@ -252,11 +251,20 @@ export const gzippedSteps = (config: Config): Buffer => gzipSync(JSON.stringify(
 
 const laneOf = (places: Place[]) => (places.includes("rented") ? "rented" : places.includes("cpu") ? "cpu" : "home");
 
+function stepAfterPreviews(assets: StepsReport["assets"]): string | undefined {
+  return assets
+    .flatMap(({ runs }) => {
+      const at = runs.findLastIndex(({ steps }) => steps.some(({ stage }) => stage === PREVIEW_STAGE));
+      return at < 0 ? [] : runs.slice(at).flatMap(({ steps }) => steps);
+    })
+    .find(({ kind, stage }) => kind === "stage" && stage !== PREVIEW_STAGE)?.stage;
+}
+
 function whatRan(config: Config, gateId = (step: string) => step): WorkflowSpec {
   const report = withGivenNames(config);
   const steps = recordedSteps(report.assets);
   return {
-    afterPreviews: flow(report).find(({ from }) => from === PREVIEW_STAGE)?.to ?? null,
+    afterPreviews: stepAfterPreviews(report.assets) ?? null,
     lanes: steps.map(({ name, label, places }) => ({ id: name, label, place: laneOf(places), stages: [name] })),
     gates: steps
       .filter(({ asksTheOwner }) => asksTheOwner)

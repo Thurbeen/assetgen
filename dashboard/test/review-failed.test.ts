@@ -2,12 +2,24 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { addBatch, batch, cli, fakeWorker, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
+import {
+  addBatch,
+  batch,
+  cli,
+  fakeWorker,
+  makeWorld,
+  readManifestJson,
+  review,
+  stage,
+  tempDir,
+  type World,
+} from "../../core/test/runner/support.ts";
 import { pipelineSavedByAnEarlierRelease } from "../../core/test/saved-pipeline.ts";
 import { loadManifest } from "../../core/src/runner/plan.ts";
 import { versionsOf } from "../../core/src/versions.ts";
 import { loadDashboard } from "../src/config.ts";
 import { inbox } from "../src/inbox.ts";
+import { workflowGraph } from "../src/steps.ts";
 import { status } from "../src/status.ts";
 
 type Config = Parameters<typeof inbox>[0];
@@ -87,4 +99,51 @@ test("a failed step of a version that a newer one replaced leaves the list", () 
   cli(world, "run");
   assert.equal(versionsOf(loadManifest(world.store, "lantern")).length, 2);
   assert.deepEqual(failedIn(config), []);
+});
+
+type Params = Record<string, Record<string, unknown>>;
+const lantern = (params: Params) => ({ id: "lantern", kind: "prop", params });
+const runAgain = (world: World, name: string, round: string, params: Params, stages: Stages) => {
+  const next = batch(world, name, [lantern(params)], stages, { round, workers: { fake: fakeWorker(world) } });
+  assert.equal(addBatch(world, next).code, 0);
+  cli(world, "run");
+};
+
+test("a new picture does not take a failed 3D step off the list", () => {
+  const { world, config } = storeWhere("shape", [step("concept"), step("shape", after("concept", OWNER))]);
+  runAgain(world, "lamps-2", "r2", { concept: { seed: 2 } }, [step("concept", OWNER)]);
+  const { groups, total } = inbox(config);
+  assert.equal(total, 1);
+  assert.deepEqual(
+    groups.flatMap(({ failed }) => failed.map(({ stage, type }) => [stage, type])),
+    [["shape", "3d"]],
+  );
+});
+
+test("a redo whose rerun failed stays in Decided once a newer version took the failure off the list", () => {
+  const { world, config } = storeWhere("none", [step("concept"), step("polish", after("concept"))]);
+  const outputs = readManifestJson(world, "lantern").rounds.r1?.stages.polish?.outputs ?? {};
+  review(world, [{ asset: "lantern", stage: "polish", decision: "redo", outputs, comment: "smoother" }]);
+  const again = [step("concept"), step("polish", after("concept"))];
+  runAgain(world, "lamps-2", "r2", { polish: { fail: REASON, seed: 3 } }, again);
+  const redone = () => inbox(config).groups.flatMap(({ decided }) => decided.map(({ stage, note }) => [stage, note]));
+  assert.deepEqual([failedIn(config).length, redone()], [1, []]);
+  const poster = [step("concept"), step("poster", after("concept", OWNER))];
+  runAgain(world, "lamps-3", "r3", { concept: { seed: 9 } }, poster);
+  assert.deepEqual([failedIn(config).length, redone()], [0, [["polish", "smoother"]]]);
+});
+
+test("a picked design waits at the step that followed the previews of another asset in a batch of its own", () => {
+  const { world, config } = storeWhere("none", [step("preview", OWNER)]);
+  const pick = (asset: string) => {
+    const outputs = readManifestJson(world, asset).rounds.r1?.stages.preview?.outputs ?? {};
+    review(world, [{ asset, stage: "preview", decision: "approved", outputs }]);
+  };
+  pick("lantern");
+  runAgain(world, "lamps-2", "r2", {}, [step("concept")]);
+  assert.equal(addBatch(world, batch(world, "vases-1", ["vase"], [step("preview", OWNER)])).code, 0);
+  cli(world, "run");
+  pick("vase");
+  const concept = workflowGraph(config).nodes.find(({ id }) => id === "concept");
+  assert.equal(concept?.counts.blocked, 1);
 });
