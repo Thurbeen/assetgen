@@ -5,7 +5,7 @@ import { test, type TestContext } from "node:test";
 import type { StepsReport } from "../../src/steps.ts";
 import { stepsReport } from "../../src/steps.ts";
 import { readWaits } from "../../src/rental/waiting.ts";
-import { addBatch, cli, cliJson, cliStart, until, type World } from "../runner/support.ts";
+import { addBatch, cli, cliJson, cliStart, stage, until, type World } from "../runner/support.ts";
 import type { DryRun } from "../../src/rental/dry-run.ts";
 import type { RunReport } from "../../src/runner/runner.ts";
 import {
@@ -154,34 +154,51 @@ test("a runner killed while it waits is shown as ended", async (t) => {
   assert.match(waitOf(world)?.ended ?? "", /the runner ended/);
 });
 
-async function twoBatches(t: TestContext, more: RentalSettings = {}) {
+const FIRST = "first-gpu";
+const SECOND = "second-gpu";
+
+async function twoMachines(t: TestContext, more: RentalSettings = {}) {
   const world = rentalWorld();
   const provider = await startProvider(t);
   const settings = enabled(provider, { ...SOON, ...more });
   writeSettings(world, settings);
-  addBatch(world, rentedBatch("b1", ["anvil"], { sleep_ms: 1000 }));
-  addBatch(world, rentedBatch("b2", ["barrel"], { sleep_ms: 10 }));
+  const added = addBatch(
+    world,
+    rentedBatch(
+      "b1",
+      ["anvil"],
+      {},
+      {
+        workers: { [FIRST]: rentedWorker(), [SECOND]: rentedWorker() },
+        stages: [
+          stage("shape", { worker: FIRST, placement: "rented", params: { sleep_ms: 1000 } }),
+          stage("texture", { worker: SECOND, placement: "rented", needs: ["shape"], params: { sleep_ms: 10 } }),
+        ],
+      },
+    ),
+  );
+  assert.equal(added.code, 0, added.stderr);
   const run = cliStart(world, "run", "--wait-for-gpu");
-  await until(async () => (await provider.state()).posts.length >= 1, "the first batch's job");
+  await until(async () => (await provider.state()).posts.length >= 1, "the first machine's job");
   return { world, provider, settings, run };
 }
 
 const waitsFor = (world: World, name: string) => {
   const report = stepsReport(world.store) as Extract<StepsReport, { runner: true }>;
-  return report.waits.some(({ batch, ended }) => batch === name && ended === undefined);
+  return report.waits.some(({ worker, ended }) => worker === name && ended === undefined);
 };
 
-test("no other machine is kept while a batch waits for one", async (t) => {
-  const { world, provider, run } = await twoBatches(t, { idleWindowSeconds: 600 });
+test("no other machine is kept while a batch waits for its next one", async (t) => {
+  const { world, provider, run } = await twoMachines(t, { idleWindowSeconds: 600 });
   await provider.behave({ refuse_create: NO_STOCK });
-  await until(() => waitsFor(world, "b2"), "the second batch to wait");
+  await until(() => waitsFor(world, SECOND), "the second machine's wait");
   await until(async () => (await provider.state()).pods.length === 0, "the idle machine to be deleted");
   assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
   assert.equal(await run.exited, 1);
 });
 
-test("rentals turned off while a batch runs keep the next one from renting, and the machine is still deleted", async (t) => {
-  const { world, provider, settings, run } = await twoBatches(t, { idleWindowSeconds: 1 });
+test("rentals turned off while a batch runs keep its next machine from being rented, and the machine is still deleted", async (t) => {
+  const { world, provider, settings, run } = await twoMachines(t, { idleWindowSeconds: 1 });
   writeSettings(world, { ...settings, enabled: false });
   assert.equal(await run.exited, 1);
   assert.equal((await provider.state()).created.length, 1);
@@ -256,14 +273,14 @@ test("a dry run leaves a stopped batch out unless it is asked for by name", asyn
 });
 
 test("no run waits while an idle machine cannot be deleted, and one refusal to delete it is tried again", async (t) => {
-  const stuck = await twoBatches(t, { idleWindowSeconds: 600 });
+  const stuck = await twoMachines(t, { idleWindowSeconds: 600 });
   await stuck.provider.behave({ refuse_create: NO_STOCK, refuse_delete: true });
   assert.equal(await stuck.run.exited, 1);
-  assert.equal(waitsFor(stuck.world, "b2"), false);
+  assert.equal(waitsFor(stuck.world, SECOND), false);
 
-  const once = await twoBatches(t, { idleWindowSeconds: 600 });
+  const once = await twoMachines(t, { idleWindowSeconds: 600 });
   await once.provider.behave({ refuse_create: NO_STOCK, refuse_deletes: 1 });
-  await until(() => waitsFor(once.world, "b2"), "the second batch to wait");
+  await until(() => waitsFor(once.world, SECOND), "the second machine's wait");
   assert.deepEqual((await once.provider.state()).pods, []);
   assert.equal(cli(once.world, "rentals", "stop-waiting").code, 0);
   await once.run.exited;
@@ -282,37 +299,40 @@ test("a stop asked for during an attempt that fails for another reason does not 
   assert.equal(existsSync(join(world.store, "_pipeline", "rentals", "stop-waiting")), false);
 });
 
-test("a stop that arrives after the batch it was meant for is over leaves the wait of the next one alone", async (t) => {
+test("a stop that arrives after the wait it was meant for is over leaves the next wait alone", async (t) => {
   const world = rentalWorld();
   const provider = await startProvider(t, { refuse_create: NO_STOCK });
   writeSettings(world, enabled(provider, SOON));
-  const cheap = { workers: { gpu: rentedWorker({ max_price_per_hour: PRICE_PER_HOUR }) } };
-  addBatch(world, rentedBatch("b1", ["anvil"], {}, cheap));
-  addBatch(world, rentedBatch("b2", ["barrel"]));
+  const cheap = rentedWorker({ max_price_per_hour: PRICE_PER_HOUR });
+  const stages = [
+    stage("shape", { worker: FIRST, placement: "rented" }),
+    stage("texture", { worker: SECOND, placement: "rented" }),
+  ];
+  addBatch(world, rentedBatch("b1", ["anvil"], {}, { workers: { [FIRST]: cheap, [SECOND]: rentedWorker() }, stages }));
   const run = cliStart(world, "run", "--wait-for-gpu");
-  await until(() => waitsFor(world, "b1"), "the first batch to wait");
+  await until(() => waitsFor(world, FIRST), "the first wait");
 
   const meantFor = readWaits(world.store);
   const dearer = PRICE_PER_HOUR + 1;
   await provider.behave({ prices: { [RTX_4090]: { secure: dearer, community: dearer } } });
-  await until(() => waitsFor(world, "b2"), "the second batch to wait");
+  await until(() => waitsFor(world, SECOND), "the second wait");
   for (const stop of [JSON.stringify(meantFor), "", "[null]"]) {
     writeFileSync(join(world.store, "_pipeline", "rentals", "stop-waiting"), stop);
     const before = await asked(provider);
     await until(async () => run.child.exitCode !== null || (await asked(provider)) >= before + 4, "more attempts");
-    assert.equal(waitsFor(world, "b2"), true, stop);
+    assert.equal(waitsFor(world, SECOND), true, stop);
   }
   assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
   assert.equal(await run.exited, 1);
 });
 
 test("a machine a killed runner left is deleted before a run waits, even when the first deletion fails", async (t) => {
-  const { world, provider, run } = await twoBatches(t);
+  const { world, provider, run } = await twoMachines(t);
   run.child.kill("SIGKILL");
   await run.exited;
   await provider.behave({ refuse_create: NO_STOCK, refuse_deletes: 1 });
   const next = cliStart(world, "run", "--wait-for-gpu");
-  await until(() => waitsFor(world, "b1"), "the wait");
+  await until(() => waitsFor(world, FIRST), "the wait");
   assert.deepEqual((await provider.state()).pods, []);
   assert.equal(cli(world, "rentals", "stop-waiting").code, 0);
   await next.exited;
