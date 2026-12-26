@@ -6,19 +6,29 @@
 
 Thurcast is a workshop for game assets that runs on your computer. Your agent does the work from the chat, and a page in your browser shows every picture, model and version.
 
+<a href="https://github.com/Thurbeen/thurcast/releases/tag/media-demo-1"><img src="https://github.com/Thurbeen/thurcast/releases/download/media-demo-1/thurcast-loop.webp" width="800" alt="A bloodhound in a red coat: first the picture, then the mesh, then the 3D model walking"></a>
+
+**[Watch the demo video](https://github.com/Thurbeen/thurcast/releases/tag/media-demo-1)**
+
 ## What it does for you
 
 ### Start with a sentence
 
 Ask for a character or a prop in the chat you already use. Your agent collects ideas, proposes an art direction and draws the pictures.
 
+<img src="https://github.com/Thurbeen/thurcast/releases/download/media-demo-1/chat.jpg" width="640" alt="A chat: a person asks for a bloodhound constable, the agent answers with the commands it ran">
+
 ### You decide what goes on
 
 You confirm the direction, approve the pictures and approve the models, in the chat or on the page. Say what is wrong, and you get a new version. The old ones stay.
 
+<img src="https://github.com/Thurbeen/thurcast/releases/download/media-demo-1/review.jpg" width="640" alt="The Review page: the picture of the constable, with the buttons Approve and Ask for a redo">
+
 ### Look at it from every side
 
 Turn the model, see its mesh and its texture, and play its movements in the browser. The result is a `.glb` file, which game engines and Blender open.
+
+<img src="https://github.com/Thurbeen/thurcast/releases/download/media-demo-1/model.jpg" width="640" alt="The 3D model of the constable with its triangle lines">
 
 ### Rent a big GPU, with a limit
 
