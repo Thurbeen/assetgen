@@ -109,7 +109,7 @@ const listLines = ({ listed, count, approves, needs_a_choice, left_out, keeps }:
   ...leftOutLines(left_out),
   ...(keeps.files
     ? [
-        `the approval copies ${keeps.files} ${keeps.files === 1 ? "picture" : "pictures"} (${sizeOf(keeps.bytes)}) into the project folder, and undo leaves them there`,
+        `the approval copies ${keeps.files} ${keeps.files === 1 ? "picture" : "pictures"} (${sizeOf(keeps.bytes)}) into the project folder, and undo removes them again`,
       ]
     : []),
   `${count} to approve, nothing recorded yet. Once the person said yes to this list: the same call with --listed ${listed} instead of --dry-run`,
@@ -149,7 +149,7 @@ export const CHAT_DECISIONS: Record<string, Command> = {
   },
   "approve undo": {
     usage: "approve undo CALL",
-    help: "withdraw every approval of one approve call, with --session NAME, and from a Fleet Task with --words TEXT too; an approval that something was made from stays, with the reason",
+    help: "withdraw every approval of one approve call, with --session NAME, and from a Fleet Task with --words TEXT too; an approval that something was made from stays, with the reason. The pictures that the call copied into the project folder are removed when the bulk folder has the same files; the same undo again removes one that had to stay",
     run: (call) => {
       const store = storeOf(call.scope());
       const said = decidedIn(call, "approve undo");
@@ -162,15 +162,31 @@ export const CHAT_DECISIONS: Record<string, Command> = {
       );
       return { ...undone, ...written, ...stillWaiting(call) };
     },
-    line: ({ withdrawn, kept, not_recorded, ...left }: Undone & StillWaiting & WordsNotRecorded) =>
+    line: ({
+      withdrawn,
+      kept,
+      refused,
+      not_recorded,
+      copies_removed,
+      copies_left,
+      ...left
+    }: Undone & StillWaiting & WordsNotRecorded) =>
       [
         ...withdrawn.map(({ asset }) => `${asset}  approval withdrawn`),
         ...kept.map(({ asset, reason }) => `${asset}  still approved: ${reason}`),
+        ...(refused ? [`nothing withdrawn: ${refused}`] : []),
         ...notRecordedLines(not_recorded),
+        ...(copies_removed.length
+          ? [
+              `${copies_removed.length} copied ${copies_removed.length === 1 ? "picture" : "pictures"} removed from the project folder; the bulk folder keeps them`,
+            ]
+          : []),
+        ...copies_left.map(({ reason }) => `the copy stays in the project folder: ${reason}`),
         ...wordsLost(left),
         waitNow(left),
       ].join("\n"),
-    failed: ({ withdrawn, not_recorded }: Undone) => withdrawn.length === 0 || not_recorded.length > 0,
+    failed: ({ withdrawn, refused, not_recorded, copies_removed }: Undone) =>
+      refused !== undefined || (withdrawn.length === 0 && copies_removed.length === 0) || not_recorded.length > 0,
   },
   "asset go-on": {
     usage: "asset go-on [ASSET...]",
