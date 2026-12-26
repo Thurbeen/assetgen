@@ -176,6 +176,8 @@ const missing = (what: string) => `<span class="not-recorded">${what} not record
 const PLACES = { "this-computer": "this computer", rented: "rented" };
 
 function modelWords(old: Model, now: Model): string {
+  if (old.name === now.name && old.repository && now.repository && old.repository !== now.repository)
+    return `model: ${arrow(old.repository, now.repository)}`;
   const [before, after] = [old, now].map(({ name, repository }) => name ?? repository ?? "not recorded");
   return before === after ? "model: revision changed" : `model: ${arrow(before ?? "", after ?? "")}`;
 }
@@ -227,7 +229,7 @@ const differencesIn = ({ list }: Changes) => [...new Set(list.flatMap(difference
 
 function markedRuns(tag: "ins" | "del", runs: string[], more = 0): string[] {
   const sign = tag === "ins" ? "+" : "−";
-  const rest = more ? ` and ${more} more ${more === 1 ? "word" : "words"}` : "";
+  const rest = more ? ` and ${more} more` : "";
   return runs.length ? [`<${tag}>${sign} ${runs.map((run) => esc(quoted(run))).join(", ")}${rest}</${tag}>`] : [];
 }
 

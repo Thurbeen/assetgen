@@ -479,6 +479,14 @@ const lateAnswer = (path: string) => `{
     return answer;
   };
 }`;
+const changedAnswer = (path: string, change: string) => `{
+  const ask = window.fetch;
+  window.fetch = async (...asked) => {
+    const answer = await ask(...asked);
+    if (!String(asked[0]?.url ?? asked[0]).includes(${JSON.stringify(path)})) return answer;
+    return (${change})(await answer.json());
+  };
+}`;
 const LATE_LINE_ONLY = lateAnswer("/api/asset-versions?");
 const LATE_LINE = `${LATE_LINE_ONLY}
 {
@@ -644,6 +652,47 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
       await browser.until(`${PICTURE}.includes('still.png')`, "the still of Version 2");
     });
   });
+
+  test("steps that cannot be read end the loading words and are named", async () => {
+    const fails = `() => Response.json({ error: "the store is away" }, { status: 500 })`;
+    await withScript(changedAnswer("/api/asset-steps?", fails), async () => {
+      await browser.open(`${assets}?type=2d&asset=brass-ring`, ROW);
+      const hero = "document.querySelector('.asset-hero')";
+      await browser.until(`/versions could not be read/.test(${hero}.textContent)`, "the problem");
+      assert.doesNotMatch(await browser.evaluate<string>(`${hero}.textContent`), /Loading/);
+    });
+  });
+
+  for (const viewport of BOTH)
+    test(`the longest state fits its entry, and a list cut short names no unit, at ${viewport.name}`, async () => {
+      const state = "a later picture of Version 12 is the one to decide";
+      const model = { name: "picture-model", revision: "9be02d1" };
+      const list = [
+        { label: "Picture", what: "words", field: "parts", text: "parts", added: ["lid"], removed: [], more_added: 4 },
+        {
+          label: "Picture",
+          what: "model",
+          old: { ...model, repository: "made-up/first" },
+          new: { ...model, repository: "made-up/second" },
+        },
+      ];
+      const change = `(line) => {
+        line.versions[1].state = ${JSON.stringify(state)};
+        line.versions[1].changed.list = ${JSON.stringify(list)};
+        return Response.json(line);
+      }`;
+      await browser.viewport(viewport);
+      await withScript(changedAnswer("/api/asset-versions?", change), async () => {
+        await browser.open(`${assets}?type=2d&asset=jug&version=2`, `${ROW} && ${SHOWN} === 'Version 2'`);
+        const drawn = `${entry(2)}.querySelector('.version-state')`;
+        assert.equal(await browser.evaluate(`${drawn}.textContent`), state);
+        const cut = `((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth)`;
+        assert.equal(await browser.evaluate(`${cut}(${drawn}) || ${cut}(${entry(2)})`), false);
+        const { Changed } = await browser.evaluate<Record<string, string>>(READING);
+        assert.match(Changed ?? "", /parts: \+ “lid” and 4 more(?! words)/);
+        assert.match(Changed ?? "", /model: made-up\/first → made-up\/second/);
+      });
+    });
 
   test("a still that settled earlier gives way to a newer answer, and the next one is taken", async () => {
     await browser.open(`${assets}?type=3d&asset=${REMADE}`, ROW);

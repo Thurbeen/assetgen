@@ -2754,7 +2754,7 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
     return `<div class="asset-hero">${waitingFor("gallery", "Loading the version…")}</div>`;
   const entry = shownEntry(id);
   const wasRead = entry !== undefined || shownVersions(id) !== undefined;
-  const stepsProblem = shownVersions(id) && versionsOfAsset(id)?.problem;
+  const stepsProblem = versionsOfAsset(id)?.problem;
   const problem = wasRead ? (lineProblem(id) ?? stepsProblem) : undefined;
   const outdated = problem
     ? `<p class="note other-version" role="status">The versions could not be read: ${esc(problem)}</p>`

@@ -5476,11 +5476,8 @@ body:has(.rv-bar) .toasts {
   font-size: 12px;
 }
 .version-entry .version-state {
-  display: -webkit-box;
   max-width: 100%;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .version-state::before {
   margin-right: 0.35em;
