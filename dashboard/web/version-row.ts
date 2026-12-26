@@ -1,5 +1,6 @@
 import {
   costText,
+  dayFormat,
   latestAnswer,
   MADE_OUTSIDE,
   MIB_PER_GB,
@@ -9,15 +10,17 @@ import {
   valueText,
 } from "./asset-steps.ts";
 import { esc } from "./labels.ts";
+import { MODEL_STILL, type ModelPreview, previewSays } from "./model-preview.ts";
 import type { ChipState } from "./states.ts";
 
-type VersionState = "queued" | "running" | "failed" | "stopped" | "redo asked" | "checked" | "approved";
+type KnownState = "queued" | "running" | "failed" | "stopped" | "redo asked" | "checked" | "approved";
 export type Try = {
   name: string | null;
   path: string;
   preview: string | null;
   place: "synced" | "bulk" | "missing";
-  small: { address: string; tag: string } | null;
+  small: { address: string; tag: string; shows?: ModelPreview["shows"] } | null;
+  says?: string;
 };
 type Result = { kind: "picture" | "model"; step: string; label: string; tries: Try[]; try_count: number };
 type Place = { place: "this-computer" | "rented"; gpu: string | null };
@@ -53,7 +56,7 @@ type MadeWith = {
 export type LineEntry = {
   version: number;
   at: string;
-  state: VersionState;
+  state: string;
   current: boolean;
   results: Result[];
   preview: string | null;
@@ -77,6 +80,14 @@ export const loadLine = (asset: string, force: boolean, read: Read) =>
     {},
   );
 
+export function showStillInLine(model: string, { address, tag, shows, says }: ModelPreview) {
+  const tries = openedLine.last()?.line?.versions.flatMap(({ results }) => results.flatMap((result) => result.tries));
+  const drawn = tries?.find(({ path }) => path === model);
+  if (!drawn) return;
+  drawn.small = address === null || tag === null ? null : { address, tag, shows };
+  drawn.says = says ?? undefined;
+}
+
 const isHere = ({ place }: Try) => place !== "missing";
 const triesOf = ({ results }: LineEntry, kind: Result["kind"]) =>
   results.find((result) => result.kind === kind)?.tries.filter(isHere) ?? [];
@@ -92,13 +103,9 @@ export function modelIn({ versions }: AssetLine, entry: LineEntry, wanted: (stri
   return named[0] ?? tries.find(({ preview }) => preview !== null && preview === owner?.preview) ?? tries[0];
 }
 
-export function pictureIn(entry: LineEntry, wanted: string | null, acceptsRender: boolean): string | undefined {
+export function pictureIn(entry: LineEntry, wanted: string | null): string | undefined {
   const tries = triesOf(entry, "picture");
-  const isPreviewHere = entry.results.some((each) =>
-    each.tries.some(({ preview, small }) => small !== null && preview === entry.preview),
-  );
-  const own = (tries.find(({ path }) => path === wanted) ?? tries[0])?.path;
-  return own ?? (acceptsRender && isPreviewHere ? (entry.preview ?? undefined) : undefined);
+  return (tries.find(({ path }) => path === wanted) ?? tries[0])?.path;
 }
 
 const STEP_ENDED = { failed: "failed", stopped: "was stopped", "check not passed": "did not pass its checks" };
@@ -113,7 +120,7 @@ export function noResultText({ version, state, fault, results }: LineEntry): str
   return `Version ${version} made no result.${why}`;
 }
 
-const CHIP: Record<VersionState, ChipState> = {
+const CHIP: Record<KnownState, ChipState> = {
   approved: "done",
   checked: "queued",
   queued: "queued",
@@ -122,13 +129,14 @@ const CHIP: Record<VersionState, ChipState> = {
   stopped: "blocked",
   failed: "failed",
 };
-const plainChip = (state: VersionState) => `<span class="version-state s-${CHIP[state]}">${state}</span>`;
+const isKnown = (state: string): state is KnownState => Object.hasOwn(CHIP, state);
+const plainChip = (state: string) =>
+  `<span class="version-state s-${isKnown(state) ? CHIP[state] : "queued"}" title="${esc(state)}">${esc(state)}</span>`;
 
-const dayText = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-const monthText = new Intl.DateTimeFormat("en-GB", { month: "short", timeZone: "UTC" });
-const wholeDay = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const monthText = new Intl.DateTimeFormat("en-GB", { month: "short" });
+const wholeDay = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 const listText = new Intl.ListFormat("en-GB");
-const dayOf = ({ at }: LineEntry) => dayText.format(new Date(at));
+const dayOf = ({ at }: LineEntry) => dayFormat.format(new Date(at));
 const monthOf = ({ at }: LineEntry) => monthText.format(new Date(at));
 
 const quoted = (text: string) => `“${text}”`;
@@ -304,7 +312,7 @@ function readingRows(entry: LineEntry, view: RowView): [string, string, string?]
   const isFirst = entry === view.line.versions[0];
   const tries = triesText(entry, view);
   const about = [
-    `${esc(wholeDay.format(new Date(entry.at)))} UTC`,
+    esc(wholeDay.format(new Date(entry.at))),
     `${plainChip(entry.state)}${view.waitsForYou && entry.state === "checked" ? ", waits for your review" : ""}`,
     ...(entry.changed ? [`started from Version ${entry.changed.since}`] : []),
   ].join(" · ");
@@ -316,6 +324,7 @@ function readingRows(entry: LineEntry, view: RowView): [string, string, string?]
       `<span class="version-about">${about}${tries ? " · " : ""}</span>${tries}`,
       `version-first${tries ? " has-tries" : ""}`,
     ],
+    ...(isKnown(entry.state) ? [] : [["State", esc(entry.state)] satisfies [string, string]]),
     ["Changed", changedRow(entry, isFirst)],
     ...(isFirst && !entry.why ? [] : [["Why", whyRow(entry)] satisfies [string, string]]),
     ...(fault ? [["Fault", fault] satisfies [string, string]] : []),
@@ -366,7 +375,7 @@ function filterButtons({ asset, versions }: AssetLine): string {
   return `<span class="version-filters${isKeptOnAPhone ? "" : " is-wide-only"}" role="group" aria-label="Versions to show">Show: ${every.join(" · ")}</span>`;
 }
 
-const COUNTED: VersionState[] = ["approved", "failed", "stopped"];
+const COUNTED: KnownState[] = ["approved", "failed", "stopped"];
 
 function rowHead(line: AssetLine, showing: number): string {
   const { versions } = line;
@@ -386,11 +395,20 @@ function rowHead(line: AssetLine, showing: number): string {
   return `<div class="version-head"><b>${versions.length} versions</b><span><span class="is-wide-only">${days}${counts ? " · " : ""}</span>${counts}</span>${showing < versions.length ? `<span role="status">showing ${showing} of ${versions.length}</span>` : ""}${filterButtons(line)}<span class="version-keys is-wide-only"><kbd>P</kbd> older · <kbd>N</kbd> newer · <kbd>Home</kbd> oldest · <kbd>End</kbd> newest · <kbd>C</kbd> compare</span><span class="version-jumps is-wide-only">${jumps.join(" · ")}</span></div>`;
 }
 
+function tryToPreview(entry: LineEntry): Try | undefined {
+  const tries = furthest(entry)?.tries ?? [];
+  return (
+    tries.find(({ preview }) => preview !== null && preview === entry.preview) ??
+    tries.find(({ small }) => small !== null) ??
+    tries[0]
+  );
+}
+
 function previewOf(entry: LineEntry): string {
-  const tries = entry.results.toReversed().flatMap((result) => result.tries);
-  const small = tries.find(({ preview, small }) => small && preview === entry.preview)?.small;
+  const tries = entry.results.flatMap((result) => result.tries);
+  const small = tryToPreview(entry)?.small;
   if (small)
-    return `<span class="version-preview" data-keep="preview:${esc(`${small.address}:${small.tag}`)}"><img alt="" width="160" height="160" decoding="async" data-src="${esc(small.address)}"></span>`;
+    return `<span class="version-preview" data-keep="preview:${esc(`${small.address}:${small.tag}`)}"><img${small.shows === "model" ? ` class="${MODEL_STILL}"` : ""} alt="" width="160" height="160" decoding="async" data-src="${esc(small.address)}"></span>`;
   const isGone = tries.length > 0 && !tries.some(isHere);
   const says = isGone ? "file not on this computer" : tries.length ? "no preview" : "no result";
   return `<span class="version-preview"><i>${says}</i></span>`;
@@ -400,7 +418,7 @@ function entryMarkup(entry: LineEntry, view: RowView, { month, isVisible }: { mo
   const { version, state, current } = entry;
   const words = esc(lineWords(entry, entry === view.line.versions[0]));
   const tries = tryCount(entry) > 1 ? ` · ${tryCount(entry)} tries` : "";
-  return `<li class="version-entry${current ? " is-current" : ""}" data-version="${version}"${isVisible ? "" : " hidden"}><a id="version-${version}" data-nav href="${esc(view.links.version(version))}" title="${words}"${version === view.shown ? ` aria-current="true"` : ""}>${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}</small>${plainChip(state)}<small>${words}</small>${current ? "<em>current</em>" : ""}</a></li>`;
+  return `<li class="version-entry${current ? " is-current" : ""}" data-version="${version}"${isVisible ? "" : " hidden"}><a id="version-${version}" data-nav href="${esc(view.links.version(version))}" title="${words}"${version === view.shown ? ` aria-current="true"` : ""}>${previewOf(entry)}<span class="version-node">${month ? `<span class="version-month">${month}</span>` : ""}</span><b>Version ${version}</b><small>${dayOf(entry)}${tries}</small>${plainChip(state)}<small>${words}</small>${previewSays(tryToPreview(entry))}${current ? "<em>current</em>" : ""}</a></li>`;
 }
 
 function monthMarks(entries: LineEntry[]): Map<LineEntry, string> {

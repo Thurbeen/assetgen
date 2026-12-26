@@ -99,6 +99,7 @@ import {
   noResultText,
   pictureIn,
   settleVersionRow,
+  showStillInLine,
   versionKeys,
   versionNow,
   versionRow,
@@ -949,25 +950,14 @@ async function loadTimeline(force: boolean) {
   render();
 }
 
-let versionsBeingAsked: string | undefined;
-
 async function loadAssetVersions(force: boolean) {
   const wanted = galleryAsset();
-  if (!comparedPair()) forgetComparison();
+  const pair = comparedPair();
+  if (!pair) forgetComparison();
   if (wanted === null) {
-    versionsBeingAsked = undefined;
     forgetLine();
     return forgetVersions();
   }
-  const { href } = location;
-  if (!force && versionsBeingAsked === href) return;
-  versionsBeingAsked = href;
-  await askVersions(wanted, force);
-  if (versionsBeingAsked === href) versionsBeingAsked = undefined;
-}
-
-async function askVersions(wanted: string, force: boolean) {
-  const pair = comparedPair();
   const named = shownNumber(wanted) ?? (Number(filters().get("version")) || undefined);
   const first = shownVersions(wanted) && !isRecorded(wanted, named) ? undefined : named;
   const renderIfOpen = () => {
@@ -2720,10 +2710,19 @@ function picturesOfSteps(asset: string, drawn: ShownPicture[]): ShownPicture[] {
   return made.slice(0, MOST_PICTURES).map(({ path }) => ({ path, view: views.get(path) ?? viewIn(path) }));
 }
 
+function recordedStill(asset: string, { version, preview }: LineEntry): string | undefined {
+  const steps = shownVersions(asset)?.steps.get(version);
+  const isMissing = steps?.some(({ files }) =>
+    files.some(({ path, place }) => path === preview && place === "missing"),
+  );
+  return isMissing ? undefined : (preview ?? undefined);
+}
+
 function versionPictures(asset: string, drawn: ShownPicture[]): { pictures: ShownPicture[]; first?: ShownPicture } {
   const entry = shownEntry(asset);
-  const model = shownType() === "3d" ? finishedModel(asset) : undefined;
-  const path = entry && pictureIn(entry, filters().get("picture"), model === undefined);
+  const showsRender = shownType() === "2d" || finishedModel(asset) === undefined;
+  const own = entry && pictureIn(entry, filters().get("picture"));
+  const path = own ?? (entry && showsRender ? recordedStill(asset, entry) : undefined);
   const known = shownVersions(asset)?.steps.has(entry?.version ?? 0) ? picturesOfSteps(asset, drawn) : drawn;
   if (!path) return { pictures: known };
   const first = known.find((picture) => picture.path === path);
@@ -2753,7 +2752,8 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
   const hero = (stage: string, shownFile?: string) =>
     `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(id)}">${outdated}${stage}${rowOf(id, shownFile)}</div>`;
   const line = lineOf(id);
-  const hasFile = line && entry && (modelIn(line, entry, []) || pictureIn(entry, null, true));
+  const files = line && entry && [modelIn(line, entry, []), pictureIn(entry, null), recordedStill(id, entry)];
+  const hasFile = files?.some((file) => file !== undefined);
   if (entry && !hasFile) return hero(`<div class="asset-lit no-result"><p>${esc(noResultText(entry))}</p></div>`);
   const { pictures: current, first } = versionPictures(id, drawn);
   lightboxGroups.gallery = current.map((i) => ({
@@ -4417,6 +4417,7 @@ function connect() {
     ];
     for (const each of [...drawn, ...(next ? [next] : [])]) if (each.model === model) each.preview = preview;
     showStill(model, preview);
+    showStillInLine(model, preview);
     render();
   });
   source.onopen = () => {

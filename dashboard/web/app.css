@@ -5471,7 +5471,13 @@ body:has(.rv-bar) .toasts {
 }
 .version-state {
   font-size: 12px;
-  white-space: nowrap;
+}
+.version-entry .version-state {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .version-state::before {
   margin-right: 0.35em;
@@ -7887,6 +7893,8 @@ a.line-step:hover b {
     clip-path: inset(50%);
   }
 }
-:is(.gallery-tile .pic, .pic, .inbox-item, .rv-tile-picture, .rv-in-game, .rv-row-picture):has(> .model-still) {
+:is(.gallery-tile .pic, .pic, .version-preview, .inbox-item, .rv-tile-picture, .rv-in-game, .rv-row-picture):has(
+  > .model-still
+) {
   background: var(--preview-ground);
 }
