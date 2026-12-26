@@ -2,6 +2,7 @@ import { type Planned, undecidedIn } from "../../core/src/asked-steps.ts";
 import { jobsOf } from "../../core/src/queued-work.ts";
 import { modelSteps } from "../../core/src/result-type.ts";
 import { isSameStep, type StepOfRound, whatReviewAsks } from "../../core/src/review-asks.ts";
+import { keepingHashesOfUnchangedFiles } from "../../core/src/runner/file-hash.ts";
 import { applyReviews, loadManifest, readReviews, withItsOwnRecords } from "../../core/src/runner/plan.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { willMakeAModel } from "../../core/src/two-decisions.ts";
@@ -46,7 +47,11 @@ export function asksAboutFailed(store: string, { runner, assets }: Report): (fai
   };
   const known = new Map<string, ReturnType<typeof read>>();
   return ({ asset, run, step }) => {
-    if (!known.has(asset)) known.set(asset, read(asset));
+    if (!known.has(asset))
+      known.set(
+        asset,
+        keepingHashesOfUnchangedFiles(() => read(asset)),
+      );
     const found = known.get(asset);
     if (!found) return true;
     const failed = { round: step.round ?? run.round, stage: step.stage };

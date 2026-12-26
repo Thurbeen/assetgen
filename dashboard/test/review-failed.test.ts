@@ -147,3 +147,34 @@ test("a picked design waits at the step that followed the previews of another as
   const concept = workflowGraph(config).nodes.find(({ id }) => id === "concept");
   assert.equal(concept?.counts.blocked, 1);
 });
+
+test("a picked design waits at the step that needs the previews, not at one before them", () => {
+  const sketched = [step("brief"), step("preview", after("brief", OWNER)), step("sketch", after("preview"))];
+  const { world, config } = storeWhere("none", sketched);
+  assert.equal(addBatch(world, batch(world, "vases-1", ["vase"], [step("preview", OWNER)])).code, 0);
+  cli(world, "run");
+  const outputs = readManifestJson(world, "vase").rounds.r1?.stages.preview?.outputs ?? {};
+  review(world, [{ asset: "vase", stage: "preview", decision: "approved", outputs }]);
+  const blocked = workflowGraph(config).nodes.filter(({ counts }) => counts.blocked > 0);
+  assert.deepEqual(
+    blocked.map(({ id }) => id),
+    ["sketch"],
+  );
+});
+
+test("a picture that failed its checks stays a picture where the same step made a model of another asset", () => {
+  const { world, config } = storeWhere("none", [step("concept"), step("polish", after("concept"))]);
+  const model = stage("polish", { params: { files: ["model.glb"] } });
+  assert.equal(addBatch(world, batch(world, "mugs-1", ["mug"], [model])).code, 0);
+  cli(world, "run");
+  const manifest = readManifestJson(world, "lantern");
+  Object.assign(manifest.rounds.r1?.stages.polish ?? {}, {
+    state: "produced",
+    checks: [{ name: "size", value: 0, limit: 8, passed: false, message: "too small" }],
+  });
+  writeFileSync(join(world.store, "lantern", "manifest.json"), JSON.stringify(manifest));
+  assert.deepEqual(
+    inbox(config).groups.flatMap(({ failed }) => failed.map(({ stage, type }) => [stage, type])),
+    [["polish", "2d"]],
+  );
+});

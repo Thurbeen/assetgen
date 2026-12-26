@@ -338,7 +338,8 @@ function readInbox(config: Config): Inbox {
   const makesAModel = makesAModelIn(report.assets);
   for (const row of failed) {
     const image = failedImage(row, modelled);
-    groupOf(row.step.stage).failed.push(makesAModel(row.step.stage) ? { ...image, type: "3d" } : image);
+    const madeNothing = !outputsOf(row.run.steps, row.step.stage).length;
+    groupOf(row.step.stage).failed.push(madeNothing && makesAModel(row.step.stage) ? { ...image, type: "3d" } : image);
   }
   const decided = decidedImages(config, report, failed, modelled);
   for (const image of decided) groupOf(image.stage).decided.push(image);
