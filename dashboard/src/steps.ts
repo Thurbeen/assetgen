@@ -580,9 +580,11 @@ export async function designPick(config: Config, body: unknown, agentTask?: stri
       ...(config.batchA ? { batchA: batchATemplate(config.batchA) } : {}),
       ...(agentTask ? { agentTask } : {}),
     });
+    const { not_copied, rounds_not_queued } = picked.review;
+    const after = { ...(not_copied ? { not_copied } : {}), ...(rounds_not_queued ? { rounds_not_queued } : {}) };
     return picked.queued
-      ? { batch: picked.queued.batch.name, ...forecastOf(picked) }
-      : { batch: null, waiting: picked.waiting };
+      ? { batch: picked.queued.batch.name, ...after, ...forecastOf(picked) }
+      : { batch: null, ...after, waiting: picked.waiting };
   } catch (error) {
     if (error instanceof AnotherIsRecorded) throw new Refused(503, error.message);
     if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);

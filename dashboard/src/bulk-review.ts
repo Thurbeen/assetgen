@@ -59,11 +59,13 @@ const isHeldByAnother = (error: unknown) => error instanceof Refused && error.st
 
 async function recordAll(config: Config, { groups, comment }: ReturnType<typeof requestOf>) {
   const failed: (Image & { error: string })[] = [];
+  const not_copied: string[] = [];
   let recorded = 0;
   for (const group of groups)
     for (const asset of group.assets)
       try {
-        await recordOne(config, group, asset, comment);
+        const answer: object = await recordOne(config, group, asset, comment);
+        if ("not_copied" in answer) not_copied.push(String(answer.not_copied));
         recorded++;
       } catch (error) {
         if (isHeldByAnother(error) && recorded + failed.length === 0) throw error;
@@ -71,7 +73,7 @@ async function recordAll(config: Config, { groups, comment }: ReturnType<typeof 
       } finally {
         await setImmediate();
       }
-  return { recorded, failed };
+  return { recorded, failed, ...(not_copied.length ? { not_copied } : {}) };
 }
 
 const writing = new Map<string, Promise<unknown>>();

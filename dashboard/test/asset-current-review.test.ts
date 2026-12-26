@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { stage } from "../../core/test/runner/support.ts";
+import { readReviews } from "../../core/src/runner/review-log.ts";
+import { addBatch, batch, cli, stage } from "../../core/test/runner/support.ts";
 import { CHAT, drawn, followNewest, keep, lineOf, modelled } from "./asset-current-support.ts";
 import { answer, lines, shownIn, type Side } from "./command-support.ts";
 import { made, manifestOf, regenerate } from "./regenerate-support.ts";
@@ -81,4 +82,44 @@ test("approve --all lists what status says waits, also for an asset with a kept 
   keep(at, 1);
   assert.notDeepEqual(waiting(), withNothingKept);
   assert.deepEqual(listed(), waiting());
+});
+
+describe("a kept version whose picture and model wait beside a newer version with both", () => {
+  const concept = stage("picture", { gate: "owner", params: drawn });
+  const model = stage("shape", { gate: "owner", params: modelled, placement: "cpu" });
+  type Step = { round: string; stage: string };
+  const bothTwice = (first = [concept, model]) => {
+    const at = made(["lantern"], first);
+    const again = [concept, model].map((step) => ({ ...step, params: { ...step.params, seed: 2 } }));
+    const queued = batch(at.world, "second", ["lantern"], again, { round: "r2" });
+    assert.equal(addBatch(at.world, queued).code, 0);
+    assert.equal(cli(at.world, "run", "--batch", "second").code, 0);
+    keep(at, 1);
+    return at;
+  };
+
+  test("the list names the picture that the approval of the newer model settles", () => {
+    const at = bothTwice([concept]);
+    const { approves } = answer<{ approves: (Step & { settles?: Step[] })[] }>(
+      at,
+      "approve",
+      "--kind",
+      "model",
+      "--dry-run",
+    );
+    const settled = approves.flatMap(({ settles = [] }) => settles.map(({ round }) => round)).toSorted();
+    assert.deepEqual(settled, ["r1", "r2"]);
+  });
+
+  test("a redo of the picture is recorded on the version that is asked", () => {
+    const at = bothTwice();
+    const [asked] = answer<Inbox>(at, "status").waiting;
+    assert.equal(asked?.round, "r1");
+    const shown = shownIn(answer(at, "sheet", "asset", "lantern"), "picture", "r1");
+    lines(at, "review", "redo", "lantern", "--what", "picture", ...shown, "--comment", "rounder", ...CHAT);
+    assert.deepEqual(
+      readReviews(at.world.store).map(({ round, stage: step, decision }) => [round, step, decision]),
+      [["r1", "picture", "redo"]],
+    );
+  });
 });

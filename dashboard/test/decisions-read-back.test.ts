@@ -75,6 +75,9 @@ test("an approval whose words were overwritten is not reported as approved", () 
   const overwritten = whileAnotherOverwrites(at, "review-notes.json");
   const [code, approved] = reported(overwritten, "approve", "--all", "--listed", listed, ...AS_SAID);
   assert.deepEqual([code, approved], [1, []]);
+  assert.deepEqual(reviewsOf(at), []);
+  const again = reported(at, "approve", "--all", "--listed", listOf(at), ...AS_SAID);
+  assert.deepEqual([again[0], again[2]], [0, []]);
 });
 
 for (const file of ["reviews.json", "review-notes.json"])

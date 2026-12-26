@@ -5,7 +5,8 @@ import { test } from "node:test";
 import { addBatch, batch, cli, makeWorld, stage, tempDir } from "../../core/test/runner/support.ts";
 import { useBulkRoot } from "../../core/src/bulk.ts";
 import { stepsReport } from "../../core/src/steps.ts";
-import { answer, fileOf, lines } from "./command-support.ts";
+import { PROFILE } from "../../core/test-klein/support.ts";
+import { answer, fileOf, lines, shownNow } from "./command-support.ts";
 
 type Waiting = { waiting: { asset: string; stage: string }[] };
 type Listed = { listed: string; count: number; approves: { asset: string }[] };
@@ -116,4 +117,27 @@ test("a picture that cannot be copied is named, and the approval of every result
     ["kettle"],
   );
   assert.ok(existsSync(join(world.store, "lantern", "concept", "r1", "picture.png")));
+});
+
+test("a pick names the design that was not copied into the project folder", () => {
+  const bulk = join(tempDir("pick-bulk"), "demo");
+  const made = makeWorld();
+  const world = { ...made, env: { ...made.env, XDG_CACHE_HOME: tempDir("pick-cache"), BULK_ROOT: bulk } };
+  const project = {
+    id: "demo",
+    name: "Demo",
+    store: world.store,
+    bulk,
+    project_config: fileOf("project.json", PROFILE),
+  };
+  const at = { world, config: fileOf("dashboard.json", { projects: [project] }) };
+  const preview = stage("preview", { gate: "owner", params: { files: ["design-1.png", "design-2.png"] } });
+  const kettle = { id: "kettle", kind: "hero", brief: { prompt: "One kettle", seed: 7 }, params: {} };
+  assert.equal(addBatch(world, batch(world, "previews", [kettle], [preview])).code, 0);
+  assert.equal(cli(world, "run").code, 0);
+  writeFileSync(join(bulk, "kettle/preview/r1/design-1.png"), "changed");
+  const shown = shownNow(at, "kettle", "preview", "previews");
+  const said = lines(at, "gate", "pick", "kettle", "r1", "2", ...shown, "--session", "props");
+  assert.match(said, /not every picture was copied into the project folder: .*design-1\.png changed/);
+  assert.ok(existsSync(join(world.store, "kettle/preview/r1/design-2.png")));
 });

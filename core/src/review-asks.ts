@@ -137,7 +137,8 @@ function decidedTogether(found: ReviewAsks, versions: AssetVersion[], waiting: U
 }
 
 function sayingWhatItSettles({ asks, asksNothing }: ReviewAsks, versions: AssetVersion[]): ReviewAsks {
-  const undecided = [...asks, ...asksNothing.filter(({ why }) => why === "file missing")];
+  const isAskedLater = ({ by, why }: NotAsked) => why === "file missing" || why === askedAfter(by).why;
+  const undecided = [...asks, ...asksNothing.filter(isAskedLater)];
   const isSettledBy = (model: ReviewItem) => (item: ReviewItem) =>
     item.group === "2d" && item.gate !== "qa" && coveringVersion(versions, [model], item) !== undefined;
   const settledWith = (model: ReviewItem) =>

@@ -50,11 +50,12 @@ export const imagesToKeep = (store: string, asset: string, paths: string[]): str
     .filter((path) => IMAGES.has(extname(path).toLowerCase()) && placeOf(store, path) === "bulk");
 
 export function keepApprovedImages(store: string, asset: string, outputs: Record<string, string>) {
-  for (const path of imagesToKeep(store, asset, Object.keys(outputs))) {
-    if (sha256OfFileSync(fileIn(store, path)) !== outputs[path.slice(asset.length + 1)])
-      throw new Error(`${path} changed since it was made`);
+  const changed = imagesToKeep(store, asset, Object.keys(outputs)).filter((path) => {
+    if (sha256OfFileSync(fileIn(store, path)) !== outputs[path.slice(asset.length + 1)]) return true;
     copyFileAtomic(fileIn(store, path), join(store, path));
-  }
+    return false;
+  });
+  if (changed.length) throw new Error(`${changed.join(", ")} changed since it was made`);
 }
 
 type ProjectEntry = { id?: unknown; store?: unknown; bulk?: unknown };

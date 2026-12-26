@@ -341,9 +341,9 @@ export function stepToDecide(store: string, asset: string, what: DecisionOfAnAss
   const isForAPerson = (step: StepOfRound) =>
     undecided.waiting.some((each) => each.gate === "owner" && isSameStep(step)(each));
   const type = what === "model" ? "3d" : "2d";
-  const asked = whatReviewAsks(asset, versions, undecided, keptVersion(store, asset)?.version).asks.find(
-    (item) => item.group === type && isForAPerson(item),
-  );
+  const asks = whatReviewAsks(asset, versions, undecided, keptVersion(store, asset)?.version).asks.filter(isForAPerson);
+  const askedWithItsModel = what === "picture" ? asks.find(({ picture }) => picture)?.picture : undefined;
+  const asked = asks.find(({ group }) => group === type) ?? askedWithItsModel;
   const gateOf = gatesOf(planned);
   const pictureIn = pictureToDecide(versions, undecided.approvedIn3d, gateOf);
   const orOnlyChecked: GateOf = (step) => (gateOf(step) === "qa" ? "qa" : "owner");

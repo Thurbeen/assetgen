@@ -37,7 +37,7 @@ export const recordReview = (...given: Parameters<typeof judgedReview>): NotedRe
     if (!isDeepStrictEqual(outputs, judged.outputs))
       throw new Refusal(`${judged.asset} was drawn again meanwhile; nothing changed`);
     const { lost, ...kept } = keepReviews(store, [judged]);
-    if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("reviews.json")}`);
+    if (lost.length) throw new Refusal(`the decision on ${judged.asset} was ${overwrittenIn("the reviews")}`);
     return { entry: judged, ...kept };
   });
   return { ...entry, ...notQueued, ...(isAnApproval(entry) ? copyItsImages(store, entry) : {}) };

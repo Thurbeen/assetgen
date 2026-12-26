@@ -126,7 +126,7 @@ test("a picture that changed in the bulk folder is not copied, and one that cann
   const world = makeWorld();
   const bulk = tempDir("bulk-changed");
   const env = { ...world.env, BULK_ROOT: bulk };
-  const concept = stage("concept", { params: { files: ["picture.png"] } });
+  const concept = stage("concept", { params: { files: ["picture.png", "side.png"] } });
   assert.equal(addBatch(world, batch(world, "b1", ["anvil", "kettle"], [concept])).code, 0);
   assert.equal(cli({ ...world, env }, "run").code, 0);
   useBulkRoot(world.store, bulk);
@@ -135,6 +135,7 @@ test("a picture that changed in the bulk folder is not copied, and one that cann
   writeFileSync(join(bulk, picture("anvil")), "another picture");
   assert.throws(() => keepApprovedImages(world.store, "anvil", outputs), /changed since it was made/);
   assert.equal(existsSync(join(world.store, picture("anvil"))), false);
+  assert.ok(existsSync(join(world.store, "anvil", "concept", "r1", "side.png")), "the others are copied");
 
   mkdirSync(join(world.store, "kettle"), { recursive: true });
   writeFileSync(join(world.store, "kettle", "concept"), "in the way");

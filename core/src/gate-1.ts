@@ -1,7 +1,7 @@
 import type { BeforeWriting } from "./seen.ts";
 import { estimate, forecastBatch, type RunEstimate, readHistory, type StartForecast } from "./estimate.ts";
 import { designFile, PREVIEW_STAGE, picksOf, stagesFedBy, WAITS_FOR_A_RENTAL } from "./designs.ts";
-import { parseBatch, type Review } from "./documents.ts";
+import { parseBatch } from "./documents.ts";
 import { own } from "./runner/files.ts";
 import { isHeld, runnerLockName } from "./runner/lock.ts";
 import { loadManifest, readReviews } from "./runner/plan.ts";
@@ -29,7 +29,8 @@ export type DesignPick = {
 };
 
 export type Picked =
-  ({ review: Review; queued: QueueEntry } & StartForecast) | { review: Review; queued: null; waiting: string };
+  | ({ review: ReturnType<typeof recordReview>; queued: QueueEntry } & StartForecast)
+  | { review: ReturnType<typeof recordReview>; queued: null; waiting: string };
 
 function refuseAnUnknownRestore(store: string, { asset, round, design, restore }: DesignPick) {
   if (!restore) return;

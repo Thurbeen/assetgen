@@ -3438,6 +3438,9 @@ function toastNotRecorded(lost: number, sent: number, reason: string) {
   toastUntilClosed(`${count} ${lost === 1 ? "was" : "were"} not recorded: ${reason}. Decide again.`);
 }
 
+const toastNotCopied = (reason: string) =>
+  toastUntilClosed(`Recorded, but not every picture was copied into the project folder: ${reason}`);
+
 async function sendHeld({ click, images, comment }: Held): Promise<NotRecorded[]> {
   const allFailed = (error: string): NotRecorded[] =>
     images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
@@ -3464,7 +3467,12 @@ async function sendHeld({ click, images, comment }: Held): Promise<NotRecorded[]
       },
     );
     if (!res) throw new Error("no connection");
-    const answer = (await res.json().catch(() => ({}))) as { failed?: NotRecorded[]; error?: string };
+    const answer = (await res.json().catch(() => ({}))) as {
+      failed?: NotRecorded[];
+      not_copied?: string[];
+      error?: string;
+    };
+    if (answer.not_copied) toastNotCopied(answer.not_copied.join("; "));
     return res.ok && answer.failed ? answer.failed : allFailed(answer.error ?? `the dashboard answered ${res.status}`);
   } catch {
     return allFailed("this page could not reach the dashboard").map((image) => ({ ...image, unanswered: true }));
@@ -6907,8 +6915,13 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement, unanswered
         unanswered();
       },
     );
-    const answer = (await res.json().catch(() => ({}))) as { error?: string; waiting?: string };
+    const answer = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      waiting?: string;
+      not_copied?: string;
+    };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
+    if (answer.not_copied) toastNotCopied(answer.not_copied);
     const written = (state.stepNotes[key] ?? "").trim();
     forgetNotes(key);
     if (written) toastUntilClosed(`A design of ${asset} was picked. Your note was not sent: “${written}”`);

@@ -62,6 +62,13 @@ function notKept(store: string, reviews: NotedReview[]): NotedReview[] {
   });
 }
 
+function takeBack(store: string, reviews: NotedReview[]) {
+  const taken = new Set(reviews.map(keyOf));
+  const recorded = recordedIn(store);
+  const others = recorded.filter((entry) => !taken.has(keyOf(entry)));
+  if (others.length < recorded.length) writeReviews(store, others);
+}
+
 export function appendReviews(store: string, reviews: NotedReview[]): { lost: NotedReview[] } {
   const notes = reviews.flatMap(({ asset, round, stage, at, ...rest }): ReviewNote[] => {
     const noted = notedOf(rest);
@@ -72,7 +79,9 @@ export function appendReviews(store: string, reviews: NotedReview[]): { lost: No
     ({ call: _call, words: _words, file_was_lost: _lost, copied: _copied, ...entry }): Review => entry,
   );
   writeReviews(store, [...standingIn(store), ...entries]);
-  return { lost: notKept(store, reviews) };
+  const lost = notKept(store, reviews);
+  if (lost.length) takeBack(store, lost);
+  return { lost };
 }
 
 const stillRecorded = (store: string, entries: Review[]): Review[] => {

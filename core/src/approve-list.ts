@@ -275,7 +275,7 @@ function madeFrom(store: string, { asset, round, stage, outputs, at }: NotedRevi
 export type Undone = { withdrawn: { asset: string }[]; kept: LeftOut[]; not_recorded: LeftOut[] };
 
 const overwritten = (lost: { asset: string }[]): LeftOut[] =>
-  lost.map(({ asset }) => ({ asset, reason: overwrittenIn("reviews.json") }));
+  lost.map(({ asset }) => ({ asset, reason: overwrittenIn("the reviews") }));
 
 const isNewest = (reviews: NotedReview[]) => (entry: NotedReview) =>
   reviews.findLast(
