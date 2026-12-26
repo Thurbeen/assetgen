@@ -307,7 +307,37 @@ function madeWith(own: VersionStep[]): MadeWith | null {
 const lastReviewOf = ({ asset, reviews }: Reading, step: VersionStep | undefined) =>
   step && reviews.findLast((review) => review.asset === asset && isSameStep(step)(review));
 
+const IN_TROUBLE = new Set<StageRecord["state"]>(["failed", "produced", "stopped", "redo"]);
+
+function modelAPersonApproved(reading: Reading, own: VersionStep[]) {
+  const model = own.findLast((step) => filesOf(step).models.length > 0 && lastReviewOf(reading, step));
+  const review = lastReviewOf(reading, model);
+  if (!model || !review || model.record.state !== "approved" || isAnAgentsChoice(review)) return undefined;
+  return { review, later: own.slice(own.indexOf(model) + 1) };
+}
+
+const endOf = ({ record: { stop, run } }: VersionStep) => stop?.at ?? run?.ended_at ?? run?.started_at;
+
+function stateSinceAPersonApprovedTheModel(reading: Reading, own: VersionStep[]): VersionState | undefined {
+  const approved = modelAPersonApproved(reading, own);
+  if (!approved || own.some(({ record }) => ["running", "queued"].includes(record.state))) return undefined;
+  const { review, later } = approved;
+  const { asks, asksNothing } = reading.asked;
+  if (own.some((step) => asks.some(isSameStep(step)))) return undefined;
+  if (later.some((step) => asksNothing.some(isSameStep(step)))) return undefined;
+  const isStillOpen = (step: VersionStep) => {
+    const at = step.record.state === "redo" ? lastReviewOf(reading, step)?.at : endOf(step);
+    return later.includes(step) || (at !== undefined && Date.parse(at) >= Date.parse(review.at));
+  };
+  const open = [...lastOfEachStage(own).values()].filter(
+    (step) => IN_TROUBLE.has(step.record.state) && isStillOpen(step),
+  );
+  return open.length ? stateOf(open) : "approved";
+}
+
 function stateShown(reading: Reading, own: VersionStep[]): VersionState {
+  const sinceApproved = stateSinceAPersonApprovedTheModel(reading, own);
+  if (sinceApproved) return sinceApproved;
   const { asked } = reading;
   const review = lastReviewOf(reading, own.at(-1));
   const isChosen = stateOf(own) === "approved" && review && isAnAgentsChoice(review);
@@ -392,7 +422,11 @@ export function versionLine(
 ): VersionLine {
   const reading = { asset: manifest.id, manifest, reviews, versions: versionsOf(manifest), asked };
   const entries = reading.versions.map((version) => entryOf(reading, version));
-  const current = currentVersion(entries, kept);
+  const asRecorded = entries.map((entry, index) => ({
+    ...entry,
+    state: stateOf(reading.versions[index]?.steps.filter(({ kept: isKept }) => !isKept) ?? []),
+  }));
+  const current = currentVersion(asRecorded, kept);
   return {
     asset: manifest.id,
     current,

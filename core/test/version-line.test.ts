@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
 import type { Manifest, Review, StageRecord } from "../src/documents.ts";
-import { whatReviewAsks } from "../src/review-asks.ts";
+import { type ReviewAsks, whatReviewAsks } from "../src/review-asks.ts";
 import { currentModel, type LineEntry, versionLine } from "../src/version-line.ts";
 import { versionsOf } from "../src/versions.ts";
 
@@ -185,6 +185,145 @@ describe("the versions of an asset as one line", () => {
       r3: { day: 3, version: 3, steps: { picture: picture(3) } },
     });
     assert.deepEqual([only(later.versions, 3).why, only(later.versions, 3).fault], [null, null]);
+  });
+
+  describe("a version whose 3D result a person approved", () => {
+    const on = (day: number) => `2026-11-${String(day).padStart(2, "0")}T10:00:00.000Z`;
+    const approval = (day: number, by = "owner", stage = "shape"): Review => ({
+      ...redo("r1", ""),
+      stage,
+      decision: "approved",
+      by,
+      at: on(day),
+    });
+    const redoOn = (day: number, stage = "picture"): Review => ({ ...redo("r1", "taller"), stage, at: on(day) });
+    const shape: Step = { files: ["model.glb"], state: "approved" };
+    const redone: Step = { ...picture(1), state: "redo" };
+    const failed: Step = { state: "failed", error: "out of GPU memory" };
+    const stopped: Step = { state: "stopped", stop: { at: on(2), reason: "the limit was reached" } };
+    const usesTheModel = { from: ["shape/r1/model.glb"] };
+    const stateWith = (steps: Record<string, Step>, reviews: Review[]) =>
+      lineOf({ r1: { day: 1, steps } }, reviews).versions[0]?.state;
+
+    test("is approved, whatever a step before it says or a later step that asks nothing", () => {
+      const cases: [string, Record<string, Step>, Review[]][] = [
+        ["redo of the picture", { picture: redone, shape }, [redoOn(2)]],
+        ["failed step", { badge: failed, shape }, []],
+        ["stopped step", { badge: stopped, shape }, []],
+        ["later render", { shape, clay: { files: ["still.png"], ...usesTheModel } }, []],
+        [
+          "later model on checks",
+          { picture: redone, shape, game: { files: ["game.glb"], ...usesTheModel } },
+          [redoOn(2)],
+        ],
+        ["later QA", { shape, qa: { state: "qa-passed", ...usesTheModel } }, []],
+      ];
+      assert.deepEqual(
+        cases.map(([what, steps, reviews]) => [what, stateWith(steps, [...reviews, approval(3)])]),
+        cases.map(([what]) => [what, "approved"]),
+      );
+    });
+
+    test("says what came after the approval", () => {
+      const startedOn = (day: number) => ({ run: { started_at: on(day) } }) as Partial<Step>;
+      const cases: [string, Record<string, Step>, Review[]][] = [
+        ["redo asked", { picture: redone, shape }, [redoOn(4)]],
+        ["redo asked", { picture: redone, shape }, [redoOn(3)]],
+        ["redo asked", { shape: { ...shape, state: "redo" } }, [redoOn(4, "shape")]],
+        ["failed", { shape, game: { ...failed, ...usesTheModel } }, []],
+        ["stopped", { shape, game: { ...stopped, ...usesTheModel } }, []],
+        ["failed", { badge: { ...failed, ...startedOn(4) }, shape }, []],
+        ["running", { shape, game: { state: "running", ...usesTheModel } }, []],
+        ["queued", { shape, game: { state: "queued", ...usesTheModel } }, []],
+      ];
+      assert.deepEqual(
+        cases.map(([, steps, reviews]) => stateWith(steps, [approval(3), ...reviews])),
+        cases.map(([state]) => state),
+      );
+    });
+
+    test("is not approved while a later model waits for the person", () => {
+      const manifest = manifestOf({
+        r1: { day: 1, steps: { shape, game: { files: ["game.glb"], ...usesTheModel } } },
+      });
+      const asked = whatReviewAsks("lantern", versionsOf(manifest), {
+        waiting: [{ round: "r1", stage: "game" }],
+        settled: [],
+        approvedIn3d: [],
+      });
+      assert.equal(versionLine(manifest, [approval(3)], asked).versions[0]?.state, "checked");
+    });
+
+    test("does not hide a step that waits for the person before the model, or one that Review does not ask about", () => {
+      const manifest = manifestOf({
+        r1: { day: 1, steps: { picture: picture(1), shape, turntable: { files: ["still.png"], ...usesTheModel } } },
+      });
+      const { asks } = whatReviewAsks("lantern", versionsOf(manifest), {
+        waiting: [{ round: "r1", stage: "picture" }],
+        settled: [],
+        approvedIn3d: [],
+      });
+      const at = { asset: "lantern", round: "r1", version: 1, by: 1, group: "3d" as const };
+      const stateIf = (asked: ReviewAsks) => versionLine(manifest, [approval(3)], asked).versions[0]?.state;
+      assert.equal(asks.length, 1);
+      assert.deepEqual(
+        [
+          stateIf({ asks, asksNothing: [] }),
+          stateIf({ asks: [], asksNothing: [{ ...at, stage: "turntable", why: "file missing" }] }),
+          stateIf({ asks: [], asksNothing: [{ ...at, stage: "picture", why: "file missing" }] }),
+        ],
+        ["checked", "file missing", "approved"],
+      );
+    });
+
+    test("says that a step ended badly after the approval, although it started before", () => {
+      const ran = (from: number, to?: number): Partial<Step> =>
+        ({ run: { started_at: on(from), ...(to ? { ended_at: on(to) } : {}) } }) as Partial<Step>;
+      const stoppedOn = (day: number): Step => ({ ...stopped, ...ran(2), stop: { at: on(day), reason: "too slow" } });
+      const stateAfter = (badge: Step) => stateWith({ badge, shape: { ...shape, ...ran(3, 3) } }, [approval(4)]);
+      assert.deepEqual(
+        [{ ...failed, ...ran(2, 6) }, { ...failed, ...ran(2, 3) }, stoppedOn(6), stoppedOn(3)].map(stateAfter),
+        ["failed", "approved", "stopped", "approved"],
+      );
+    });
+
+    test("reads only the last run of a step: a redo of the run that it replaced does not count", () => {
+      const rounds = {
+        r1: { day: 1, version: 1, steps: { picture: redone } },
+        r2: { day: 2, version: 1, steps: { picture: picture(2), shape } },
+      };
+      const { versions } = lineOf(rounds, [{ ...approval(3), round: "r2" }, redoOn(4)]);
+      assert.equal(only(versions, 1).state, "approved");
+    });
+
+    test("an agent's choice does not hide the redo of the person or a failed step, and neither does an approval that no longer counts", () => {
+      const waits: Step = { ...shape, state: "checked" };
+      assert.deepEqual(
+        [
+          stateWith({ picture: redone, shape }, [redoOn(2), approval(3, "session abc")]),
+          stateWith({ badge: failed, shape }, [approval(3, "session abc")]),
+          stateWith({ picture: redone, shape: waits }, [redoOn(2)]),
+          stateWith({ picture: redone, shape: waits }, [redoOn(2), approval(3)]),
+        ],
+        ["redo asked", "failed", "redo asked", "redo asked"],
+      );
+    });
+
+    test("still tells the fault, and does not change which version is current", () => {
+      const rounds = {
+        r1: { day: 1, version: 1, steps: { shape: { files: ["old.glb"] } } },
+        r2: { day: 2, version: 2, steps: { badge: failed, shape } },
+      };
+      const { versions, current } = lineOf(rounds, [{ ...approval(3), round: "r2" }]);
+      const { state, fault } = only(versions, 2);
+      assert.deepEqual([state, fault?.said, current], ["approved", "out of GPU memory", 1]);
+      assert.equal(currentModel(manifestOf(rounds)), "lantern/shape/r1/old.glb");
+    });
+  });
+
+  test("an approved picture does not hide that the 3D step failed", () => {
+    const steps = { picture: { ...picture(1), state: "approved" as const }, shape: { state: "failed" as const } };
+    assert.equal(lineOf({ r1: { day: 1, steps } }).versions[0]?.state, "failed");
   });
 
   test("a stopped step says why it was stopped", () => {
