@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thurcast.invalid/schemas/attached.schema.json",
+  "type": "object",
+  "required": ["schema", "assets"],
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1
+    },
+    "assets": {
+      "type": "object",
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._+-]*$": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "version", "reason", "attached_at", "attached_by"],
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$",
+                "description": "the asset the result was made under"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "its version there"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "why the person attached it"
+              },
+              "attached_at": {
+                "$ref": "common.schema.json#/$defs/timestamp"
+              },
+              "attached_by": {
+                "type": "string",
+                "minLength": 1,
+                "description": "who decided it: owner, or owner, through session NAME or Fleet Task NAME, session NAME"
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "title": "Attached results",
+  "description": "_pipeline/attached.json: the results made under another asset name that a person shows on the line of versions of an asset; each is a link, never an approval and never a current version"
+}

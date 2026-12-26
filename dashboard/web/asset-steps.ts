@@ -76,8 +76,14 @@ type StepPair = {
     cost: Change<number | null> | null;
   };
 };
-type ComparedHeading = VersionHeading & { preview?: string | null };
-type Comparison = { asset: string; a: ComparedHeading; b: ComparedHeading; steps: StepPair[] };
+type ComparedHeading = VersionHeading & { preview?: string | null; from?: string };
+type Comparison = {
+  asset: string;
+  a: ComparedHeading;
+  b: ComparedHeading;
+  steps: StepPair[];
+  not_compared?: string;
+};
 
 export type Read = <Answer>(path: string) => Promise<Answer>;
 export type ShownVersion = Pick<VersionHeading, "version" | "at" | "comment" | "started_from">;
@@ -90,7 +96,7 @@ export type AssetVersions = {
   problem?: string;
 };
 
-type Answered = { problem?: string };
+type Answered = { problem?: string; isUnanswered?: boolean };
 
 export function latestAnswer<Answer extends Answered>() {
   let opened: string | undefined;
@@ -116,7 +122,11 @@ export function latestAnswer<Answer extends Answered>() {
       if (key === opened && known && !known.problem && !force && isEnough(known)) return;
       opened = key;
       const turn = ++turns;
-      const answer = await ask().catch((error: Error) => ({ ...(of(key) ?? unread), problem: error.message }));
+      const answer = await ask().catch((error: Error) => ({
+        ...(of(key) ?? unread),
+        problem: error.message,
+        isUnanswered: error instanceof TypeError,
+      }));
       if (turn === turns) held = { key, answer };
     },
   };
@@ -153,17 +163,23 @@ export function loadVersions(asset: string, version: number | undefined, force: 
   );
 }
 
-const PAIR = /^([1-9]\d*)-([1-9]\d*)$/;
+const PAIR = /^([1-9]\d*)-((?:.+@)?[1-9]\d*)$/;
+export function sidesOf(pair: string): { left: number; right: string } | undefined {
+  const [, left, right] = PAIR.exec(pair) ?? [];
+  return left && right ? { left: Number(left), right } : undefined;
+}
 export const pairText = (a: number | string, b: number | string) => `${a}-${b}`;
 
 const openedComparison = latestAnswer<Answered & { found?: Comparison }>();
 export const forgetComparison = openedComparison.forget;
+export const isComparisonUnanswered = () => openedComparison.last()?.isUnanswered === true;
 const comparisonKey = (asset: string, pair: string) => `${asset}/${pair}`;
 
 async function readComparison(asset: string, pair: string, read: Read) {
-  const [, a, b] = PAIR.exec(pair) ?? [];
-  if (!a || !b) throw new Error("The address does not name two versions to compare.");
-  return { found: await read<Comparison>(`/api/asset-compare?asset=${encodeURIComponent(asset)}&a=${a}&b=${b}`) };
+  const sides = sidesOf(pair);
+  if (!sides) throw new Error("The address does not name two versions to compare.");
+  const query = new URLSearchParams({ asset, a: String(sides.left), b: sides.right });
+  return { found: await read<Comparison>(`/api/asset-compare?${query}`) };
 }
 
 export const loadComparison = (asset: string, pair: string, force: boolean, read: Read) =>
@@ -560,38 +576,44 @@ function totalsText({ totals }: VersionHeading): string {
 }
 
 type ComparisonParts = {
-  open: (version: number) => string;
+  open: (key: string) => string;
   versions: ShownVersion[];
-  says: (version: number) => string;
-  model: (version: number) => string | undefined;
-  slot: (model: string, version: number) => string;
-  row: (left: number, right: number) => string;
+  attached: string[];
+  says: (key: string) => string;
+  model: (key: string) => string | undefined;
+  slot: (model: string, key: string) => string;
+  row: (left: number, right: string) => string;
 };
 
-function versionPicker(side: "a" | "b", pair: string, versions: ShownVersion[]): string {
-  if (versions.length < 3) return "";
-  const [first, second] = pair.split("-");
-  const [picked, other] = side === "a" ? [first, second] : [second, first];
-  const options = versions.map(({ version }) => {
-    const mark = String(version) === picked ? " selected" : String(version) === other ? " disabled" : "";
-    return `<option value="${version}"${mark}>Version ${version}</option>`;
+const comparedKey = ({ from, version }: ComparedHeading) => (from ? `${from}@${version}` : String(version));
+
+function versionPicker(side: "a" | "b", pair: string, { versions, attached }: ComparisonParts): string {
+  if (versions.length + attached.length < 3) return "";
+  const { left, right } = sidesOf(pair) ?? {};
+  const [picked, other] = side === "a" ? [String(left), right] : [right, String(left)];
+  const attachedOffered = [...new Set([...attached, ...(right?.includes("@") ? [right] : [])])];
+  const offered = [
+    ...versions.map(({ version }) => [String(version), `Version ${version}`] as const),
+    ...(side === "b" ? attachedOffered : []).map(
+      (key) => [key, `Attached: ${key.replace("@", ", Version ")}`] as const,
+    ),
+  ];
+  const options = offered.map(([key, name]) => {
+    const mark = key === picked ? " selected" : key === other ? " disabled" : "";
+    return `<option value="${esc(key)}"${mark}>${esc(name)}</option>`;
   });
   return `<select id="compare-${side}" aria-label="${side === "a" ? "First" : "Second"} version to compare">${options.join("")}</select>`;
 }
 
-export function comparisonView(
-  asset: string,
-  pair: string,
-  drawing: Drawing,
-  { open, versions, says, model, slot, row }: ComparisonParts,
-): string {
+export function comparisonView(asset: string, pair: string, drawing: Drawing, parts: ComparisonParts): string {
+  const { open, says, model, slot, row } = parts;
   const last = openedComparison.last();
   const shown = openedComparison.of(comparisonKey(asset, pair)) ?? (last?.found?.asset === asset ? last : undefined);
   const { found, problem } = shown ?? {};
   if (problem && !found) return `<div class="empty" role="alert"><p>${esc(problem)}</p></div>`;
   if (!found) return `<p class="muted" role="status">Loading the two versions…</p>`;
-  const [pickedLeft = 0, pickedRight = 0] = pair.split("-").map(Number);
-  const [left, right] = [model(found.a.version), model(found.b.version)];
+  const picked = sidesOf(pair);
+  const [left, right] = [model(comparedKey(found.a)), model(comparedKey(found.b))];
   const models = left && right ? { a: left, b: right } : undefined;
   const stillOf = (side: "a" | "b", name: string) => {
     const steps = found.steps.flatMap((each) => each[side] ?? []);
@@ -604,11 +626,21 @@ export function comparisonView(
   };
   const result = (side: "a" | "b") => {
     const heading = found[side];
-    const name = `Version ${heading.version}`;
-    const shown = models ? slot(models[side], heading.version) : stillOf(side, name);
+    const { from, version } = heading;
+    const key = comparedKey(heading);
+    const name = from === undefined ? `Version ${version}` : `Attached: ${esc(from)}, Version ${version}`;
+    const title =
+      from === undefined
+        ? versionName(heading)
+        : `<b>Attached</b> <span class="version-day">${esc(from)}, Version ${version} · ${dayOf(heading)}</span>`;
+    const shown = models ? slot(models[side], key) : stillOf(side, name);
     const comment = heading.comment ? `<q class="version-full">${esc(heading.comment)}</q>` : "";
-    return `<section class="compare-result" aria-label="${name}"><h3>${versionName(heading)}<span class="version-day">${says(heading.version)}</span></h3>${shown}${comment}<small>${totalsText(heading)}</small><div class="compare-acts">${versionPicker(side, pair, versions)}<a class="btn ghost" data-nav href="${esc(open(heading.version))}">Open ${name}</a></div></section>`;
+    return `<section class="compare-result" aria-label="${name}"><h3>${title}<span class="version-day">${says(key)}</span></h3>${shown}${comment}<small>${totalsText(heading)}</small><div class="compare-acts">${versionPicker(side, pair, parts)}<a class="btn ghost" data-nav href="${esc(open(key))}">Open ${from === undefined ? name : "attached result"}</a></div></section>`;
   };
   const camera = models ? `<p class="note compare-camera">One camera: turn or zoom either side, both follow.</p>` : "";
-  return `<div class="compare-results">${result("a")}${result("b")}</div>${camera}${row(pickedLeft, pickedRight)}${found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("")}`;
+  const steps = found.not_compared
+    ? `<p class="note">The steps are not compared: ${esc(found.not_compared)}.</p>`
+    : found.steps.map((each) => pairRow(each, [found.a.version, found.b.version], drawing)).join("");
+  const notice = problem ? `<p class="note" role="alert">${esc(problem)}</p>` : "";
+  return `${notice}<div class="compare-results">${result("a")}${result("b")}</div>${camera}${picked ? row(picked.left, picked.right) : ""}${steps}`;
 }

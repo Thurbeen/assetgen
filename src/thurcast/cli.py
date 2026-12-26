@@ -68,6 +68,8 @@ APP_ASSET_VERBS = (
     "steps",
     "versions",
     "current",
+    "attach",
+    "detach",
     "compare",
     "stills",
     "add-model",

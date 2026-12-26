@@ -28,6 +28,7 @@ test("every document of the contract has a schema with an id and a title", () =>
   assert.deepEqual(Object.keys(generated).sort(), [
     "adapters",
     "approvals",
+    "attached",
     "batch",
     "batch-manifest",
     "common",

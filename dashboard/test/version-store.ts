@@ -332,3 +332,32 @@ export async function storeOfClips(): Promise<{ world: World; config: string }> 
   writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", name: "Demo", store }] }));
   return { world, config };
 }
+
+export const STYLE_TEST = "lantern-style-test";
+export const STYLE_TEST_FAILED = 2;
+
+export async function addStyleTest(world: World) {
+  const folder = scratchFolder();
+  const glass = writePng(folder, "glass", 320, 320, (x, y) => [200, (x * 3) % 256, (y * 9) % 256, 255]);
+  const render = writePng(folder, "render", 320, 320, (x, y) => [120, (x * 5) % 256, (y * 3) % 256, 255]);
+  const model = await writeGlb(folder, "glass", [cube()]);
+  const at = (hour: number) => new Date(Date.UTC(2026, 11, 14, hour)).toISOString();
+  const run = { seconds: 36, where: HERE, model: PICTURE_MODEL };
+  writeAsset(world.store, STYLE_TEST, {
+    r1: {
+      version: 1,
+      at: at(18),
+      steps: [
+        { stage: "picture", seed: 5, files: { "front.png": glass }, run },
+        { stage: "shape", from: ["picture/r1/front.png"], files: { "model.glb": model, "still.png": render }, run },
+      ],
+    },
+    r2: {
+      version: STYLE_TEST_FAILED,
+      at: at(20),
+      redoOf: "r1",
+      steps: [{ stage: "picture", seed: 6, state: "failed", error: "no memory left", run }],
+    },
+  });
+  listAssets(world, [STYLE_TEST]);
+}

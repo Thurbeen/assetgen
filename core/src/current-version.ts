@@ -1,13 +1,12 @@
-import { createHash } from "node:crypto";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { changingAlone } from "./changing-alone.ts";
 import { NAME } from "./compat.ts";
 import { parse } from "./contract.ts";
 import { decidedBy } from "./decided-by.ts";
 import { own, writeJsonAtomic } from "./runner/files.ts";
 import { recordEvent } from "./runner/journal.ts";
-import { lock } from "./runner/lock.ts";
-import { assertRunnerStore, PIPELINE } from "./runner/queue.ts";
+import { PIPELINE } from "./runner/queue.ts";
 import { CurrentVersions, type KeptVersion } from "./schema/current.ts";
 import { readJson, readManifest } from "./store.ts";
 import { type AssetVersion, type VersionStep, versionsOf } from "./versions.ts";
@@ -48,18 +47,8 @@ export function keptSteps(store: string, asset: string): VersionStep[] | undefin
 export const versionToOpen = (store: string, asset: string, versions: AssetVersion[]): AssetVersion | undefined =>
   versions.find(({ number }) => number === keptVersion(store, asset)?.version) ?? versions.at(-1);
 
-const lockNameOf = (store: string) =>
-  `${NAME}-current-${createHash("sha256").update(realpathSync(store)).digest("hex")}`;
-
-export async function changingCurrent<Result>(store: string, change: () => Result): Promise<Result> {
-  assertRunnerStore(store);
-  const held = await lock(lockNameOf(store), `process ${process.pid}`);
-  try {
-    return change();
-  } finally {
-    await held.release();
-  }
-}
+export const changingCurrent = <Result>(store: string, change: () => Result): Promise<Result> =>
+  changingAlone(store, "current", change);
 
 function save(store: string, assets: Kept) {
   const document = { schema: 1, assets } satisfies CurrentVersions;

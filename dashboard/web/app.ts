@@ -16,6 +16,7 @@ import {
   comparisonView,
   fileList,
   forgetComparison,
+  isComparisonUnanswered,
   forgetVersions,
   type Drawing,
   loadComparison,
@@ -24,6 +25,7 @@ import {
   ownerText,
   pairText,
   pairToCompare,
+  sidesOf,
   resultModel,
   resultPictures,
   type Station,
@@ -84,6 +86,7 @@ import {
   tickBox,
   tickedBar,
 } from "./regenerate.ts";
+import { attachedReading, closeDetachQuestion, initAttached, settleDetachQuestion } from "./attached.ts";
 import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage } from "./ideas.ts";
@@ -91,7 +94,12 @@ import { ICONS, type IconKey, stepIcon } from "./icons.ts";
 import { type Modelled, type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
 import { showStill } from "./idea-assets.ts";
 import {
+  type AttachedEntry,
+  attachedNow,
+  attachedSays,
   forgetLine,
+  isLineUnanswered,
+  keyOf,
   initVersionRow,
   type LineEntry,
   lineOf,
@@ -157,6 +165,7 @@ type Summary = {
   neverRun: number;
   reviewDigest?: string;
   keptAt?: Record<string, string>;
+  attachedAt?: Record<string, string[]>;
   track: Track;
   next: NextDecision | null;
 };
@@ -959,6 +968,17 @@ async function loadTimeline(force: boolean) {
   render();
 }
 
+const VERSIONS_RETRY_MS = 5000;
+let versionsRetry: number | undefined;
+
+function readUnansweredVersionsSoon() {
+  clearTimeout(versionsRetry);
+  if (isLineUnanswered() || isComparisonUnanswered())
+    versionsRetry = setTimeout(() => {
+      if (!document.hidden) void loadAssetVersions(true);
+    }, VERSIONS_RETRY_MS);
+}
+
 async function loadAssetVersions(force: boolean) {
   const wanted = galleryAsset();
   const pair = comparedPair();
@@ -978,9 +998,11 @@ async function loadAssetVersions(force: boolean) {
     pair && loadComparison(wanted, pair, force, getJson).then(renderIfOpen),
   ]);
   if (galleryAsset() !== wanted) return;
-  if (lineMissesAChoice()) await loadLine(wanted, true, getJson);
+  if (lineMissesAChoice())
+    await Promise.all([loadLine(wanted, true, getJson), pair && loadComparison(wanted, pair, true, getJson)]);
   const shown = shownNumber(wanted);
   if (galleryAsset() === wanted && isRecorded(wanted, shown)) await loadVersions(wanted, shown, false, getJson);
+  readUnansweredVersionsSoon();
   renderIfOpen();
 }
 
@@ -989,10 +1011,18 @@ let choiceReadFor: string | undefined;
 function lineMissesAChoice(): boolean {
   const asset = galleryAsset();
   const line = asset === null ? undefined : lineOf(asset);
-  const { keptAt } = state.summary ?? {};
-  if (!line || !keptAt) return false;
+  const { keptAt, attachedAt } = state.summary ?? {};
+  if (!line || !keptAt || !attachedAt) return false;
   const kept = Object.hasOwn(keptAt, line.asset) ? keptAt[line.asset] : undefined;
-  const choice = kept === line.kept_version?.kept_at ? undefined : `${line.asset} ${kept}`;
+  const attached = Object.hasOwn(attachedAt, line.asset) ? (attachedAt[line.asset] ?? []) : [];
+  const isShown =
+    kept === line.kept_version?.kept_at &&
+    attached.toSorted().join() ===
+      [...line.attached, ...line.shown_on]
+        .map(({ attached_at }) => attached_at)
+        .toSorted()
+        .join();
+  const choice = isShown ? undefined : [line.asset, kept, ...attached].join(" ");
   const isNews = choice !== undefined && choice !== choiceReadFor;
   choiceReadFor = choice;
   return isNews;
@@ -1633,6 +1663,7 @@ function render() {
   keepCurrentInFilm();
   dockTurntables(keepTurntable);
   settleVersionRow();
+  settleDetachQuestion();
   const run =
     state.scrollToRun &&
     [...document.querySelectorAll<HTMLElement>(".run[data-run]")].find((el) => el.dataset.run === state.scrollToRun);
@@ -1814,7 +1845,7 @@ function filters(): URLSearchParams {
   return new URLSearchParams(location.search);
 }
 
-const OF_ONE_ASSET = ["version", "round", "compare", "picture"];
+const OF_ONE_ASSET = ["version", "round", "compare", "picture", "attached"];
 const comparedPair = () => (galleryAsset() === null ? null : filters().get("compare"));
 
 function hrefHere(changes: Record<string, string | null>): string {
@@ -2532,6 +2563,11 @@ function shownNumber(asset: string): number | undefined {
 const shownEntry = (asset: string): LineEntry | undefined =>
   lineOf(asset)?.versions.find(({ version }) => version === shownNumber(asset));
 
+function shownAttached(asset: string): AttachedEntry | undefined {
+  const asked = filters().get("attached");
+  return asked === null ? undefined : lineOf(asset)?.attached.find((entry) => keyOf(entry) === asked);
+}
+
 const asShown = ({ version, at, why, changed }: LineEntry): ShownVersion => ({
   version,
   at,
@@ -2681,6 +2717,62 @@ function waitsInVersion(asset: string, number: number): boolean {
   );
 }
 
+function versionBeside(asset: string, { after }: AttachedEntry): number | undefined {
+  const comparable = (lineOf(asset)?.versions ?? []).filter(
+    ({ version, results }) => results.length > 0 && isRecorded(asset, version),
+  );
+  return (comparable.findLast(({ version }) => version <= (after ?? 0)) ?? comparable[0])?.version;
+}
+
+function readingOf(asset: string, entry: AttachedEntry): string {
+  const beside = versionBeside(asset, entry);
+  return attachedReading(asset, entry, {
+    origin: `${location.pathname}?${new URLSearchParams({ type: shownType(), asset: entry.from, version: String(entry.version) })}`,
+    compare:
+      entry.made && beside !== undefined
+        ? { version: beside, href: hrefHere({ attached: null, compare: pairText(beside, keyOf(entry)) }) }
+        : undefined,
+  });
+}
+
+const attachedModel = ({ made }: AttachedEntry) =>
+  shownType() === "3d" && made ? modelIn({ versions: [] }, made, [filters().get("model")])?.path : undefined;
+
+function attachedHero(asset: string, entry: AttachedEntry): string {
+  const { made, still, not_read } = entry;
+  const model = attachedModel(entry);
+  const path = made ? (pictureIn(made, null) ?? still) : null;
+  const says = `${asset}, attached: ${entry.from}, Version ${entry.version}`;
+  lightboxGroups.gallery = path === null ? [] : [{ src: img(path), label: says }];
+  const isModelHere = made !== null && modelIn({ versions: [] }, made, []) !== undefined;
+  const words = !made
+    ? `This result could not be read: ${not_read}`
+    : isModelHere
+      ? `Version ${made.version} has a 3D model and no picture of its own.`
+      : noResultText(made);
+  const toModel = isModelHere
+    ? `<p><a class="btn ghost" data-nav href="${esc(hrefHere({ type: "3d" }))}">Show the 3D model</a></p>`
+    : "";
+  const stage = model
+    ? turntableSlot(fileUrl(model), asset, "turntable-slot", undefined, `${says}, 3D model`)
+    : path === null
+      ? `<div class="asset-lit no-result"><p>${esc(words)}</p>${toModel}</div>`
+      : `<button class="asset-lit" data-turntable data-lightbox="gallery" data-index="0" aria-label="${esc(says)}, larger"><img data-keep="hero:${esc(path)}" decoding="async" width="640" height="640" src="${esc(img(path))}" alt=""></button>`;
+  return `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(asset)}">${stage}${rowOf(asset, undefined)}</div>`;
+}
+
+function alsoShown(asset: string): string {
+  const { shown_on = [], attached_not_read: problem } = lineOf(asset) ?? {};
+  if (problem) return `<p class="note" role="alert">The attached results could not be read: ${esc(problem)}</p>`;
+  const lastOnEach = new Map(shown_on.map(({ asset: other, version }) => [other, version]));
+  const links = [...lastOnEach].map(([other, version]) => {
+    const attached = keyOf({ from: asset, version });
+    const query = new URLSearchParams({ type: shownType(), asset: other, attached });
+    return `<a data-nav href="${esc(`${location.pathname}?${query}`)}">${esc(other)}</a>`;
+  });
+  return links.length ? `<p class="note also-shown">Also shown on ${links.join(", ")}</p>` : "";
+}
+
 function rowOf(asset: string, shownFile: string | undefined): string {
   const line = lineOf(asset);
   const entry = shownEntry(asset);
@@ -2688,17 +2780,20 @@ function rowOf(asset: string, shownFile: string | undefined): string {
   const { current } = line;
   const isComparable = entry.results.length > 0 && isRecorded(asset, entry.version);
   const isOlder = current !== null && current !== entry.version;
-  const other = { round: null, model: null, picture: null };
+  const other = { round: null, model: null, picture: null, attached: null };
+  const attached = shownAttached(asset);
   return versionRow({
     line,
     shown: entry.version,
     shownFile,
     waitsForYou: waitsInVersion(asset, entry.version),
+    attached: attached && { origin: keyOf(attached), reading: readingOf(asset, attached) },
     compareWithCurrent: isComparable && isOlder ? hrefHere({ compare: pairText(entry.version, current) }) : undefined,
     links: {
       version: (version) => hrefHere({ ...other, version: String(version) }),
       made: (version, kind, path) =>
         hrefHere({ ...other, version: String(version), [kind]: path, ...(kind === "model" ? { type: "3d" } : {}) }),
+      attached: (origin) => hrefHere({ ...other, version: null, stage: null, attached: origin }),
     },
   });
 }
@@ -2782,7 +2877,9 @@ function pictureLabel(asset: string, { view, path }: ShownPicture): string {
 }
 
 function assetHero(id: string, drawn: ShownPicture[]): string {
-  if (filters().has("version") && !lineOf(id) && !lineProblem(id))
+  const attached = shownAttached(id);
+  if (attached) return attachedHero(id, attached);
+  if ((filters().has("version") || filters().has("attached")) && !lineOf(id) && !lineProblem(id))
     return `<div class="asset-hero">${waitingFor("gallery", "Loading the version…")}</div>`;
   const entry = shownEntry(id);
   const wasRead = entry !== undefined || shownVersions(id) !== undefined;
@@ -2792,7 +2889,7 @@ function assetHero(id: string, drawn: ShownPicture[]): string {
     ? `<p class="note other-version" role="status">The versions could not be read: ${esc(problem)}</p>`
     : "";
   const hero = (stage: string, shownFile?: string) =>
-    `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(id)}">${outdated}${stage}${rowOf(id, shownFile)}</div>`;
+    `<div class="asset-hero" data-keep-scroll="asset-hero:${esc(id)}">${outdated}${stage}${rowOf(id, shownFile)}${alsoShown(id)}</div>`;
   const line = lineOf(id);
   const files = line && entry && [modelIn(line, entry, []), pictureIn(entry, null), recordedStill(id, entry)];
   const hasFile = files?.some((file) => file !== undefined);
@@ -2870,12 +2967,14 @@ function pickedPair(): string | undefined {
   return a && b ? pairText(a.value, b.value) : undefined;
 }
 
-const pairHref = (left: number, right: number) => hrefHere({ compare: pairText(left, right) });
+const pairHref = (left: number, right: number | string) => hrefHere({ compare: pairText(left, right) });
 
-function rowToPick(asset: string, left: number, right: number): string {
+function rowToPick(asset: string, left: number, right: string): string {
   const line = lineOf(asset);
   if (!line) return "";
   const ifRecorded = (version: number, href: string) => (isRecorded(asset, version) ? href : undefined);
+  const ifReadable = (origin: string, href: string) =>
+    line.attached.some((entry) => entry.made && keyOf(entry) === origin) ? href : undefined;
   return versionRow({
     line,
     shown: left,
@@ -2883,40 +2982,57 @@ function rowToPick(asset: string, left: number, right: number): string {
     waitsForYou: false,
     compareWithCurrent: undefined,
     links: {
-      version: (version) => ifRecorded(version, pairHref(version, version === right ? left : right)),
+      version: (version) => ifRecorded(version, pairHref(version, String(version) === right ? left : right)),
       made: () => "",
+      attached: (origin) => ifReadable(origin, pairHref(left, origin)),
     },
     beside: {
-      version: right,
-      pick: (version) => ifRecorded(version, pairHref(version === left ? right : left, version)),
+      key: right,
+      pick: (key) => {
+        const href = pairHref(left, key);
+        if (key.includes("@")) return ifReadable(key, href);
+        if (key !== String(left)) return ifRecorded(Number(key), href);
+        return right.includes("@") ? undefined : pairHref(Number(right), left);
+      },
     },
   });
 }
 
 function swapLink(pair: string): string {
-  const [left, right] = pair.split("-").map(Number);
-  return left && right
-    ? `<a class="btn ghost swap-versions" data-nav href="${esc(pairHref(right, left))}">Swap</a>`
+  const { left, right = "" } = sidesOf(pair) ?? {};
+  return left && !right.includes("@")
+    ? `<a class="btn ghost swap-versions" data-nav href="${esc(pairHref(Number(right), left))}">Swap</a>`
     : "";
 }
 
 function comparedVersions(asset: string, pair: string): string {
   const found = shownVersions(asset);
-  const open = (version: number) =>
-    hrefHere({ compare: null, round: null, model: null, picture: null, version: String(version) });
   const line = lineOf(asset);
-  const model = (version: number) => {
-    const entry = shownType() === "3d" ? line?.versions.find((each) => each.version === version) : undefined;
+  const attachedNamed = (key: string) => line?.attached.find((entry) => keyOf(entry) === key);
+  const open = (key: string) => {
+    const [version, attached] = key.includes("@") ? [null, key] : [key, null];
+    return hrefHere({ compare: null, round: null, model: null, picture: null, version, attached });
+  };
+  const model = (key: string) => {
+    const attached = attachedNamed(key);
+    if (attached) return attachedModel(attached);
+    const entry = shownType() === "3d" ? line?.versions.find(({ version }) => String(version) === key) : undefined;
     const wanted = [filters().get("model"), boardRow(asset)?.model?.model];
     return line && entry && modelIn(line, entry, wanted)?.path;
   };
   const view = comparisonView(asset, pair, assetDrawing(asset), {
     open,
     versions: found?.versions ?? [],
-    says: (version) => (line ? versionSays(line, version) : ""),
+    attached: line?.attached.filter(({ made }) => made).map(keyOf) ?? [],
+    says: (key) => {
+      const attached = attachedNamed(key);
+      return attached ? attachedSays(attached) : line ? versionSays(line, Number(key)) : "";
+    },
     model,
-    slot: (path, version) =>
-      turntableSlot(fileUrl(path), asset, "compare-model", version, `${asset}, Version ${version}, 3D model`),
+    slot: (path, key) =>
+      key.includes("@")
+        ? turntableSlot(fileUrl(path), asset, "compare-model", undefined, `${asset}, attached: ${key}, 3D model`)
+        : turntableSlot(fileUrl(path), asset, "compare-model", Number(key), `${asset}, Version ${key}, 3D model`),
     row: (left, right) => rowToPick(asset, left, right),
   });
   return `<div class="asset-compare" data-keep-scroll="asset-compare" tabindex="-1">${view}</div>`;
@@ -2940,7 +3056,11 @@ function regenerateOf(asset: string): string {
 
 type OpenedAsset = { meta?: string; decide?: string; hero: string; details?: string };
 
-function assetWindow(id: string, listed: string[], { meta = "", decide = "", hero, details }: OpenedAsset): string {
+const withoutActions = ({ hero, meta = "" }: OpenedAsset): OpenedAsset => ({ hero, meta });
+
+function assetWindow(id: string, listed: string[], opened: OpenedAsset): string {
+  const isAttached = shownAttached(id) !== undefined && !comparedPair();
+  const { meta = "", decide = "", hero, details } = isAttached ? withoutActions(opened) : opened;
   const isOpen = showsAssetDetails();
   const toggle =
     details === undefined
@@ -2949,16 +3069,21 @@ function assetWindow(id: string, listed: string[], { meta = "", decide = "", her
   const pair = comparedPair();
   const line = lineOf(id);
   const number = shownNumber(id);
+  const attached = shownAttached(id);
   const now = pair
     ? `<span class="version-now">comparing two versions</span>`
-    : line && number !== undefined && line.versions.length > 1
-      ? `<span class="version-now">${esc(versionNow(line, number))}</span>`
-      : "";
+    : line && attached
+      ? `<span class="version-now">${esc(attachedNow(line))}</span>`
+      : line && number !== undefined && line.versions.length > 1
+        ? `<span class="version-now">${esc(versionNow(line, number))}</span>`
+        : "";
   const entry = shownEntry(id);
   const makeCurrent = line && entry && mayBecomeCurrent(line, entry) ? currentInBar(entry.version) : "";
   const controls = pair
     ? swapLink(pair)
-    : `${makeCurrent}${regenerateOf(id)}${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
+    : attached
+      ? neighbourLinks(id, listed)
+      : `${makeCurrent}${regenerateOf(id)}${neighbourLinks(id, listed)}${compareLink(id)}${toggle}`;
   const closeHref = pair ? hrefHere({ compare: null }) : assetHref(undefined, "gallery");
   const bar = `<header class="asset-bar"><div class="gallery-head"><h2>${esc(id)}</h2><div class="meta">${meta}</div>${now}</div>${decide}${controls}<div class="crumb"><a class="btn ghost" data-nav href="${esc(closeHref)}" aria-label="Close">${icon("close")}<span class="wide-only">Close</span></a></div>${pair ? "" : openRequests(id)}</header>`;
   if (pair) return `${bar}${comparedVersions(id, pair)}`;
@@ -4291,7 +4416,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 function assetKey(event: KeyboardEvent) {
-  if (event.key === "Escape") return closeCurrentWords() ? undefined : closeAsset();
+  if (event.key === "Escape") return closeCurrentWords() || closeDetachQuestion() ? undefined : closeAsset();
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const press = (selector: string) => document.querySelector<HTMLElement>(`.asset-view ${selector}`)?.click();
   const next = () => press("[data-go=next]");
@@ -4456,7 +4581,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && liveSource) leave();
 });
 
-const whatIsCounted = ({ counts, reviewDigest, keptAt }: Summary) => JSON.stringify([counts, reviewDigest, keptAt]);
+const whatIsCounted = ({ counts, reviewDigest, keptAt, attachedAt }: Summary) =>
+  JSON.stringify([counts, reviewDigest, keptAt, attachedAt]);
 
 let liveSource: EventSource | undefined;
 let isAway = false;
@@ -4606,6 +4732,14 @@ initMakeCurrent({
     void load(true, false);
     await loadAssetVersions(true);
   },
+});
+initAttached({
+  toast,
+  render,
+  leave: (asset, origin) => {
+    if (galleryAsset() === asset && filters().get("attached") === origin) navigate(hrefHere({ attached: null }));
+  },
+  refresh: () => loadAssetVersions(true),
 });
 initRental({ base: BASE, toast, refresh: render });
 initCapabilities({ base: BASE, toast, render });

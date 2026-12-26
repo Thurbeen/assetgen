@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { Origin } from "../../core/src/attached.ts";
 import { addedModelBatch } from "../../core/src/added-model.ts";
 import { fileIn, placeOf } from "../../core/src/bulk.ts";
 import { NAME } from "../../core/src/compat.ts";
@@ -12,7 +13,7 @@ import { agentNamed, COMMAND_LINE_AGENT } from "../../core/src/run-starter.ts";
 import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { ROUTES, type Scope } from "./api.ts";
-import { type AssetLine, assetLine, type PlacedTry } from "./asset-line.ts";
+import { type AssetLine, assetLine, type PlacedEntry, type PlacedTry } from "./asset-line.ts";
 import { assetLineText } from "./asset-line-text.ts";
 import type { ComparedStep, Comparison } from "./asset-versions.ts";
 import { assetList, type ListedAsset } from "./asset-list.ts";
@@ -118,15 +119,18 @@ function withTryPaths(config: Config, each: PlacedTry) {
   return { ...each, ...(file ? { file } : {}), ...(preview_file ? { preview_file } : {}) };
 }
 
-const withLinePaths = (config: Config, { versions, ...line }: AssetLine) => ({
-  ...line,
-  versions: versions.map((entry) => ({
-    ...entry,
-    results: entry.results.map((result) => ({
-      ...result,
-      tries: result.tries.map((each) => withTryPaths(config, each)),
-    })),
+const withResultPaths = <Entry extends Pick<PlacedEntry, "results">>(config: Config, entry: Entry) => ({
+  ...entry,
+  results: entry.results.map((result) => ({
+    ...result,
+    tries: result.tries.map((each) => withTryPaths(config, each)),
   })),
+});
+
+const withLinePaths = (config: Config, { versions, attached, ...line }: AssetLine) => ({
+  ...line,
+  versions: versions.map((entry) => withResultPaths(config, entry)),
+  attached: attached.map((entry) => ({ ...entry, made: entry.made && withResultPaths(config, entry.made) })),
 });
 
 const withPreviewPath = (config: Config, side: Comparison["a"]) => {
@@ -134,10 +138,16 @@ const withPreviewPath = (config: Config, side: Comparison["a"]) => {
   return { ...side, ...(preview_file ? { preview_file } : {}) };
 };
 
-function sheetOfBoth(scope: Scope, asset: string, a: number, b: number): Promise<Sheet> {
-  const both = assetLine(scope, asset).versions.filter(({ version }) => version === a || version === b);
+function sheetOfBoth(scope: Scope, asset: string, { a, b }: Comparison): Promise<Sheet> {
+  const { versions, attached } = assetLine(scope, asset);
+  const isAttached = ({ from, version }: Origin) => from === b.from && version === b.version;
+  const other = attached.find(isAttached)?.made;
+  const both = [
+    ...versions.filter(({ version }) => version === a.version || (b.from === undefined && version === b.version)),
+    ...(other ? [{ ...other, from: b.from }] : []),
+  ];
   if (both.every(({ preview }) => preview === null))
-    throw new Refusal(`neither Version ${a} nor Version ${b} of ${asset} has a preview`);
+    throw new Refusal(`neither Version ${a.version} nor Version ${b.version} of ${b.from ?? asset} has a preview`);
   return lineSheet(scope.config, asset, both);
 }
 
@@ -160,7 +170,7 @@ async function compareWithSheet(scope: Scope, { asset, a, b, previewsOnly }: Ask
     left && right && !same_record ? [[picturesOf(left, found.a.version), picturesOf(right, found.b.version)]] : [],
   );
   const drawn = () =>
-    previewsOnly ? sheetOfBoth(scope, asset, found.a.version, found.b.version) : versionSheet(config, asset, pairs);
+    previewsOnly || found.not_compared ? sheetOfBoth(scope, asset, found) : versionSheet(config, asset, pairs);
   try {
     return { ...compared, sheet: await drawn() };
   } catch (error) {
@@ -269,7 +279,7 @@ export const ASSET_COMMANDS: Record<string, Command> = {
   },
   "asset compare": {
     usage: "asset compare ASSET [N] [M]",
-    help: "two versions of ASSET, by default the two newest, step under step: what differs in the settings, the model, the place, the time and the cost, which steps were kept, the preview of each version, and one PNG of the pictures of the steps that ran again; with --sheet that PNG shows the two previews instead",
+    help: "two versions of ASSET, by default the two newest, step under step: what differs in the settings, the model, the place, the time and the cost, which steps were kept, the preview of each version, and one PNG of the pictures of the steps that ran again; with --sheet that PNG shows the two previews instead; M can be FROM-ASSET@VERSION, a result attached to ASSET, and then only the two previews are shown",
     run: ({ args: [asset, a, b], values, scope }) =>
       compareWithSheet(scope(), { asset: asset as string, a, b, previewsOnly: values.sheet ?? false }),
     line: comparisonLines,

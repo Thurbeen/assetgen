@@ -5502,6 +5502,18 @@ body:has(.rv-bar) .toasts {
   border-color: var(--text);
   background: var(--text);
 }
+.version-entry.is-attached .version-node::after {
+  border-style: dashed;
+}
+.version-entry.is-attached .version-preview {
+  outline: 1px dashed var(--g3);
+  outline-offset: 2px;
+}
+.attached-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .version-month {
   position: absolute;
   top: -3px;

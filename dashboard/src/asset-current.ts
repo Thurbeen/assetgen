@@ -16,10 +16,9 @@ import { assetLine } from "./asset-line.ts";
 import { versionNumber } from "./asset-versions.ts";
 import type { Command } from "./cli.ts";
 import { wrongUsage } from "./input.ts";
-import { decidedByThePersonIn } from "./chat-decisions.ts";
+import { personsDecisionIn } from "./chat-decisions.ts";
 import { recordWords, wordsLost, type WordsNotRecorded } from "./stated.ts";
 import type { Said } from "../../core/src/said.ts";
-import { refuseUnlessTyped } from "./person-commands.ts";
 import { byAPerson } from "./regenerate.ts";
 import { Refused } from "./review.ts";
 import { commandIn, storeOf } from "./scope.ts";
@@ -41,9 +40,9 @@ export type CurrentChange = {
 } & WordsNotRecorded;
 
 const listed = (versions: number[]) => new Intl.ListFormat("en-GB").format(versions.map(String));
-const named = (versions: number[]) => `${versions.length === 1 ? "Version" : "Versions"} ${listed(versions)}`;
+export const named = (versions: number[]) => `${versions.length === 1 ? "Version" : "Versions"} ${listed(versions)}`;
 
-function refuseWithoutAResult(asset: string, version: number, isMade: boolean, withResult: number[]): never {
+export function refuseWithoutAResult(asset: string, version: number, isMade: boolean, withResult: number[]): never {
   const one = withResult.length === 1;
   if (withResult.length === 0) throw new Refusal(`no version of ${asset} has a result yet; nothing changed`);
   throw new Refusal(
@@ -159,12 +158,8 @@ export const CURRENT_COMMAND: Record<string, Command> = {
       } = call;
       const wanted = wantedIn(version, values.newest ?? false);
       const session = values.session?.trim();
-      const isInATask = Boolean(scope().env.FLEET_TASK);
-      const isTypedAlone = !isInATask && !session;
-      if (isTypedAlone) refuseUnlessTyped(scope(), undefined, "; an agent adds --session NAME once the person said so");
-      const decided = decidedByThePersonIn(call, "asset current");
-      const said = isTypedAlone ? { ...decided, by: OWNER } : decided;
-      const named = isInATask || !session ? {} : { session };
+      const said = personsDecisionIn(call, "asset current");
+      const named = scope().env.FLEET_TASK || !session ? {} : { session };
       return changeCurrent(scope(), { asset, version: wanted, said, ...named });
     },
     line: changeLines,

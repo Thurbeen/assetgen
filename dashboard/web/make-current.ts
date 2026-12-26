@@ -62,15 +62,19 @@ function wordsBefore({ asset, version, isSending, problem }: Asked, line: AssetL
   const isOff = isSending ? " disabled" : "";
   return `<section class="version-told" role="group" aria-labelledby="current-question"><p><b id="current-question" tabindex="-1">Make Version ${version} the current version of ${esc(asset)}?</b></p>
     <p class="note">The lists, the review page and the next steps you start will use Version ${version}.${stay} Nothing is approved, nothing is deleted, nothing runs, nothing is spent. A batch already queued keeps the files it was given. You can change it back at any time.</p>
-    ${problem ? `<p id="current-problem" role="alert" tabindex="-1">${esc(problem)}</p>` : ""}<p><button type="button" class="btn" data-make-current="make"${isOff}>Make Version ${version} current</button> <button type="button" class="btn ghost" data-make-current="cancel"${isOff}>Cancel</button></p></section>`;
+    ${problem ? `<p id="current-problem" role="alert" tabindex="-1">${esc(problem)}</p>` : ""}<p><button type="button" id="current-make" class="btn" data-make-current="make"${isOff}>Make Version ${version} current</button> <button type="button" id="current-cancel" class="btn ghost" data-make-current="cancel"${isOff}>Cancel</button></p></section>`;
+}
+
+export function saidThrough(by: string): string {
+  const source = by.split(", through ").slice(1).join(", through ");
+  return source ? `, through ${source}` : "";
 }
 
 function wordsAfter(line: AssetLine, { version, state }: LineEntry, waitsForYou: boolean): string {
   const { kept_version: kept } = line;
   if (!kept || kept.version !== version) return "";
   const newer = numbersAfter(line, version);
-  const source = kept.kept_by.split(", through ").slice(1).join(", through ");
-  const saidIn = kept.session ? `, in the session ${kept.session}` : source ? `, through ${source}` : "";
+  const saidIn = kept.session ? `, in the session ${kept.session}` : saidThrough(kept.kept_by);
   const stay = newer.length
     ? ` ${named(newer)} ${newer.length === 1 ? "is newer and stays" : "are newer and stay"} here.`
     : "";
@@ -95,12 +99,17 @@ export function forgetTheQuestion() {
   asked = undefined;
 }
 
-async function change(asset: string, wanted: Wanted): Promise<Changed | { problem: string }> {
-  const res = await controlled(`${page.base}/api/asset-current`, { body: { asset, ...wanted } }).catch(() => undefined);
+export async function sendChange<Answer extends object>(
+  route: "asset-current" | "asset-detach",
+  body: object,
+): Promise<Answer | { problem: string }> {
+  const res = await controlled(`${page.base}/api/${route}`, { body }).catch(() => undefined);
   if (!res) return { problem: LOST_ANSWER };
-  const answer = (await res.json().catch(() => ({}))) as Changed & { error?: string };
+  const answer = (await res.json().catch(() => ({}))) as Answer & { error?: string };
   return res.ok ? answer : { problem: answer.error ?? `refused: ${res.status}` };
 }
+
+const change = (asset: string, wanted: Wanted) => sendChange<Changed>("asset-current", { asset, ...wanted });
 
 async function make() {
   if (!asked || asked.isSending) return;
@@ -131,7 +140,7 @@ async function goBack(asset: string, wanted: Wanted) {
   focusIfLost('[data-make-current="ask"]', "#current-words", '.version-entry a[aria-current="true"]');
 }
 
-function focusOn(...selectors: string[]) {
+export function focusOn(...selectors: string[]) {
   const found = selectors
     .flatMap((selector) => [...document.querySelectorAll<HTMLElement>(selector)])
     .find((each) => each.offsetWidth > 0);
@@ -139,7 +148,7 @@ function focusOn(...selectors: string[]) {
   found?.closest(".version-told")?.scrollIntoView({ block: "nearest" });
 }
 
-function focusIfLost(...selectors: string[]) {
+export function focusIfLost(...selectors: string[]) {
   if (!document.activeElement || document.activeElement === document.body) focusOn(...selectors);
 }
 

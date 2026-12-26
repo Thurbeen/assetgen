@@ -1,3 +1,5 @@
+import { linkDates } from "../../core/src/attached.ts";
+import { ContractError } from "../../core/src/contract.ts";
 import { readDirections, waiting } from "../../core/src/references/direction.ts";
 import { createHash } from "node:crypto";
 import { NAME } from "../../core/src/compat.ts";
@@ -12,7 +14,7 @@ import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
 import { currentBeside } from "./asset-current.ts";
 import { assetLine } from "./asset-line.ts";
-import { assetSteps, compareVersions, versionNumber } from "./asset-versions.ts";
+import { assetSteps, compareVersions, versionNumber, versionOrOrigin } from "./asset-versions.ts";
 import { assetTimeline, findings, newestPicture, Refused, reviewState } from "./review.ts";
 import {
   addEntry,
@@ -91,6 +93,15 @@ function directionsWaiting(config: Config): number {
 export const summary = (dashboard: Dashboard, config: Config) =>
   readingTheStoreOnce(() => summaryOf(dashboard, config));
 
+function linkDatesOf({ store }: Config): Record<string, string[]> {
+  try {
+    return linkDates(store);
+  } catch (error) {
+    if (error instanceof ContractError) return {};
+    throw error;
+  }
+}
+
 const digestOf = (report: unknown) => createHash("sha1").update(JSON.stringify(report)).digest("hex").slice(0, 16);
 
 function summaryOf(dashboard: Dashboard, config: Config) {
@@ -127,6 +138,7 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     keptAt: Object.fromEntries(
       Object.entries(keptVersions(config.store)).map(([asset, { kept_at }]) => [asset, kept_at]),
     ),
+    attachedAt: linkDatesOf(config),
   };
 }
 
@@ -239,7 +251,7 @@ export const ROUTES = {
     assetSteps(scope, String(asset ?? ""), versionNumber(version)),
   "GET /api/asset-versions": (scope: Scope, { asset }: Input) => assetLine(scope, String(asset ?? "")),
   "GET /api/asset-compare": (scope: Scope, { asset, a, b }: Input) =>
-    compareVersions(scope, String(asset ?? ""), { a: versionNumber(a), b: versionNumber(b) }),
+    compareVersions(scope, String(asset ?? ""), { a: versionNumber(a), b: versionOrOrigin(b) }),
   "GET /api/regenerate/plan": regeneratePlan,
   "GET /api/regenerate/requests": regenerateRequests,
   "GET /api/proposals": (scope: Scope) => proposals(scope),

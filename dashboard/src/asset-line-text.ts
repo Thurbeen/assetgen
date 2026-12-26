@@ -3,7 +3,7 @@ import type { Change, Changes, Program, RecordedPlace, ReleasedModel } from "../
 import type { Fault, MadeWith, Why } from "../../core/src/version-line.ts";
 import { dayOf } from "../../core/src/runner/titles.ts";
 import type { Clip } from "../../core/src/model-clips.ts";
-import type { AssetLine, PlacedEntry, PlacedTry } from "./asset-line.ts";
+import type { AssetLine, AttachedEntry, PlacedEntry, PlacedTry } from "./asset-line.ts";
 import type { MovedSince } from "./line-clips.ts";
 import { PRODUCT } from "./step-facts.ts";
 import { arrow, costText, gpuText, joined, NOT_RECORDED, orMissing, secondsText } from "./version-lines.ts";
@@ -108,6 +108,31 @@ function tryText(kind: string, { name, path, place, preview, clips }: PlacedTry)
   return `${kind.padEnd(7)}  ${name ? `${name}: ` : ""}${path}${still}${place === "missing" ? "  file not on this computer" : ""}${clips?.length ? `  clips: ${clips.map(clipText).join(", ")}` : ""}`;
 }
 
+const resultLines = ({ results }: Pick<PlacedEntry, "results">) =>
+  results.flatMap(({ kind, tries, try_count }) => [
+    ...tries.map((each) => tryText(kind, each)),
+    ...(try_count > tries.length ? [`${try_count - tries.length} more tries`] : []),
+  ]);
+
+const indented = (lines: string[]) => lines.map((line) => `     ${line}`);
+
+function attachedLines({ from, version, reason, attached_at, attached_by, made, not_read }: AttachedEntry): string[] {
+  const attachedOn = `attached on ${dayOf(attached_at)} by ${attached_by} because ${quoted(reason)}`;
+  if (!made)
+    return [
+      `  Attached  ${from}, Version ${version}, not read: ${not_read}`,
+      ...indented([joined(`made as ${from}, Version ${version}`, attachedOn)]),
+    ];
+  return [
+    `  Attached  ${dayOf(made.at).padEnd(6)}  ${made.state}`,
+    ...indented([
+      joined(`made as ${from}, Version ${version}, on ${dayOf(made.at)}`, attachedOn),
+      ...resultLines(made),
+      ...(made.made_with ? [`made with: ${madeWithText(made.made_with)}`] : []),
+    ]),
+  ];
+}
+
 function entryLines(entry: PlacedEntry): string[] {
   const why = entry.changed || entry.why ? `why: ${whyText(entry.why)}` : "first version";
   const kept = entry.kept.map(({ label, version }) => `${label} kept from Version ${version}`);
@@ -117,10 +142,7 @@ function entryLines(entry: PlacedEntry): string[] {
       ...(entry.changed ? [`changed: ${joined(changedText(entry.changed), ...kept)}`] : []),
       ...entry.moved.map((moved) => `moved: ${moved.tried ? `${moved.tried}: ` : ""}${movedText(moved)}`),
       ...(entry.fault ? [`fault: ${faultText(entry.fault)}${entry.results.length ? "" : " · no result"}`] : []),
-      ...entry.results.flatMap(({ kind, tries, try_count }) => [
-        ...tries.map((each) => tryText(kind, each)),
-        ...(try_count > tries.length ? [`${try_count - tries.length} more tries`] : []),
-      ]),
+      ...resultLines(entry),
       ...(entry.made_with ? [`made with: ${madeWithText(entry.made_with)}`] : []),
     ].map((line) => `     ${line}`),
   ];
@@ -131,18 +153,27 @@ export function assetLineText({
   current,
   kept_version,
   versions,
+  attached,
+  shown_on,
+  attached_not_read,
   sheet,
 }: AssetLine & { sheet: string }): string {
-  if (!versions.length) return `${asset}: nothing has run for it yet`;
+  if (!versions.length && !attached.length) return `${asset}: nothing has run for it yet`;
+  const attachedAfter = (version: number | null) =>
+    attached.filter(({ after }) => after === version).flatMap(attachedLines);
   const newest = versions.at(-1)?.version === current ? "the newest" : "the newest whose steps ended well";
   const whyCurrent = kept_version ? `kept by ${keptBy(kept_version)}` : newest;
   return [
     joined(
       asset,
       `${versions.length} ${versions.length === 1 ? "version" : "versions"}`,
+      ...(attached.length ? [`${attached.length} attached`] : []),
       current === null ? "no version has a result" : `current: Version ${current} (${whyCurrent})`,
     ),
-    ...versions.flatMap(entryLines),
+    ...(shown_on.length ? [`also shown on ${[...new Set(shown_on.map((each) => each.asset))].join(", ")}`] : []),
+    ...(attached_not_read ? [`attached results not read: ${attached_not_read}`] : []),
+    ...attachedAfter(null),
+    ...versions.flatMap((entry) => [...entryLines(entry), ...attachedAfter(entry.version)]),
     ...(current === null ? [] : [`Sheet of every version: ${sheet}`]),
   ].join("\n");
 }

@@ -12,12 +12,14 @@ import {
 } from "../../core/src/approve-list.ts";
 import { NAME } from "../../core/src/compat.ts";
 import { outputsAsShown } from "../../core/src/as-shown.ts";
+import { OWNER } from "../../core/src/decided-by.ts";
 import { designFile } from "../../core/src/designs.ts";
 import { shortHashes } from "../../core/src/seen.ts";
-import { type Caller, decidedByThePerson, decidedInTheChat, saidByThePerson } from "../../core/src/said.ts";
+import { type Caller, decidedByThePerson, decidedInTheChat, type Said, saidByThePerson } from "../../core/src/said.ts";
 import { Refusal } from "../../core/src/runner/queue.ts";
 import { type GoesOn, goOn } from "../../core/src/waiting-pictures.ts";
 import type { Command } from "./cli.ts";
+import { refuseUnlessTyped } from "./person-commands.ts";
 import { Refused } from "./review.ts";
 import { storeOf } from "./scope.ts";
 import { recordWords, wordsLost, type WordsNotRecorded } from "./stated.ts";
@@ -57,6 +59,12 @@ const heardBy =
 const saidIn = heardBy(saidByThePerson);
 const decidedIn = heardBy(decidedInTheChat);
 export const decidedByThePersonIn = heardBy(decidedByThePerson);
+
+export function personsDecisionIn(call: Call, command: string): Said {
+  if (isNamedBy(call)) return decidedByThePersonIn(call, command);
+  refuseUnlessTyped(call.scope(), undefined, "; an agent adds --session NAME once the person said so");
+  return { ...decidedByThePersonIn(call, command), by: OWNER };
+}
 
 const refusedAs409 = (error: unknown) => {
   throw error instanceof Refusal ? new Refused(409, error.message) : error;

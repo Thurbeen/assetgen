@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { attachedTo, isSameOrigin, type Origin } from "../../core/src/attached.ts";
 import { placeOf } from "../../core/src/bulk.ts";
 import { ContractError } from "../../core/src/contract.ts";
 import { versionToOpen } from "../../core/src/current-version.ts";
@@ -99,8 +100,14 @@ export type StepPair = {
   };
 };
 
-type ComparedVersion = VersionHeading & { preview: string | null };
-export type Comparison = { asset: string; a: ComparedVersion; b: ComparedVersion; steps: StepPair[] };
+type ComparedVersion = VersionHeading & { preview: string | null; from?: string };
+export type Comparison = {
+  asset: string;
+  a: ComparedVersion;
+  b: ComparedVersion;
+  steps: StepPair[];
+  not_compared?: string;
+};
 
 const ADDED_MODEL_TOOL = "added-model";
 
@@ -301,11 +308,51 @@ function pairOf(
   ];
 }
 
-export function compareVersions(
-  scope: Scope,
-  asset: string,
-  numbers: { a: number | undefined; b: number | undefined },
-): Comparison {
+const ORIGIN = /^(.+)@([^@]+)$/;
+
+export function versionOrOrigin(value: unknown): number | Origin | undefined {
+  const [, from, version] = ORIGIN.exec(typeof value === "string" ? value : "") ?? [];
+  const number = versionNumber(version ?? value);
+  return from === undefined || number === undefined ? number : { from, version: number };
+}
+
+function compareWithAttached(scope: Scope, asset: string, number: number | undefined, origin: Origin): Comparison {
+  if (number === undefined) throw new Refused(400, `name the version of ${asset} to compare with ${origin.from}`);
+  if (!attachedTo(storeOf(scope), asset).some(isSameOrigin(origin)))
+    throw new Refused(409, `Version ${origin.version} of ${origin.from} is not attached to ${asset}`);
+  const [own, other] = [readVersions(scope, asset), readVersions(scope, origin.from)];
+  const a = versionNamed(asset, own.versions, number);
+  const b = versionNamed(origin.from, other.versions, origin.version);
+  const [none, sameFiles] = [undefined, sameFilesBetween(a, b)];
+  return {
+    asset,
+    a: { ...headingOf(a), preview: previewOfVersion(asset, a) },
+    b: { ...headingOf(b), preview: previewOfVersion(origin.from, b), from: origin.from },
+    steps: [
+      ...a.steps.flatMap((step) => pairOf(own.reading, step, none, sameFiles)),
+      ...b.steps.flatMap((step) => pairOf(other.reading, none, step, sameFiles)),
+    ],
+    not_compared: "made under another name",
+  };
+}
+
+export function refusedInWords<Result>(read: () => Result): Result {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) throw new Refused(409, error.message);
+    throw error;
+  }
+}
+
+type Compared = { a: number | undefined; b: number | Origin | undefined };
+
+export const compareVersions = (scope: Scope, asset: string, pair: Compared): Comparison =>
+  refusedInWords(() => comparisonOf(scope, asset, pair));
+
+function comparisonOf(scope: Scope, asset: string, { a: first, b: second }: Compared): Comparison {
+  if (typeof second === "object") return compareWithAttached(scope, asset, first, second);
+  const numbers = { a: first, b: second };
   if ((numbers.a === undefined) !== (numbers.b === undefined))
     throw new Refused(400, "name two versions to compare, or none for the two newest");
   const { reading, versions } = readVersions(scope, asset);

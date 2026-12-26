@@ -118,6 +118,7 @@ def app_commands() -> list[str]:
         for name in (
             "asset-commands.ts",
             "asset-current.ts",
+            "asset-attach.ts",
             "core-commands.ts",
             "person-commands.ts",
             "link-commands.ts",

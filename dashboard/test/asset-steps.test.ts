@@ -17,7 +17,7 @@ import {
   whatMadeIt,
 } from "../web/asset-steps.ts";
 
-const WITHOUT_MODELS = { says: () => "", model: () => undefined, slot: () => "", row: () => "" };
+const WITHOUT_MODELS = { attached: [], says: () => "", model: () => undefined, slot: () => "", row: () => "" };
 
 const GPU = { gpu: "NVIDIA A40", gpu_count: 1, gpu_memory_mib: 49_152 };
 const RENTED: StepFacts["where"] = { place: "rented", machine: "box-1", provider: "runpod", cpu: false, ...GPU };
