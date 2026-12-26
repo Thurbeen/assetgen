@@ -77,7 +77,7 @@ type LocatedReport = Omit<FinalReport, "images"> & { images: (FinalReport["image
 export const CORE_COMMANDS: Record<string, Command> = {
   "final queue": {
     usage: "final queue",
-    help: "queue one rented batch of concept images: one per row of --list FILE, or else one per picked preview of each --asset ID (repeats) or of all. Also --gpu TYPE, or --any-gpu for every listed type that holds the model, the cheapest first, up to --max-price USD per hour; --max-cost USD, --revision SHA, --as-written; --hold rents nothing until it is released with batch resume, and a run an agent starts is still held to the agent cap. It prints the direction in force and adds it to no prompt: write the style of a list yourself. A listed picture file that is an idea's picture links the asset to that idea",
+    help: "queue one rented batch of concept images: one per row of --list FILE, or else one per picked preview of each --asset ID (repeats) or of all. Also --gpu TYPE, or --any-gpu for every listed type that holds the model, the cheapest first, up to --max-price USD per hour; --max-cost USD, --revision SHA, --as-written; --hold rents nothing until it is released with batch resume, and a run an agent starts is still held to the agent cap. It prints the direction in force and adds it to no prompt: write the style of a list yourself. An idea named by ID in a row, or whose picture a listed file is, is linked to the asset; a row's entries names ideas to link only, drafts too",
     run: async ({ values, scope }) => {
       const { config, agentTask } = scope();
       const project = config.project ?? GENERIC_PROJECT;

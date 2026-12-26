@@ -58,7 +58,7 @@ export const Reference = Type.Object(
     }),
     state: Type.Enum(["draft", "ready"], {
       description:
-        "only a ready entry feeds a direction or an asset created from ideas; final queue refuses the id of a draft, but does not check whether a picture file is one",
+        "only a ready entry feeds a direction or an asset created from ideas; final queue refuses the id of a draft as a picture, but does not check whether a picture file is one",
     }),
     group: Type.String({ maxLength: LIMITS.group, description: "the idea it belongs to; empty when it stands alone" }),
     tags: Type.Array(Type.String({ minLength: 1, maxLength: LIMITS.tag }), {

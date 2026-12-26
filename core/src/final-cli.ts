@@ -1,10 +1,10 @@
 import { DEFAULT_MAX_COST, finalBatch, listedSources, pickedPreviews, publishedCommit } from "./final.ts";
-import { type ListedImage, readFinalList } from "./final-list.ts";
+import { readFinalList } from "./final-list.ts";
 import { type ProjectConfig, readProject } from "./project/index.ts";
 import { forecastBatch, type StartForecast } from "./estimate.ts";
 import { OWNER } from "./decided-by.ts";
 import { type DirectionShown, directionShown } from "./references/direction.ts";
-import { type Linked, linkToIdeasOfPictures } from "./references/links.ts";
+import { addLinks, type Linked } from "./references/links.ts";
 import { readProposals } from "./references/proposals-file.ts";
 import { heldForRelease } from "./runner/hold.ts";
 import { addToQueue, queueableBatch } from "./runner/queue.ts";
@@ -23,12 +23,6 @@ export type FinalOptions = {
 };
 
 type QueuedImages = { added: string; assets: string[]; direction: DirectionShown | null; linked: Linked[] };
-
-const picturesGiven = (images: ListedImage[]) =>
-  images.map(({ row, subject, styles }) => ({
-    asset: row.id,
-    sha256s: Object.values({ ...subject, ...styles }).map(({ sha256 }) => sha256),
-  }));
 
 const refuseUnreadableLinks = (store: string) => void readProposals(store);
 
@@ -63,6 +57,7 @@ export async function queueFinalImages(
   if (listed) refuseUnreadableLinks(store);
   listed?.keepPictures();
   const entry = addToQueue(store, batch, "the final images", options.hold ? heldForRelease() : undefined);
-  const linked = await linkToIdeasOfPictures(store, picturesGiven(listed?.images ?? []), agentTask ?? OWNER);
+  const links = (listed?.images ?? []).map(({ row, ideas }) => ({ asset: row.id, entries: ideas }));
+  const linked = await addLinks(store, links, agentTask ?? OWNER);
   return { added: entry.batch.name, assets: entry.batch.assets.map(({ id }) => id), direction, linked, ...forecast };
 }

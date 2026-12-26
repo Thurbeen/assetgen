@@ -49,7 +49,7 @@ The page has no control for what an agent does with a command:
 
 `thurcast idea list` and the Ideas page show each idea's short name, such as `1f0c`: the shortest start of its ID, 4 characters or more, that no other idea shares. A short name is accepted wherever an idea ID is; one that matches several ideas is refused with their titles.
 
-Every idea starts as a draft. Only a ready idea feeds a direction, or an image drawn from ideas by `asset create` or by creating a wanted asset. `final queue` refuses the ID of a draft, but it also takes picture files and does not check whether a file is a draft idea. An agent changes drafts only, and groups that hold only drafts; a person marks an idea ready (a text idea needs its note, a picture something to take from it) and pins at most 6 ready pictures; a text idea never leads. `--take` says what to take from a picture: `palette`, `shape`, `material`, `lighting` or `motion`; the default is palette, material and lighting.
+Every idea starts as a draft. Only a ready idea feeds a direction, or an image drawn from ideas by `asset create` or by creating a wanted asset. `final queue` refuses the ID of a draft in `subject` and `styles`, but it also takes picture files and does not check whether a file is a draft idea. Its `entries` only link, so they take drafts. An agent changes drafts only, and groups that hold only drafts; a person marks an idea ready (a text idea needs its note, a picture something to take from it) and pins at most 6 ready pictures; a text idea never leads. `--take` says what to take from a picture: `palette`, `shape`, `material`, `lighting` or `motion`; the default is palette, material and lighting.
 
 A file is judged by its bytes, never by its name or the type it is sent with: PNG, JPEG, WebP or GIF, at most 20 MB, 8192 pixels a side, 40 megapixels and 400 frames. The original is kept as it came, with its sha256, in the store's `_pipeline/references/`. The image model never gets the original: it gets stills of at most 512 pixels, drawn again from the pixels. A GIF gives up to three: its most typical frame, then the ones that differ most from it. The same file added twice answers the entry already there. A library can sit in any store; creating an asset needs one the [runner](runner.md) owns.
 
@@ -146,7 +146,7 @@ An agent proposes and edits rows. Only a person creates assets from the list or 
 
 ## Links from existing assets
 
-An asset made through the list, or with `asset create`, records the ideas it was drawn from. An asset queued another way records none, except for the picture files of `final queue --list` described below, but it comes from the ideas of its [row on the list](#the-asset-list) when it has the name of one. A link records it afterwards, and draws and queues nothing:
+An asset made through the list, or with `asset create`, records the ideas it was drawn from. An asset queued another way records none, except for the ideas of a `final queue --list` row described below, but it comes from the ideas of its [row on the list](#the-asset-list) when it has the name of one. A link records it afterwards, and draws and queues nothing:
 
 ```sh
 thurcast asset link lantern --use 1f0c2a9b7d3e
@@ -156,7 +156,7 @@ thurcast asset unlink lantern 1f0c2a9b7d3e
 
 The file is a JSON list: `[{"asset": "lantern", "entries": ["1f0c2a9b7d3e"]}]`. When a row names an unknown asset or idea, nothing is written. Linking an asset again replaces its earlier link; the ideas of its row on the list stay, until `asset unlink` takes them away. `asset unlink` with no idea takes all of them away. The agent proposes the links, the person corrects them. A draft may be linked, because a link feeds no image.
 
-`final queue --list` makes such a link by itself when a picture file of a row is the picture of an idea (the same sha256), a draft too. It adds to the asset's links and replaces none. An idea named by its ID is not matched this way: link it with `asset link`. Nor is an asset whose name is over 80 characters linked.
+`final queue --list` makes such a link by itself from every idea of a row: one named by its ID in `subject`, `styles` or `entries`, and one whose picture is a file of the row (the same sha256). `entries` and files take drafts too. It adds to the asset's links and replaces none. An asset whose name is over 80 characters is not linked.
 
 A link is a `created` row of `_pipeline/proposals.json` with an empty prompt, so the list leaves it out and it does not count towards the 500 waiting rows. A link to an asset created from the list has its own row, so the row that asked for the asset stays as it was. `asset unlink` also takes the ideas out of that row, and its other fields stay. "Assets from this idea" on an idea and "Came from" on an asset show both kinds. `used_by.links` and the `linked_by` of an origin's idea say who made a link; an idea the asset was drawn from has neither, and `asset unlink` does not take it out of the batch's record. Propose a list adds no row for a group whose ideas are exactly those of a linked asset.
 
