@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {
+import fs, {
   cpSync,
   existsSync,
   linkSync,
@@ -11,9 +11,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { approveListed, listToApprove, undoApprovals } from "../src/approve-list.ts";
 import { fileIn, useBulkRoot } from "../src/bulk.ts";
 import { recordReview } from "../src/runner/reviews.ts";
@@ -135,10 +136,6 @@ test("the only file is never removed when both folders lead to it", () => {
       rmSync(join(bulk, picture));
       symlinkSync(join(store, picture), join(bulk, picture));
     },
-    "both names are one file": ({ store, bulk }) => {
-      rmSync(join(bulk, picture));
-      linkSync(join(store, picture), join(bulk, picture));
-    },
     "the asset's store folder is a link to the bulk folder": ({ store, bulk }) => {
       cpSync(join(store, folder, "manifest.json"), join(bulk, folder, "manifest.json"));
       rmSync(join(store, folder), { recursive: true });
@@ -151,7 +148,7 @@ test("the only file is never removed when both folders lead to it", () => {
     link({ store, bulk });
     const { copies_removed, copies_left } = undo(store, call);
     assert.deepEqual([copies_removed, existsSync(join(store, picture))], [[], true], how);
-    assert.match(copies_left[0]?.reason ?? "", /it may be the same file as the one in the bulk folder/, how);
+    assert.match(copies_left[0]?.reason ?? "", /both folders lead to this one file/, how);
   }
 });
 
@@ -200,4 +197,53 @@ test("an undo that removes a copy still says why it cannot withdraw what stands"
   assert.match(refused ?? "", /lantern has a later decision/);
   assert.deepEqual([copies_removed, isCopied("anvil"), isCopied("lantern")], [[pictureOf("anvil")], false, true]);
   assert.ok(existsSync(join(bulk, pictureOf("anvil"))));
+});
+
+test("the write time that a mount shows does not decide: the only file stays, and a second name of it goes", () => {
+  const picture = pictureOf("lantern");
+  const { statSync } = fs;
+  const seenThroughAMount = (bulk: string) =>
+    mock.method(fs, "statSync", (path: string, options: object) => {
+      const found = statSync(path, options) as { mtimeNs?: bigint } | undefined;
+      if (found?.mtimeNs === undefined || !String(path).startsWith(bulk)) return found;
+      return Object.assign(found, { mtimeNs: found.mtimeNs - (found.mtimeNs % 1_000_000_000n) });
+    });
+  const undoneWith = (change: (store: string, bulk: string) => void) => {
+    const { store, bulk } = storeWithABulkFolder(["lantern"]);
+    const { call } = approve(store, "lantern");
+    change(store, bulk);
+    const seen = seenThroughAMount(bulk);
+    syncBuiltinESMExports();
+    try {
+      const { copies_removed } = undo(store, call);
+      return [copies_removed.length, existsSync(join(store, picture)), existsSync(join(bulk, picture))];
+    } finally {
+      seen.mock.restore();
+      syncBuiltinESMExports();
+    }
+  };
+  const oneFolder = (store: string, bulk: string) => {
+    rmSync(bulk, { recursive: true });
+    symlinkSync(store, bulk);
+  };
+  const twoNames = (store: string, bulk: string) => {
+    rmSync(join(store, picture));
+    linkSync(join(bulk, picture), join(store, picture));
+  };
+  assert.deepEqual(
+    [undoneWith(oneFolder), undoneWith(twoNames)],
+    [
+      [0, true, true],
+      [1, false, true],
+    ],
+  );
+});
+
+test("a copy that a stopped undo had moved aside is found again", () => {
+  const { store, isCopied } = storeWithABulkFolder(["lantern"]);
+  const { call } = approve(store, "lantern");
+  const copy = join(store, pictureOf("lantern"));
+  renameSync(copy, `${copy}.being-removed`);
+  assert.deepEqual(undo(store, call).copies_removed, [pictureOf("lantern")]);
+  assert.deepEqual([isCopied("lantern"), existsSync(`${copy}.being-removed`)], [false, false]);
 });
