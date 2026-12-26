@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { successorsOf } from "../src/replaced-batches.ts";
+import { neverOfferedAgainstTheFirstRule, successorsOf } from "../src/replaced-batches.ts";
 import type { Run, Step, StepFile } from "../src/steps.ts";
 import { finishedElsewhere } from "../src/finished-elsewhere.ts";
 import { tempDir } from "./runner/support.ts";
@@ -156,12 +156,7 @@ const lost = (stage: string) => {
   const step = model("newer", stage, NONE);
   return { ...step, outputs: step.outputs.map((file) => ({ ...file, path: `away/${file.path}` })) };
 };
-const approval = (stage: string, state: Step["state"]) => step(stage, { id: `${stage}.gate`, kind: "gate", state });
-const trimmed = (gate: Step["state"]) => [
-  model("old", "trim", NONE, { ended_at: "2025-12-30" }),
-  approval("trim", gate),
-];
-const queuedBehindTrim = step("rig", { needs: ["trim"], work: { chain: "rig" } });
+const waiting = step("rig", { needs: ["trim"], work: { chain: "rig" } });
 
 const FOUND_BY_REVIEWS: Case[] = [
   {
@@ -251,28 +246,32 @@ const FOUND_BY_REVIEWS: Case[] = [
     outcome: "offered",
   },
   {
-    shape: "a failed check and the step behind it, beside a covered job",
-    runs: [
-      old([failed("sculpt", CURRENT), ...trimmed("failed"), queuedBehindTrim]),
-      run("newer", [model("newer", "sculpt", CURRENT)]),
-    ],
+    shape: "a covered job beside one that no run would start",
+    runs: [old([failed("sculpt", CURRENT), waiting]), run("newer", [model("newer", "sculpt", CURRENT)])],
+    known: { wouldStart: (_batch, _asset, stage) => stage !== "rig" },
     outcome: "made again",
   },
   {
-    shape: "a job that waits for an approval, beside a covered job",
-    runs: [
-      old([failed("sculpt", CURRENT), ...trimmed("queued"), queuedBehindTrim]),
-      run("newer", [model("newer", "sculpt", CURRENT)]),
-    ],
-    outcome: "made again",
-  },
-  {
-    shape: "the same, once it is approved",
-    runs: [
-      old([failed("sculpt", CURRENT), ...trimmed("done"), queuedBehindTrim]),
-      run("newer", [model("newer", "sculpt", CURRENT)]),
-    ],
+    shape: "a covered job beside one that a run would start",
+    runs: [old([failed("sculpt", CURRENT), waiting]), run("newer", [model("newer", "sculpt", CURRENT)])],
     outcome: "offered",
+  },
+  {
+    shape: "a mesh of the current picture beside a picture of another version",
+    runs: [
+      run("base", [model("base", "block", CURRENT, { ended_at: "2025-12-30" })]),
+      old([failed("sculpt", CURRENT)]),
+      later(OLDER, { inputs: [...taking(OLDER), fileAt("base/block.glb", "base block", "model")] }),
+    ],
+    outcome: "in doubt",
+  },
+  {
+    shape: "a mesh of unknown origin beside a picture of another version",
+    runs: [
+      old([failed("sculpt", CURRENT)]),
+      later(OLDER, { inputs: [...taking(OLDER), fileAt("given.glb", "given", "model")] }),
+    ],
+    outcome: "in doubt",
   },
   {
     shape: "a redo asked for since",
@@ -305,3 +304,19 @@ for (const { shape, runs, known, outcome, exception } of FOUND_BY_REVIEWS)
     if (finishedElsewhere(report, store).get("old") && outcome === "offered")
       assert.ok(exception, "main holds it back");
   });
+
+test("a batch that another one replaced names it, whatever its jobs are", () => {
+  const replaced = old([failed("sculpt", CURRENT)], { state: "stopped", stop: "replaced by newer" });
+  const report = { assets: [{ id: "lamp", kind: "prop", runs: [replaced, later(CURRENT)] }] };
+  assert.deepEqual(successorsOf(report, store).get("old"), { replaced_by: "newer" });
+});
+
+test("what main holds back is in doubt at least, whatever else the new rule finds", () => {
+  const runs = [old([failed("sculpt", CURRENT)]), later(CURRENT)];
+  const job = { asset: "lamp", missing: failed("sculpt", CURRENT), outcome: "to make" as const };
+  const held = neverOfferedAgainstTheFirstRule(job, runs, ["newer"]);
+  assert.deepEqual([held.outcome, held.later?.batch], ["in doubt", "newer"]);
+  assert.equal(neverOfferedAgainstTheFirstRule(job, runs, undefined).outcome, "to make");
+  const ruled = { ...job, isOfferedInAnyCase: true as const };
+  assert.equal(neverOfferedAgainstTheFirstRule(ruled, runs, ["newer"]).outcome, "to make");
+});

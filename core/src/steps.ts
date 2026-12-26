@@ -58,6 +58,7 @@ import { gatesOf } from "./asked-steps.ts";
 import { NO_PICTURES, picturesOfAsset } from "./current-picture.ts";
 import { releasedBatches } from "./runner/hold.ts";
 import { type MaybeMade, maybeMadeOf } from "./maybe-made.ts";
+import { stepsARunWouldStart } from "./would-start.ts";
 import { judgeBatches, type Successor, successorsOf } from "./replaced-batches.ts";
 import { DESIGN_OUTPUT, type PastPick, PREVIEW_STAGE, picksOf } from "./designs.ts";
 
@@ -288,8 +289,8 @@ function rentalOf(rentals: RentalInstance[], batch: string, stage: string): Step
   return { name, id, gpu_type, gpu_count, state, cost, forgotten, transfers };
 }
 
-function eventsByJob(store: string): Context["eventsOf"] {
-  const ofJob = Map.groupBy(readEvents(store), (event) => event.data.job_key);
+function eventsByJob(events: RecordedEvent[]): Context["eventsOf"] {
+  const ofJob = Map.groupBy(events, (event) => event.data.job_key);
   return (jobKey) => (jobKey && ofJob.get(jobKey)) || [];
 }
 
@@ -336,15 +337,20 @@ function inputsOf(plan: StagePlan, plans: StagePlan[]): StepFile[] {
 
 const ENDED_BEFORE_ITS_JOBS = new Set(["refused", "start-timeout"]);
 
-const firstRefusedAMachineAt = (events: RecordedEvent[], batch: string, stage: string): string | undefined =>
-  events.find(
-    ({ type, data }) =>
-      data.batch === batch &&
-      Array.isArray(data.stages) &&
-      data.stages.includes(stage) &&
-      (type === "thurcast.rental.refused" ||
-        (type === "thurcast.rental.deleted" && ENDED_BEFORE_ITS_JOBS.has(String(data.ended)))),
-  )?.at;
+function firstRefusals(events: RecordedEvent[]): Map<string, string> {
+  const first = new Map<string, string>();
+  for (const { type, data, at } of events) {
+    const isRefusal =
+      type === "thurcast.rental.refused" ||
+      (type === "thurcast.rental.deleted" && ENDED_BEFORE_ITS_JOBS.has(String(data.ended)));
+    if (!isRefusal || !Array.isArray(data.stages)) continue;
+    for (const stage of data.stages) {
+      const key = JSON.stringify([data.batch, stage]);
+      if (!first.has(key)) first.set(key, at);
+    }
+  }
+  return first;
+}
 
 function stageStep(plan: StagePlan, plans: StagePlan[], worker: string, context: Context): Step {
   const base = {
@@ -642,9 +648,10 @@ function readSteps(
   const { decisions } = applyReviews(store, manifests, reviews);
   const allPlans = new Map(readable.map((entry) => [entry, planBatch(store, entry.batch, manifests, decisions)]));
   const plansByEntry = new Map(entries.map((entry) => [entry, refusals.get(entry) ? [] : (allPlans.get(entry) ?? [])]));
+  const events = readEvents(store);
   const context: Context = {
     store,
-    eventsOf: eventsByJob(store),
+    eventsOf: eventsByJob(events),
     reviews,
     findings: onlyWhatWasMade ? [] : readFindings(store).findings,
     asksRedo: ({ batch, asset, stage }) =>
@@ -735,7 +742,12 @@ function readSteps(
   );
   const waits = readWaits(store).filter((wait) => !over.has(wait.batch));
   const gateOf = gatesOf(entries.map(({ batch }) => ({ batch, plans: [] })));
-  const released = releasedBatches(context.events);
+  const released = releasedBatches(events);
+  const firstRefusedAt = firstRefusals(events);
+  const plansOfEach = Map.groupBy([...allPlans.values()].flat(), ({ batch, asset }) =>
+    JSON.stringify([batch.name, asset]),
+  );
+  const starts = new Map([...plansOfEach].map(([key, plans]) => [key, stepsARunWouldStart(plans)]));
   const found = judgeBatches({ assets: [...everyRun].map(([id, runs]) => ({ id, runs })) }, store, {
     picturesOf: (asset) => {
       const manifest = manifests.get(asset);
@@ -747,7 +759,8 @@ function readSteps(
       }
     },
     wasReleased: (batch) => released.has(batch),
-    firstRefusedAMachineAt: (batch, stage) => firstRefusedAMachineAt(context.events, batch, stage),
+    wouldStart: (batch, asset, stage) => starts.get(JSON.stringify([batch, asset]))?.has(stage) ?? false,
+    firstRefusedAMachineAt: (batch, stage) => firstRefusedAt.get(JSON.stringify([batch, stage])),
   });
   const made_again = Object.fromEntries(found.successors);
   const planAt = new Map(

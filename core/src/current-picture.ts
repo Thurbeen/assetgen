@@ -36,10 +36,8 @@ export function picturesOfAsset(manifest: Manifest, gateOf: GateOf, kept: number
   const versions = versionsOf(manifest);
   const current = currentIn(versions, gateOf, kept);
   const drawn = versions.map(({ steps }) =>
-    steps
-      .filter(({ record }) => !makesAModel(record))
-      .flatMap(({ record }) => picturesIn(record.outputs, fileWithinRound)),
+    steps.filter(({ record }) => !makesAModel(record)).flatMap(({ record }) => Object.values(record.outputs)),
   );
-  const besideIt = [...current, ...drawn.filter((pictures) => pictures.some((each) => current.includes(each))).flat()];
+  const besideIt = [...current, ...drawn.filter((files) => files.some((each) => current.includes(each))).flat()];
   return { current, besideIt, ofOtherVersions: drawn.flat().filter((each) => !besideIt.includes(each)) };
 }
