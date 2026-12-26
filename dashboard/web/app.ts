@@ -1802,10 +1802,10 @@ function hrefHere(changes: Record<string, string | null>): string {
   return `${location.pathname}?${params}`;
 }
 
-function pointAt(params: URLSearchParams, { asset, batch }: InboxItem) {
-  params.delete("stage");
+function pointAt(params: URLSearchParams, { asset, batch, stage }: InboxItem) {
   params.set("asset", asset);
   params.set("batch", batch);
+  params.set("stage", stage);
 }
 
 const itemOf = (key: string | undefined) => waitingItems().find(({ item }) => tileKey(item) === key)?.item;

@@ -326,6 +326,22 @@ describe("a step of Review that makes pictures and models is in both groups", {
         }
     });
 
+    test("a newer picture of the asset on screen leaves the filter as the person set it", async () => {
+      await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
+      await browser.open(page("/review?type=2d&list=Drafts"), NOTE);
+      const jug = `document.querySelector('.inbox-item[data-asset="jug"]')`;
+      await browser.evaluate(`${jug}.click()`);
+      await browser.until("document.querySelector('.inbox-detail h2').textContent === 'jug'", "the picture of the jug");
+      const filters = await pressed();
+      const drawn = stage("concept", { label: "Drafts", gate: "owner", params: { seed: 2, files: ["concept.png"] } });
+      assert.equal(addBatch(world, batch(world, "jug-2", ["jug"], [drawn], { round: "r2" })).code, 0);
+      assert.equal(cli(world, "run").code, 0);
+      await browser.until("document.querySelector('[data-replaced]')", "the note that it was replaced", LIVE_UPDATE_MS);
+      assert.deepEqual(await texts(".inbox-detail h2"), ["jug"]);
+      assert.deepEqual(await pressed(), filters);
+      await browser.evaluate("localStorage.clear()");
+    });
+
     test("a picture that reaches the step of the model on screen takes neither the page nor the note", async () => {
       await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
       await browser.open(page("/review?list=Shape"), NOTE);
