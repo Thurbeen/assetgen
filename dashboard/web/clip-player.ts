@@ -14,7 +14,16 @@ export type Moment = {
   speed: number;
 };
 
-export type HeldClip = Pick<Moment, "seconds" | "isPlaying" | "loops"> & { name: string };
+export type HeldClip = Pick<Moment, "seconds" | "isPlaying" | "loops"> & { name: string; nth: number };
+
+const alikeBefore = (names: string[], index: number) =>
+  names.slice(0, index).filter((name) => name === names[index]).length;
+export const nameOfClip = (names: string[], index: number): Pick<HeldClip, "name" | "nth"> | undefined => {
+  const name = names[index];
+  return name === undefined ? undefined : { name, nth: alikeBefore(names, index) };
+};
+export const indexOfClip = (names: string[], { name, nth }: Pick<HeldClip, "name" | "nth">): number =>
+  names.findIndex((each, index) => each === name && alikeBefore(names, index) === nth);
 
 let speed: number = SPEEDS[0];
 

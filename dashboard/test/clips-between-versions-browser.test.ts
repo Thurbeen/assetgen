@@ -4,7 +4,7 @@ import { after, before, describe, test } from "node:test";
 import { keepVersion } from "../../core/src/current-version.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
-import { CLIPLESS, NOT_HERE, storeOfClips, THREE_CLIPS, TWO_AGAIN, TWO_CLIPS } from "./version-store.ts";
+import { CLIPLESS, NOT_HERE, storeOfClips, THREE_CLIPS, TWO_AGAIN, TWO_CLIPS, TWO_TWICE } from "./version-store.ts";
 
 const chromium = findChromium();
 const viewportOf = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewport;
@@ -101,7 +101,7 @@ describe("Assets: the movements of a model from one version to the next", {
       await browser.evaluate(
         "[...document.querySelectorAll('.version-entry:not([hidden])')].map((e) => Number(e.dataset.version))",
       ),
-      [TWO_CLIPS, THREE_CLIPS, TWO_AGAIN],
+      [TWO_CLIPS, THREE_CLIPS, TWO_AGAIN, TWO_TWICE],
     );
   });
 
@@ -213,6 +213,39 @@ describe("Assets: the movements of a model from one version to the next", {
     const [left, right] = await clips();
     assert.deepEqual([left?.clip, left?.at, left?.says], [null, 0, `Version ${TWO_CLIPS} has no clip wave`]);
     assert.deepEqual([right?.clip, right?.at, right?.says], ["wave", 0.25, ""]);
+  });
+
+  test("past the end of the shorter clip, the longer one stays the clock", async () => {
+    await compare(LAPTOP, `${TWO_CLIPS}-${THREE_CLIPS}`);
+    await play("walk");
+    await seek(1.3, 1);
+    const times = async () => (await clips()).map(({ at }) => at);
+    assert.deepEqual(await times(), [1, 1.3]);
+    await browser.evaluate(`${VIEWERS}[0].querySelector('[data-clip=speed][value="0.5"]').click()`);
+    assert.deepEqual(await times(), [1, 1.3], "a speed moves no time");
+    assert.deepEqual(
+      await browser.evaluate(`${VIEWERS}.map((e) => e.querySelector('[data-clip=speed][aria-pressed="true"]').value)`),
+      ["0.5", "0.5"],
+    );
+    await browser.evaluate(`${VIEWERS}[0].querySelector('[data-clip=speed][value="1"]').click()`);
+    await browser.evaluate(
+      `document.querySelector('.asset-compare .version-entry[data-version="${TWO_TWICE}"] a').click()`,
+    );
+    await browser.until(
+      `${viewsLoaded(2)} && document.querySelector('.compare-model').dataset.model.includes('r${TWO_TWICE}')`,
+      "another left version",
+    );
+    assert.deepEqual(await times(), [1.3, 1.3], "a new view takes the time of the clock");
+  });
+
+  test("the second of two clips with one name plays from either side, and is kept", async () => {
+    await compare(LAPTOP, `${THREE_CLIPS}-${TWO_TWICE}`);
+    const second = `[...${VIEWERS}[1].querySelectorAll('.mv-clips button')][1]`;
+    await browser.evaluate(`${second}.click()`);
+    await press("toggle", 1);
+    assert.equal(await browser.evaluate(`${second}.getAttribute('aria-pressed')`), "true");
+    const [left] = await clips();
+    assert.equal(left?.clip, null, "the other side has one clip of that name only");
   });
 
   test("compare opens with the clip and the time that were on show", async () => {

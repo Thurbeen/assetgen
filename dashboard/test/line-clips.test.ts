@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import fs, { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import { join } from "node:path";
 import { before, describe, mock, test } from "node:test";
+import { sha256Of } from "../../core/src/references/library.ts";
 import type { Scope } from "../src/api.ts";
 import { type AssetLine, assetLine } from "../src/asset-line.ts";
 import { assetLineText } from "../src/asset-line-text.ts";
 import { CLIPLESS, NOT_HERE, storeOfClips, THREE_CLIPS, TWO_AGAIN, TWO_CLIPS } from "./version-store.ts";
 
+const WITHOUT_ITS_KEYS = 40;
 const WALK = { name: "walk", seconds: 1 };
 const LONGER_WALK = { name: "walk", seconds: 1.5 };
 const IDLE = { name: "idle", seconds: 2 };
@@ -14,6 +17,8 @@ const WAVE = { name: "wave", seconds: 0.5 };
 
 describe("the clips of the models in the line of versions", () => {
   let line: AssetLine;
+  let store: string;
+  let scope: Scope;
   let modelsOpened: number[];
 
   const modelsOpenedBy = (work: () => void): number => {
@@ -37,8 +42,9 @@ describe("the clips of the models in the line of versions", () => {
 
   before(async () => {
     const { world } = await storeOfClips();
-    const config = { id: "demo", name: "Demo", store: world.store };
-    const scope = { dashboard: { projects: [config] }, config, env: {} } as unknown as Scope;
+    store = world.store;
+    const config = { id: "demo", name: "Demo", store };
+    scope = { dashboard: { projects: [config] }, config, env: {} } as unknown as Scope;
     const readLine = () => {
       line = assetLine(scope, "lantern");
     };
@@ -73,6 +79,29 @@ describe("the clips of the models in the line of versions", () => {
     const [first, second] = modelsOpened;
     assert.ok(first && first > 0);
     assert.equal(second, 0);
+  });
+
+  test("a model that cannot be read says so, is asked for again, and hides no other version", () => {
+    const model = join(store, "lantern", "move", `r${TWO_AGAIN}`, "model.glb");
+    const whole = readFileSync(model);
+    const manifest = join(store, "lantern", "manifest.json");
+    const kept = readFileSync(manifest, "utf8");
+    const other = kept.replace(
+      `r${TWO_AGAIN}/model.glb":"${sha256Of(whole)}`,
+      `r${TWO_AGAIN}/model.glb":"${"f".repeat(64)}`,
+    );
+    writeFileSync(manifest, other);
+    writeFileSync(model, whole.subarray(0, WITHOUT_ITS_KEYS + whole.readUInt32LE(12)));
+    try {
+      const { versions } = assetLine(scope, "lantern");
+      assert.equal(versions.length, line.versions.length);
+      assert.deepEqual(versions[TWO_AGAIN - 1]?.moved?.not_read, [{ version: TWO_AGAIN, missing: false }]);
+      writeFileSync(model, whole);
+      assert.deepEqual(assetLine(scope, "lantern").versions[TWO_AGAIN - 1]?.moved?.not_read, []);
+    } finally {
+      writeFileSync(model, whole);
+      writeFileSync(manifest, kept);
+    }
   });
 
   test("the text of the line says the same", () => {

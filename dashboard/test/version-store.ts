@@ -272,6 +272,7 @@ export const TWO_CLIPS = 3;
 export const THREE_CLIPS = 4;
 export const TWO_AGAIN = 5;
 export const NOT_HERE = 6;
+export const TWO_TWICE = 7;
 
 const turning = (name: string, seconds: number): Clip => ({
   name,
@@ -292,7 +293,8 @@ export async function storeOfClips(): Promise<{ world: World; config: string }> 
     [turning("walk", 1.5), turning("idle", 2), turning("wave", 0.5)],
     "three",
   );
-  const models = [await writeGlb(folder, "still", [cube()]), two, three, two, three];
+  const twice = await writeRiggedModel(folder, [turning("walk", 1.5), turning("walk", 2)], "twice");
+  const models = [await writeGlb(folder, "still", [cube()]), two, three, two, three, twice];
   const day = (date: number) => new Date(Date.UTC(2026, 11, date, 12)).toISOString();
   const moved = models.map((model, index): [string, Round] => {
     const version = index + CLIPLESS;

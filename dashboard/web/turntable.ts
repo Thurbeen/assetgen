@@ -1,7 +1,7 @@
 import type * as Three from "three";
 import type { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { type ClipPlayer, clipPlayer, type HeldClip } from "./clip-player.ts";
+import { type ClipPlayer, clipPlayer, type HeldClip, indexOfClip, nameOfClip } from "./clip-player.ts";
 import { clipTools } from "./clip-tools.ts";
 import { dressModel, type Look, readModel } from "./model-look.ts";
 import { lookOfKey, MODEL_VIEWS, type ModelView, modelTools } from "./model-tools.ts";
@@ -22,7 +22,7 @@ type Viewer = {
   pace(): void;
   refresh(): void;
   clip(): HeldClip | undefined;
-  lengthOf(clip: string): number | undefined;
+  lengthOf(clip: HeldClip): number | undefined;
   playWith(act: (player: ClipPlayer) => void): void;
   follow(clip: HeldClip): void;
   showMoment(): void;
@@ -80,9 +80,9 @@ const isLead = (viewer: Viewer) => docked.find((each) => each.isLoaded()) === vi
 const othersBeside = (viewer: Viewer) => (docked.includes(viewer) ? docked.filter((each) => each !== viewer) : []);
 
 function clockOf(viewer: Viewer): Viewer | undefined {
-  const name = viewer.clip()?.name;
-  if (name === undefined) return undefined;
-  const lengthIn = (each: Viewer) => each.lengthOf(name) ?? -1;
+  const clip = viewer.clip();
+  if (!clip) return undefined;
+  const lengthIn = (each: Viewer) => each.lengthOf(clip) ?? -1;
   const holders = [viewer, ...othersBeside(viewer)].filter((each) => lengthIn(each) >= 0);
   return docked
     .concat(viewer)
@@ -106,7 +106,7 @@ const saysOf = (slot: HTMLElement) => slot.dataset.says ?? labelOf(slot);
 export function dockTurntables({ focused, scrolled }: Held) {
   const slots = slotsOnPage();
   const [first] = docked;
-  const seen = first ? { label: first.label, pose: first.pose(), clip: first.clip() } : lastSeen;
+  const seen = first ? { label: first.label, pose: first.pose(), clip: (clockOf(first) ?? first).clip() } : lastSeen;
   lastSeen = slots.length || document.querySelector(".version-row, .asset-compare") ? seen : undefined;
   const spare = [...docked];
   const kept = slots.map(({ dataset }) => {
@@ -479,7 +479,7 @@ async function show(
   let wanted = viewer.clip();
   const tellMissing = () => {
     const { version } = root.dataset;
-    const isMissing = wanted && !facts.clips.includes(wanted.name);
+    const isMissing = wanted && indexOfClip(facts.clips, wanted) < 0;
     const says = isMissing ? `${version ? `Version ${version}` : "This model"} has no clip ${wanted?.name}` : "";
     if (missingClip.textContent !== says) missingClip.textContent = says;
   };
@@ -490,13 +490,13 @@ async function show(
   };
   viewer.clip = () => {
     const moment = player?.moment();
-    const name = facts.clips[moment?.chosen ?? -1];
-    if (!moment || name === undefined) return wanted;
-    return { name, seconds: moment.seconds, isPlaying: moment.isPlaying, loops: moment.loops };
+    const named = nameOfClip(facts.clips, moment?.chosen ?? -1);
+    if (!moment || !named) return wanted;
+    return { ...named, seconds: moment.seconds, isPlaying: moment.isPlaying, loops: moment.loops };
   };
   viewer.follow = (clip) => {
     wanted = clip;
-    const index = facts.clips.indexOf(clip.name);
+    const index = indexOfClip(facts.clips, clip);
     if (index < 0) player?.rest();
     else player?.follow(index, clip);
     tellMissing();
@@ -507,7 +507,7 @@ async function show(
   const offerClips = () => {
     const clips = clipPlayer(three, model, loaded.animations);
     player = clips;
-    viewer.lengthOf = (clip) => loaded.animations[facts.clips.indexOf(clip)]?.duration;
+    viewer.lengthOf = (clip) => loaded.animations[indexOfClip(facts.clips, clip)]?.duration;
     viewer.playWith = (act) => {
       act(clips);
       wanted = viewer.clip();
@@ -525,8 +525,8 @@ async function show(
       step: (frames) => onTheClock((each) => each.step(frames)),
       toggleLoop: () => onTheClock((each) => each.toggleLoop()),
       setSpeed(speed) {
-        viewer.playWith((each) => each.setSpeed(speed));
-        for (const other of othersBeside(viewer)) other.showMoment();
+        onTheClock((each) => each.setSpeed(speed));
+        for (const each of [viewer, ...othersBeside(viewer)]) each.showMoment();
       },
     });
     viewer.showMoment = () => bar.show(clips.moment());

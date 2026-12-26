@@ -30,15 +30,14 @@ export type Moved = {
   removed: Clip[];
 };
 
-type Accessor = {
-  bufferView?: number;
-  byteOffset?: number;
+type Stored = { bufferView?: number; byteOffset?: number };
+type Accessor = Stored & {
   componentType?: number;
   count?: number;
   type?: string;
   normalized?: boolean;
   max?: number[];
-  sparse?: object;
+  sparse?: { count: number; indices: Stored & { componentType: number }; values: Stored };
 };
 type AnimatedModel = {
   accessors?: Accessor[];
@@ -49,45 +48,67 @@ type Animation = {
   channels?: { sampler?: number; target?: { node?: number; path?: string } }[];
   samplers?: { input?: number; output?: number; interpolation?: string }[];
 } | null;
-type ReadBytes = (at: number, length: number) => Buffer;
+type ReadBytes = (offset: number, length: number) => Buffer;
+type KeysAt = (accessor: number | undefined) => string;
 
 const COMPONENT_BYTES: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
 const COMPONENTS: Record<string, number> = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+const OWN_BUFFER = 0;
+
+class NotReadable extends Error {}
 
 const at = <T>(list: T[] | undefined, index: number | undefined): T | undefined =>
   index === undefined ? undefined : list?.[index];
 
-function keysIn(gltf: AnimatedModel, index: number | undefined, read: ReadBytes): (string | Buffer)[] {
-  const accessor = at(gltf.accessors, index);
-  const view = at(gltf.bufferViews, accessor?.bufferView);
-  if (!accessor || !view) return [JSON.stringify(accessor ?? null)];
-  const { componentType = 0, type = "", count = 0, normalized = false, sparse } = accessor;
-  const size = count * (COMPONENT_BYTES[componentType] ?? 0) * (COMPONENTS[type] ?? 0);
-  const shape = JSON.stringify([componentType, type, count, normalized, sparse ?? null]);
-  return [shape, read((view.byteOffset ?? 0) + (accessor.byteOffset ?? 0), size)];
+function storedBytes(gltf: AnimatedModel, { bufferView, byteOffset = 0 }: Stored, size: number, read: ReadBytes) {
+  if (bufferView === undefined) return "";
+  const view = at(gltf.bufferViews, bufferView);
+  if (!view || (view.buffer ?? OWN_BUFFER) !== OWN_BUFFER) throw new NotReadable();
+  return read((view.byteOffset ?? 0) + byteOffset, size);
 }
 
-function keysOf(gltf: AnimatedModel, clip: Animation, read: ReadBytes): string {
-  const channels = (clip?.channels ?? []).map(({ sampler, target }) => {
-    const hash = createHash("sha256");
-    const { input, output, interpolation = "LINEAR" } = at(clip?.samplers, sampler) ?? {};
-    const moves = at(gltf.nodes, target?.node)?.name ?? target?.node ?? null;
-    hash.update(JSON.stringify([moves, target?.path ?? null, interpolation]));
-    for (const part of [...keysIn(gltf, input, read), ...keysIn(gltf, output, read)]) hash.update(part);
+function keyReader(gltf: AnimatedModel, read: ReadBytes): KeysAt {
+  const hashed = new Map<number | undefined, string>();
+  const hashOf = (index: number | undefined): string => {
+    const accessor = at(gltf.accessors, index);
+    if (!accessor) return "";
+    const { componentType = 0, type = "", count = 0, normalized = false, sparse } = accessor;
+    const width = (COMPONENT_BYTES[componentType] ?? 0) * (COMPONENTS[type] ?? 0);
+    const hash = createHash("sha256").update(JSON.stringify([componentType, type, count, normalized]));
+    hash.update(storedBytes(gltf, accessor, count * width, read));
+    if (sparse) {
+      const indexBytes = COMPONENT_BYTES[sparse.indices.componentType] ?? 0;
+      hash.update(JSON.stringify([sparse.count, sparse.indices.componentType]));
+      hash.update(storedBytes(gltf, sparse.indices, sparse.count * indexBytes, read));
+      hash.update(storedBytes(gltf, sparse.values, sparse.count * width, read));
+    }
     return hash.digest("hex");
+  };
+  return (index) => {
+    const found = hashed.get(index) ?? hashOf(index);
+    hashed.set(index, found);
+    return found;
+  };
+}
+
+function keysOf({ nodes }: AnimatedModel, clip: Animation, keysAt: KeysAt): string {
+  const channels = (clip?.channels ?? []).map(({ sampler, target }) => {
+    const { input, output, interpolation = "LINEAR" } = at(clip?.samplers, sampler) ?? {};
+    const moves = at(nodes, target?.node)?.name ?? target?.node ?? null;
+    return JSON.stringify([moves, target?.path ?? null, interpolation, keysAt(input), keysAt(output)]);
   });
-  return createHash("sha256").update(channels.sort().join()).digest("hex");
+  return createHash("sha256").update(channels.sort().join("\n")).digest("hex");
 }
 
 function secondsOf({ accessors }: AnimatedModel, clip: Animation): number {
   const ends = (clip?.samplers ?? []).map(({ input }) => at(accessors, input)?.max?.[0] ?? 0);
-  return Math.max(0, ...ends);
+  if (!ends.every(Number.isFinite)) throw new NotReadable();
+  return ends.reduce((longest, end) => Math.max(longest, end), 0);
 }
 
-export function clipFactsOf(path: string): ClipFacts[] | null {
-  const file = statSync(path, { throwIfNoEntry: false });
-  const model = file && glbIn(path);
-  if (!model) return null;
+function readClips(path: string): ClipFacts[] {
+  const model = glbIn(path);
+  if (!model) throw new NotReadable();
   const gltf = model.json as AnimatedModel;
   const clips = clipsIn(gltf) as Animation[];
   if (!clips.length) return [];
@@ -95,19 +116,29 @@ export function clipFactsOf(path: string): ClipFacts[] | null {
   const opened = openSync(path, "r");
   try {
     const { size } = fstatSync(opened);
-    const read: ReadBytes = (offset, length) => {
+    const keysAt = keyReader(gltf, (offset, length) => {
       const from = model.binaryAt + offset;
-      const bytes = Buffer.alloc(Math.max(0, Math.min(length, size - from)));
-      readSync(opened, bytes, 0, bytes.length, from);
+      const isInFile = Number.isInteger(from) && offset >= 0 && length >= 0 && from + length <= size;
+      if (!isInFile) throw new NotReadable();
+      const bytes = Buffer.alloc(length);
+      if (readSync(opened, bytes, 0, length, from) < length) throw new NotReadable();
       return bytes;
-    };
+    });
     return clips.map((clip, index) => ({
       name: names[index] ?? "",
       seconds: secondsOf(gltf, clip),
-      keys: keysOf(gltf, clip, read),
+      keys: keysOf(gltf, clip, keysAt),
     }));
   } finally {
     closeSync(opened);
+  }
+}
+
+export function clipFactsOf(path: string): ClipFacts[] | null {
+  try {
+    return readClips(path);
+  } catch {
+    return null;
   }
 }
 
