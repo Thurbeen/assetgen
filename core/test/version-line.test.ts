@@ -263,7 +263,7 @@ describe("the versions of an asset as one line", () => {
         settled: [],
         approvedIn3d: [],
       });
-      const at = { asset: "lantern", round: "r1", version: 1, group: "3d" as const };
+      const at = { asset: "lantern", round: "r1", version: 1, by: 1, group: "3d" as const };
       const stateIf = (asked: ReviewAsks) => versionLine(manifest, [approval(3)], asked).versions[0]?.state;
       assert.equal(asks.length, 1);
       assert.deepEqual(
