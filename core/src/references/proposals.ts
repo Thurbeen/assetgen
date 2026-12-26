@@ -8,7 +8,7 @@ import { LIMITS, Proposal, type ProposalEdit, type ProposedRow, type Reference }
 import { MAX_STYLE_IMAGES } from "../workers/klein/style.ts";
 import { createWhileHeld, planned, poseOf, refuseDrafts, refusingInWords, withSubject } from "./create.ts";
 import { changingStyle, readLibrary } from "./library.ts";
-import { repeated } from "./links.ts";
+import { ideasByLinkedAsset, repeated } from "./links.ts";
 import { nameFrom, shortNameFrom } from "./names.ts";
 import { assetNames, groupSource, PROPOSAL_ID_BYTES, readProposals, saveProposals } from "./proposals-file.ts";
 
@@ -103,6 +103,7 @@ type Added = { added: Proposal[] };
 export const proposeFromIdeas = (store: string, project: ProjectConfig, by: string): Promise<Added> =>
   changingStyle(store, () => {
     const proposals = readProposals(store);
+    const linked = ideasByLinkedAsset(proposals);
     const names = namesIn(store, proposals);
     const kind = USUAL_KIND in project.kinds ? USUAL_KIND : (Object.keys(project.kinds)[0] ?? "");
     const added: Proposal[] = [];
@@ -111,6 +112,7 @@ export const proposeFromIdeas = (store: string, project: ProjectConfig, by: stri
     )) {
       const entries = drawnFrom(ideas);
       if (proposals.some((row) => row.from === from || sameIdeas(row.entries, entries))) continue;
+      if (linked.some((ideas) => sameIdeas(ideas, entries))) continue;
       const name = freeName(title, (wanted) => names.has(wanted) || existsSync(join(store, wanted)));
       names.add(name);
       added.push(proposed({ name, kind, prompt: tidied(tidied(about).slice(0, LIMITS.note)), entries }, by, from));

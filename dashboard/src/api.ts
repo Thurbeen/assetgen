@@ -6,7 +6,7 @@ import { capabilityTable } from "../../core/src/capabilities.ts";
 import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
 import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
-import { inbox, waitingNow } from "./inbox.ts";
+import { inbox } from "./inbox.ts";
 import { createProject } from "./onboarding.ts";
 import { assetLine } from "./asset-line.ts";
 import { assetSteps, compareVersions, versionNumber } from "./asset-versions.ts";
@@ -54,7 +54,7 @@ import {
   workflow,
   readingTheStoreOnce,
 } from "./steps.ts";
-import { trackOf } from "./pipeline-track.ts";
+import { nextDecisionOf, trackOf } from "./pipeline-track.ts";
 
 export type Scope = {
   dashboard: Dashboard;
@@ -87,11 +87,13 @@ function directionsWaiting(config: Config): number {
 export const summary = (dashboard: Dashboard, config: Config) =>
   readingTheStoreOnce(() => summaryOf(dashboard, config));
 
+const digestOf = (report: unknown) => createHash("sha1").update(JSON.stringify(report)).digest("hex").slice(0, 16);
+
 function summaryOf(dashboard: Dashboard, config: Config) {
   const review = reviewState(config);
   const qa = findings(config);
   const status = projectStates(config);
-  const waiting = waitingNow(config);
+  const queue = inbox(config);
   return {
     ...projects(dashboard),
     project: projectOf(config),
@@ -103,7 +105,7 @@ function summaryOf(dashboard: Dashboard, config: Config) {
     neverRun: status.neverRun,
     counts: {
       directionsWaiting: directionsWaiting(config),
-      review: waiting.total,
+      review: queue.total,
       toReview: review.toReview.length,
       rigPoseToReview: review.rigPose.filter((item) => !item.last).length,
       approved: review.approved.length,
@@ -115,11 +117,9 @@ function summaryOf(dashboard: Dashboard, config: Config) {
       states: status.states,
     },
     track: trackOf(config),
-    next: waiting.decision,
-    workflowDigest: createHash("sha1")
-      .update(JSON.stringify(workflow(config)))
-      .digest("hex")
-      .slice(0, 16),
+    next: nextDecisionOf(config, queue, review),
+    workflowDigest: digestOf(workflow(config)),
+    reviewDigest: digestOf([...queue.groups.flatMap(({ items }) => items), ...queue.replaced]),
   };
 }
 

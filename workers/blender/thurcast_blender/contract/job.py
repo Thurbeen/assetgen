@@ -2,7 +2,7 @@
 #   filename:  job.schema.json
 
 from __future__ import annotations
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 
 type JobKey = str
@@ -44,4 +44,5 @@ class Job(TypedDict):
     tool: Tool
     image: ImageDigest | None
     assetgen_commit: str
+    longest_seconds: NotRequired[int]
     output_dir: str

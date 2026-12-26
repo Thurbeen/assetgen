@@ -1,5 +1,6 @@
 import type { ResultType } from "./asset-types.ts";
 import { esc } from "./labels.ts";
+import { type Modelled, previewSays } from "./model-preview.ts";
 
 export type DecidedImage = {
   asset: string;
@@ -12,7 +13,7 @@ export type DecidedImage = {
   at: string;
   note: string;
   waitsForARun?: true;
-};
+} & Modelled;
 export type FailedImage = {
   asset: string;
   type: ResultType;
@@ -21,11 +22,19 @@ export type FailedImage = {
   stage: string;
   reason: string;
   check?: true;
-};
+} & Modelled;
 export type ReviewCounts = { decided: number; waiting: number; failed: number };
 
 export const REVIEW_LISTS = ["waiting", "decided", "failed"] as const;
 export type ReviewList = (typeof REVIEW_LISTS)[number];
+
+export type ReplacedImage = {
+  asset: string;
+  round: string;
+  stage: string;
+  version: number;
+  why: string;
+};
 
 type Listed = { label: string; decided: { asset: string }[]; failed: { asset: string }[] };
 
@@ -75,7 +84,7 @@ export const decidedRow = (
   row(
     image.asset,
     shown.picture,
-    `<p class="rv-row-said"><b>${DECISIONS[image.decision]}</b>${image.by === null ? "" : ` by ${esc(image.by)}`} · ${esc(shown.when)}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>${image.note ? `<p>${esc(image.note)}</p>` : ""}${image.waitsForARun ? `<p class="note">This redo waits for a run.</p>` : ""}`,
+    `<p class="rv-row-said"><b>${DECISIONS[image.decision]}</b>${image.by === null ? "" : ` by ${esc(image.by)}`} · ${esc(shown.when)}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>${image.note ? `<p>${esc(image.note)}</p>` : ""}${image.waitsForARun ? `<p class="note">This redo waits for a run.</p>` : ""}${previewSays(image.preview)}`,
     shown.actions,
     shown.note,
   );
@@ -84,9 +93,27 @@ export const failedRow = (image: FailedImage, shown: { picture: string; batch: s
   row(
     image.asset,
     shown.picture,
-    `<p class="rv-row-said"><b>${esc(image.stage)}</b> failed in batch ${esc(image.batch)} · round ${esc(image.round)}</p><p class="rv-row-reason">${esc(image.reason)}</p>${shown.batch}`,
+    `<p class="rv-row-said"><b>${esc(image.stage)}</b> failed in batch ${esc(image.batch)} · round ${esc(image.round)}</p><p class="rv-row-reason">${esc(image.reason)}</p>${shown.batch}${previewSays(image.preview)}`,
     shown.next,
   );
+
+export const replacedText = ({ version, why }: ReplacedImage) => `Version ${version}, ${esc(why)}`;
+
+export const replacedNote = (image: ReplacedImage) =>
+  `<p class="note" data-replaced>${replacedText(image)}. It is not in the queue. You can still decide it here.</p>`;
+
+export const replacedRow = (image: ReplacedImage, shown: { picture: string; when: string; open: string }) =>
+  row(
+    image.asset,
+    shown.picture,
+    `<p class="rv-row-said">${replacedText(image)}${shown.when ? ` · ${esc(shown.when)}` : ""}</p><p class="note">${esc(image.stage)} · round ${esc(image.round)}</p>`,
+    `<a class="btn ghost" data-nav href="${esc(shown.open)}" aria-label="Open Version ${image.version} of ${esc(image.asset)}">Open</a>`,
+  );
+
+export const leftOutLine = (count: number, href: string) =>
+  count
+    ? `<p class="note rv-left-out">${count} replaced ${count === 1 ? "version is" : "versions are"} left out. <a data-nav href="${esc(href)}">Show ${count === 1 ? "it" : "them"}</a></p>`
+    : "";
 
 export const listRows = (label: string, rows: string[]) =>
   `<ul class="rv-rows" aria-label="${esc(label)}">${rows.join("")}</ul>`;

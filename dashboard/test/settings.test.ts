@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { tempDir } from "../../core/test/runner/support.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
 const SECRET = "s3cret-for-tests";
@@ -90,7 +90,7 @@ describe("the Settings page's server", () => {
   const settingsFile = () => join(root, "lantern-store", "_pipeline", "settings.json");
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "thurcast-settings-"));
+    root = tempDir("settings");
     provider = await fakeProvider();
     for (const asset of ["moss-lamp", "iron-gate"]) writeJson(join(root, "lantern-store", asset, "manifest.json"), {});
     writeJson(settingsFile(), { version: 2, rentals: { ceiling: 12, baseUrl: provider.url } });
@@ -118,7 +118,6 @@ describe("the Settings page's server", () => {
   after(() => {
     server.kill();
     provider.server.close();
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("the page is served at the project's settings path", async () => {
@@ -257,7 +256,7 @@ describe("the Settings page with no identity configured", () => {
   let server: ChildProcess;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "thurcast-settings-open-"));
+    root = tempDir("settings-open");
     mkdirSync(join(root, "store"));
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Fixture", store: join(root, "store") });
@@ -266,7 +265,6 @@ describe("the Settings page with no identity configured", () => {
 
   after(() => {
     server.kill();
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("the actions answer 403 and the state says they are disabled", async () => {
@@ -290,7 +288,7 @@ describe("a slow or missing keychain", () => {
   let missingServer: ChildProcess;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "thurcast-settings-slow-"));
+    root = tempDir("settings-slow");
     mkdirSync(join(root, "store"));
     const config = join(root, "dashboard.json");
     writeJson(config, { title: "Fixture", store: join(root, "store") });
@@ -306,7 +304,6 @@ describe("a slow or missing keychain", () => {
   after(() => {
     server.kill();
     missingServer.kill();
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("a keychain that does not answer delays no other route and is reported unknown", async () => {
@@ -333,7 +330,7 @@ describe("a keychain lookup that answers after the key was removed", () => {
     ((await (await fetch(`${base}/api/settings`)).json()) as { rental: { keychain: string } }).rental.keychain;
 
   before(async () => {
-    root = mkdtempSync(join(tmpdir(), "thurcast-settings-late-"));
+    root = tempDir("settings-late");
     mkdirSync(join(root, "store"));
     writeFileSync(join(root, "secret"), `${SECRET}\n`);
     writeFileSync(join(root, "key"), KEY);
@@ -360,7 +357,6 @@ esac
 
   after(() => {
     server.kill();
-    rmSync(root, { recursive: true, force: true });
   });
 
   test("does not bring back the removed key's status", async () => {

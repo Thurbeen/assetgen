@@ -230,3 +230,37 @@ test("a machine too near its maximum age for one more piece is deleted instead o
   assert.equal((await provider.state()).posts.length, 1);
   assert.equal(instanceRecords(world)[0]?.ended, "max-age");
 });
+
+test("two pieces in a row that were given up end the batch once the piece before them is home, and the next run makes the rest first", async (t) => {
+  const world = rentalWorld();
+  const provider = await startProvider(t, { output_ms_per_byte: 3 * OUTPUT_MS_PER_BYTE });
+  writeSettings(world, enabled(provider));
+  const batch = rentedBatch("b1", ASSETS, { sleep_ms: 200, samples: SAMPLES });
+  const givenUp = ["barrel", "crate"];
+  batch.assets = batch.assets.map((asset) =>
+    givenUp.includes(asset.id) ? { ...asset, params: { shape: { fail: "given up after 9 s", overdue: true } } } : asset,
+  );
+  addBatch(world, batch);
+
+  const first = cliJson<RunReport>(world, "run");
+
+  assert.equal(first.code, 1, first.stderr);
+  assert.deepEqual(
+    ["anvil", ...givenUp].map((asset) => shapeOf(world, asset)?.state),
+    ["checked", "failed", "failed"],
+  );
+  for (const asset of givenUp) assert.equal(shapeOf(world, asset)?.error, "given up after 9 s");
+  assert.deepEqual(
+    first.report.waiting.map(({ asset, reason }) => [asset, /two pieces in a row/.test(reason)]),
+    [["drum", true]],
+  );
+  assert.equal(instanceRecords(world)[0]?.jobs, 3);
+  assert.deepEqual((await provider.state()).pods, []);
+
+  cliJson<RunReport>(world, "run");
+
+  const state = await provider.state();
+  assert.equal(creations(state).length, 2);
+  assert.equal(shapeOf(world, "drum")?.state, "checked");
+  assert.equal(assetsOf(state.posts)[3], "drum");
+});

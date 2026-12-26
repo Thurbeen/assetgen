@@ -3,20 +3,23 @@ import { type Idea, ideaOf, redraw } from "./idea-library.ts";
 import { type ListRow, rowAnchor, waitingRows } from "./idea-list.ts";
 import { ICONS } from "./icons.ts";
 import { esc } from "./labels.ts";
+import { type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
 import { CHIP_ORDER, type ChipState, stateChip } from "./states.ts";
+import { readShared } from "./requests.ts";
 
 type BoardRow = {
   asset: string;
   state: ChipState;
   types: ResultType[];
   picture?: string;
-  model?: { still?: string };
+  model?: { model: string; preview: ModelPreview };
 };
 export type Tile = {
   name: string;
   href: string;
   rank: number;
   picture: string;
+  says: string;
   state: string;
   type: ResultType | undefined;
   by: string | undefined;
@@ -42,7 +45,7 @@ export function initIdeaAssets(options: { base: string; thumbnailOf: (path: stri
 }
 
 export async function loadAssetStates() {
-  const res = await fetch(`${base}/api/board`);
+  const res = await readShared(`${base}/api/board`);
   if (!res.ok) return;
   const text = await res.text();
   if (text === boardText) return;
@@ -52,21 +55,30 @@ export async function loadAssetStates() {
   redraw();
 }
 
+export function showStill(model: string, preview: ModelPreview) {
+  const row = [...(boardRows?.values() ?? [])].find((each) => each.model?.model === model);
+  if (!row?.model) return;
+  row.model.preview = preview;
+  boardText = "";
+  redraw();
+}
+
 function existingTile(asset: string, by: string | undefined): Tile {
   const row = boardRows?.get(asset);
   const type = boardRows && (row?.types.at(-1) ?? "2d");
-  const path = type === "3d" ? row?.model?.still : row?.picture;
-  const blank =
-    type === "3d"
-      ? `<svg class="ic" aria-hidden="true"><use href="#${ICONS.prop}"/></svg>`
-      : esc(asset.charAt(0).toUpperCase());
+  const preview = type === "3d" ? row?.model?.preview : undefined;
+  const path = row?.picture;
   return {
     name: asset,
     href: `${base}/assets?${new URLSearchParams({ ...(type ? { type } : {}), asset })}`,
     rank: row ? CHIP_ORDER.indexOf(row.state) : NOT_ON_THE_PIPELINE,
-    picture: path
-      ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">`
-      : `<span class="pic-blank" aria-hidden="true">${blank}</span>`,
+    picture:
+      type === "3d"
+        ? modelPicture(preview, `<svg class="ic" aria-hidden="true"><use href="#${ICONS.prop}"/></svg>`)
+        : path
+          ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">`
+          : `<span class="pic-blank" aria-hidden="true">${esc(asset.charAt(0).toUpperCase())}</span>`,
+    says: previewSays(preview),
     state: row ? stateChip(row.state) : "",
     type,
     by,
@@ -78,16 +90,17 @@ const wantedTile = ({ id, name, ends_as: type, proposed_by: by }: ListRow): Tile
   href: `${base}/ideas?tab=assets#${rowAnchor(id)}`,
   rank: WANTED,
   picture: "",
+  says: "",
   state: "<span>wanted</span>",
   type,
   by,
 });
 
 function tileHtml(tile: Tile): string {
-  const { name, href, picture, state, type, by } = tile;
+  const { name, href, picture, says, state, type, by } = tile;
   const wanted = isWanted(tile);
   return `<li class="gallery-tile asset-tile${wanted ? " is-wanted" : ""}"><a class="pic" data-nav href="${esc(href)}" aria-label="Open ${esc(name)}${wanted ? " on the asset list" : ""}">${picture}${type ? `<span class="idea-type">${TYPE_LABEL[type]}</span>` : ""}</a>
-    <span class="asset-name" title="${esc(name)}">${esc(name)}</span><span class="asset-chips">${state}</span>${by && by !== PERSON ? `<span class="idea-by" title="by ${esc(by)}">by ${esc(by)}</span>` : ""}</li>`;
+    <span class="asset-name" title="${esc(name)}">${esc(name)}</span>${says}<span class="asset-chips">${state}</span>${by && by !== PERSON ? `<span class="idea-by" title="by ${esc(by)}">by ${esc(by)}</span>` : ""}</li>`;
 }
 
 const tilesHtml = (tiles: Tile[], open: boolean) =>

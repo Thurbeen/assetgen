@@ -36,7 +36,7 @@ const MANY = 450;
 const HOLD_LONGER_THAN_A_CLICK_MS = 600;
 
 const STAGE = "document.querySelector('.rv-stage img')";
-const SHOWN = `decodeURIComponent(${STAGE}?.getAttribute('src') ?? '')`;
+const SHOWN = `(decodeURIComponent(${STAGE}?.getAttribute('src') ?? '')).split("?v=")[0]`;
 const VIEWER = "!document.getElementById('lightbox').hidden";
 const NO_VIEWER = "document.getElementById('lightbox').hidden";
 const LABEL = "document.querySelector('.rv-stage .tag')?.textContent ?? ''";
@@ -242,7 +242,7 @@ describe("Review one by one shows what a decision needs", {
       await browser.until(VIEWER, "the viewer");
       assert.match(
         await browser.evaluate<string>("document.querySelector('#lightbox img').getAttribute('src')"),
-        new RegExp(`${redoneRound}/final.png$`),
+        new RegExp(`${redoneRound}/final.png\\?v=`),
       );
       for (const key of ["a", "r", "z"]) await browser.key(key);
       assert.equal(
@@ -335,7 +335,7 @@ describe("Review one by one shows what a decision needs", {
         const [picture, approve] = await boxes([".rv-stage", decide[0] as string]);
         assert.ok((picture?.bottom ?? 0) <= (approve?.top ?? 0), JSON.stringify({ picture, approve }));
         await browser.evaluate("scrollTo(0, document.documentElement.scrollHeight)");
-        const [last, dock] = await boxes([".inbox-agent-note", ".rv-dock"]);
+        const [last, dock] = await boxes([".rv-film", ".rv-dock"]);
         assert.ok((last?.bottom ?? 0) <= (dock?.top ?? 0), "the end of the page scrolls clear of the buttons");
         await browser.evaluate("scrollTo(0, 0)");
         await browser.tap(decide[1] as string);

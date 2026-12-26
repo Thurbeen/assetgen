@@ -19,6 +19,8 @@ const sized = (name: string) => VIEWPORTS.find((v) => v.name === name) as Viewpo
 const SECRET = "s3cret-for-the-list";
 const MAIN = "document.querySelector('main').textContent";
 const ROWS = "document.querySelectorAll('.list-row').length";
+const NAMES = "[...document.querySelectorAll('.list-row .list-name')].map((name) => name.textContent)";
+const CREATED = "document.querySelector('.list-created')?.textContent";
 const CREATE = `document.querySelector('[data-action="list-create"]')`;
 
 describe("the Asset list tab", {
@@ -40,17 +42,25 @@ describe("the Asset list tab", {
     assert.ok(row, `a row named ${name}`);
     return row;
   };
-  const field = (name: string, part: string) => `.list-row[data-row="${rowOf(name).id}"] [name="${part}"]`;
-  const tick = (name: string) => browser.clickAt(field(name, "tick"));
+  const tick = (name: string) => browser.clickAt(`.list-row[data-row="${rowOf(name).id}"] [name="tick"]`);
   const tickBoth = async () => {
     await tick("dock-props");
     await tick("storm-lamp");
     await browser.until(`${CREATE}.textContent === "Create 2 assets"`, "both ticked");
   };
-  const retype = async (selector: string, text: string) => {
-    await browser.clickAt(selector);
-    await browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).select()`);
-    await browser.type(text);
+  const openRows = async (count: number) => {
+    await browser.open("about:blank", "true");
+    await openList("document.querySelector('.list-fold')");
+    await browser.evaluate(`document.querySelector(".list-fold").scrollIntoView({ block: "center" })`);
+    await browser.clickAt(".list-fold");
+    await browser.until(`${ROWS} === ${count}`, `${count} rows`);
+  };
+  const rowAt = (name: string) => `.list-row[data-row="${rowOf(name).id}"]`;
+  const says = (row: string, words: string) =>
+    browser.until(`document.querySelector('${row}')?.textContent.includes(${JSON.stringify(words)})`, words);
+  const confirmCreate = async () => {
+    await press("list-create");
+    await browser.confirm("creating");
   };
   const dock = async () => {
     const crate = await picture("Crate", "#19827d", { group: "Dock props", note: "Chunky planks", pinned: true });
@@ -101,7 +111,7 @@ describe("the Asset list tab", {
     await written("Lantern", "A brass lantern");
     await written("Rope coil", "A coil of thick rope");
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 4`);
+    await openRows(4);
     const tickedRows = () =>
       browser.evaluate(`[...document.querySelectorAll('.list-row [name="tick"]:checked')].map(({ id }) => id).sort()`);
     assert.deepEqual(await tickedRows(), []);
@@ -119,15 +129,12 @@ describe("the Asset list tab", {
     const chosen = ["lantern", "rope-coil"].map((name) => `tick-${rowOf(name).id}`).sort();
 
     await editProposal(store, GENERIC_PROJECT, rowOf("dock-props").id, { name: "crates" });
-    await browser.until(
-      `[...document.querySelectorAll('.list-row [name="name"]')].some((x) => x.value === "crates")`,
-      "the refresh",
-    );
+    await browser.until(`${NAMES}.includes("crates")`, "the refresh");
     assert.deepEqual(await tickedRows(), chosen);
     assert.equal(await browser.evaluate(`${CREATE}.textContent`), "Create 2 assets");
   });
 
-  test("propose, edit, untick, create: exactly the ticked rows become assets and link to them", async () => {
+  test("propose, untick, create: exactly the ticked rows become assets and link to them", async () => {
     const { crate, rope } = await dock();
     await openList("document.querySelector('.empty-state')");
     await press("list-propose");
@@ -135,87 +142,52 @@ describe("the Asset list tab", {
     assert.equal(readQueue(store).length, 0);
     assert.match(await browser.evaluate<string>(MAIN), /No direction is confirmed/);
     await tickBoth();
-
-    await retype(field("dock-props", "name"), "cargo");
     await tick("storm-lamp");
     await browser.until(`${CREATE}.textContent === "Create 1 asset"`, "one ticked");
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
-    assert.match(await browser.evaluate<string>("document.querySelector('dialog[open]').textContent"), /cargo/);
-    assert.doesNotMatch(
-      await browser.evaluate<string>("document.querySelector('dialog[open]').textContent"),
-      /storm-lamp/,
-    );
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until(`document.querySelector('.list-row a[href*="asset=cargo"]')`, "the link to the asset");
+    const asked = await browser.evaluate<string>("document.querySelector('dialog[open]').textContent");
+    assert.match(asked, /dock-props/);
+    assert.doesNotMatch(asked, /storm-lamp/);
+    await browser.confirm("creating");
+    await browser.until(`/^1 asset of this list is created/.test(${CREATED})`, "the created line");
+    assert.deepEqual(await browser.evaluate(NAMES), ["storm-lamp"]);
+    assert.ok(await browser.evaluate(`document.querySelector('.list-created a[href$="/p/orchard/assets"]')`));
     assert.deepEqual(
       readQueue(store).flatMap(({ batch }) => batch.assets.map(({ id, brief }) => [id, brief?.entries])),
-      [["cargo", [crate.id, rope.id]]],
+      [["dock-props", [crate.id, rope.id]]],
     );
     assert.deepEqual(
       readProposals(store).map(({ name, state }) => [name, state]),
       [
-        ["cargo", "created"],
+        ["dock-props", "created"],
         ["storm-lamp", "proposed"],
       ],
     );
     assert.equal(await browser.evaluate(`${CREATE}.disabled`), true, "nothing is ticked any more");
   });
 
-  test("a row's subject is chosen with its ideas, shown on the row and carried into the asset", async () => {
+  test("a row says its subject and pose, and carries them into the asset", async () => {
     const { crate, rope } = await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
-    const row = `.list-row[data-row="${rowOf("dock-props").id}"]`;
-    const chooseSubject = async (id: string) => {
-      await browser.clickAt(`${row} [data-action="list-ideas"]`);
-      await browser.until("document.querySelector('dialog[open] [name=\"subject\"]')", "the subject field");
-      await browser.evaluate(`document.querySelector('dialog[open] [name="subject"]').value = ${JSON.stringify(id)}`);
-      await browser.clickAt('dialog[open] button[value="ok"]');
-    };
-    await chooseSubject(rope.id);
-    await browser.until(`/Subject: Rope/.test(document.querySelector('${row}').textContent)`, "the subject on the row");
-    await chooseSubject("");
-    await browser.until(`!/Subject:/.test(document.querySelector('${row}').textContent)`, "no subject");
-    assert.equal(rowOf("dock-props").subject, undefined);
-    await chooseSubject(rope.id);
-    await browser.until(`/Subject: Rope/.test(document.querySelector('${row}').textContent)`, "the subject again");
+    const { id } = rowOf("dock-props");
+    await editProposal(store, GENERIC_PROJECT, id, { kind: "creature", subject: rope.id });
+    await openRows(2);
+    await says(rowAt("dock-props"), "Subject: Rope. Keep the subject's pose");
+    await editProposal(store, GENERIC_PROJECT, id, { pose: "four-legs" });
+    await says(rowAt("dock-props"), "Subject: Rope. Rest pose on four legs");
     await tick("dock-props");
-    await press("list-create");
-    await browser.until("document.querySelector('dialog[open]')", "the question");
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until(`document.querySelector('.list-row a[href*="asset=dock-props"]')`, "the asset");
+    await confirmCreate();
+    await browser.until(CREATED, "the created line");
     const brief = readQueue(store)[0]?.batch.assets[0]?.brief;
-    assert.deepEqual([brief?.subject, brief?.entries], [rope.id, [rope.id, crate.id]]);
-  });
-
-  test("a creature's row carries the pose chosen with its subject into the asset", async () => {
-    const { rope } = await dock();
-    await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await editProposal(store, GENERIC_PROJECT, rowOf("dock-props").id, { kind: "creature", subject: rope.id });
-    await openList(`${ROWS} === 2`);
-    const row = `.list-row[data-row="${rowOf("dock-props").id}"]`;
-    const says = (words: string) =>
-      browser.until(`document.querySelector('${row}').textContent.includes(${JSON.stringify(words)})`, words);
-    await says("Subject: Rope. Keep the subject's pose");
-    await browser.clickAt(`${row} [data-action="list-ideas"]`);
-    await browser.until("document.querySelector('dialog[open] [name=\"pose\"]')?.checkVisibility()", "the pose field");
-    await browser.evaluate(`document.querySelector('dialog[open] [name="pose"]').value = "four-legs"`);
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await says("Subject: Rope. Rest pose on four legs");
-    await tick("dock-props");
-    await press("list-create");
-    await browser.until("document.querySelector('dialog[open]')", "the question");
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until(`document.querySelector('.list-row a[href*="asset=dock-props"]')`, "the asset");
-    assert.equal(readQueue(store)[0]?.batch.assets[0]?.brief?.pose, "four-legs");
+    assert.deepEqual([brief?.subject, brief?.pose, brief?.entries], [rope.id, "four-legs", [rope.id, crate.id]]);
   });
 
   test("proposing again adds only new ideas and keeps an edited row", async () => {
     await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
-    await retype(field("storm-lamp", "prompt"), "A lamp with a blue glass");
+    await openRows(2);
+    await editProposal(store, GENERIC_PROJECT, rowOf("storm-lamp").id, { prompt: "A lamp with a blue glass" });
     await written("Bell", "A brass bell");
     await press("list-propose");
     await browser.until(`${ROWS} === 3`, "the new row");
@@ -225,146 +197,45 @@ describe("the Asset list tab", {
     assert.equal(readProposals(store).length, 3);
   });
 
-  test("typing survives a change from an agent, and a refused name keeps its text with the reason", async () => {
-    await dock();
-    await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
-    const prompt = field("storm-lamp", "prompt");
-    await retype(prompt, "A lamp on a hook");
-    await editProposal(store, GENERIC_PROJECT, rowOf("dock-props").id, { name: "crates" });
-    await browser.until(
-      `[...document.querySelectorAll('.list-row [name="name"]')].some((x) => x.value === "crates")`,
-      "the agent's change",
-    );
-    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(prompt)}).value`), "A lamp on a hook");
-    assert.equal(
-      await browser.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(prompt)})`),
-      true,
-    );
-    const name = field("storm-lamp", "name");
-    await retype(name, "!!!");
-    await browser.key("Tab");
-    await browser.until("document.querySelector('.list-row .list-why')", "the reason");
-    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(name)}).value`), "!!!");
-    await tick("storm-lamp");
-    await press("list-create");
-    await browser.until("/Correct the marked/.test(document.body.textContent)", "why nothing is created");
-    assert.equal(readQueue(store).length, 0);
-  });
-
-  const slow = (part: string, ms: number) =>
-    browser.evaluate(
-      `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes(${JSON.stringify(part)})) await new Promise((done) => setTimeout(done, ${ms})); return answer; }; })()`,
-    );
-  const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-  test("a refused name typed while another field is saved still says why", async () => {
-    await dock();
-    await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
-    await slow("/api/proposals/edit", 500);
-    await retype(field("storm-lamp", "prompt"), "A lamp on a hook");
-    const name = field("storm-lamp", "name");
-    await retype(name, "!!!");
-    await later(900);
-    assert.equal(rowOf("storm-lamp").prompt, "A lamp on a hook");
-    await browser.key("Tab");
-    await browser.until("document.querySelector('.list-row .list-why')", "the reason");
-    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(name)}).value`), "!!!");
-  });
   const listed = async () => {
     await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
+    await openRows(2);
     await tickBoth();
   };
 
-  test("a refused name still stops Create after another field of the row was saved", async () => {
-    await listed();
-    await slow("proposals/edit", 500);
-    const { id } = rowOf("storm-lamp");
-    await retype(`.list-row[data-row="${id}"] [name="name"]`, "!!!");
-    await retype(`.list-row[data-row="${id}"] [name="prompt"]`, "A lamp on a hook");
-    await press("list-create");
-    await browser.until("/Correct the marked/.test(document.body.textContent)", "why nothing is created");
-    await later(800);
-    assert.equal(readQueue(store).length, 0);
-    assert.equal(await browser.evaluate("document.querySelector('dialog[open]')"), null);
-    assert.ok(await browser.evaluate(`document.querySelector('.list-row[data-row="${id}"] .list-why')`));
-  });
-
   test("an agent's change that was not on screen when Create was pressed is not created", async () => {
     await listed();
-    const { id } = rowOf("storm-lamp");
-    await editProposal(store, GENERIC_PROJECT, id, { prompt: "An agent's lamp" });
-    await retype(`.list-row[data-row="${id}"] [name="name"]`, "lamp");
+    await browser.evaluate(
+      `(() => { const real = window.fetch; window.fetch = (url, init) => String(url).endsWith("/api/proposals") && !window.asked ? new Promise(() => {}) : real(url, init); })()`,
+    );
+    await editProposal(store, GENERIC_PROJECT, rowOf("storm-lamp").id, { prompt: "An agent's lamp" });
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until(
-      `/changed since/.test(document.querySelector('.list-row[data-row="${id}"] .list-why')?.textContent)`,
-      "the reason",
-    );
+    await browser.evaluate("window.asked = true");
+    await browser.confirm("creating");
+    await says(rowAt("storm-lamp"), "changed since");
+    await says(rowAt("storm-lamp"), "An agent's lamp");
     assert.deepEqual(
       readProposals(store).map(({ name, state }) => [name, state]),
       [
         ["dock-props", "created"],
-        ["lamp", "proposed"],
+        ["storm-lamp", "proposed"],
       ],
-    );
-    assert.equal(
-      await browser.evaluate(`document.querySelector('.list-row[data-row="${id}"] [name="prompt"]').value`),
-      "An agent's lamp",
     );
   });
 
-  test("after a lost connection Create saves the typed text again, and a failed dismiss does not block it", async () => {
+  test("a dismiss that gets no answer keeps the row and says so, and Create still works", async () => {
     await listed();
-    const { id } = rowOf("storm-lamp");
     await browser.evaluate(
       `(() => { window.real = window.fetch; window.fetch = (url, init) => String(url).includes("proposals/edit") ? Promise.reject(new TypeError("lost")) : window.real(url, init); })()`,
     );
-    await retype(`.list-row[data-row="${id}"] [name="prompt"]`, "A lamp on a hook");
-    await browser.clickAt(`.list-row[data-row="${id}"] [data-action="list-dismiss"]`);
-    await browser.until(`document.querySelector('.list-row[data-row="${id}"] .list-why')`, "the reason");
-    await later(200);
+    await browser.clickAt(`${rowAt("storm-lamp")} [data-action="list-dismiss"]`);
+    await browser.until("document.querySelector('.toast.error')", "that it failed");
+    await browser.until(`${ROWS} === 2 && !${CREATE}.disabled`, "both rows still there");
     await browser.evaluate("window.fetch = window.real");
-    await press("list-create");
-    await browser.until("document.querySelector('dialog[open]')", "the question");
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until("document.querySelectorAll('.list-row a[href*=\"asset=\"]').length === 2", "both assets");
-    assert.equal(rowOf("storm-lamp").prompt, "A lamp on a hook");
-  });
-
-  test("rows cannot be edited between pressing Create and the question", async () => {
-    await listed();
-    await slow("proposals/edit", 600);
-    const at = field("storm-lamp", "prompt");
-    await retype(at, "A lamp on a hook");
-    await press("list-create");
-    await browser.until(`document.querySelector(${JSON.stringify(at)}).disabled`, "the rows to be off");
-    await browser.until("document.querySelector('dialog[open]')", "the question");
-    await browser.key("Escape");
-    await browser.until(
-      `!document.querySelector('dialog[open]') && !document.querySelector(${JSON.stringify(at)}).disabled`,
-      "the rows back on",
-    );
-    assert.equal(rowOf("storm-lamp").prompt, "A lamp on a hook");
-    await browser.until(`document.activeElement === ${CREATE}`, "focus back on Create");
-  });
-
-  test("text put back as it was does not hide a later change", async () => {
-    await listed();
-    const { id, prompt } = rowOf("storm-lamp");
-    const at = `.list-row[data-row="${id}"] [name="prompt"]`;
-    await retype(at, "x");
-    await retype(at, prompt);
-    await browser.key("Tab");
-    await editProposal(store, GENERIC_PROJECT, id, { prompt: "An agent's lamp" });
-    await browser.until(
-      `document.querySelector(${JSON.stringify(at)}).value === "An agent's lamp"`,
-      "the agent's text",
-    );
+    await confirmCreate();
+    await browser.until(`/^2 assets/.test(${CREATED})`, "both assets");
   });
 
   test("one failed read does not keep the list behind", async () => {
@@ -373,38 +244,32 @@ describe("the Asset list tab", {
       `(() => { const real = window.fetch; window.fetch = (url, init) => /api\\/references$/.test(String(url)) && !init ? Promise.reject(new TypeError("lost")) : real(url, init); })()`,
     );
     await editProposal(store, GENERIC_PROJECT, rowOf("storm-lamp").id, { name: "lantern" });
-    await browser.until(
-      "[...document.querySelectorAll('.list-row [name=\"name\"]')].some((x) => x.value === 'lantern')",
-      "the new name",
-    );
+    await browser.until(`${NAMES}.includes("lantern")`, "the new name");
   });
 
   test("a lost answer does not claim that nothing was created, and pressing twice asks once", async () => {
     await listed();
     await browser.evaluate(
-      `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes("proposals/edit")) await new Promise((done) => setTimeout(done, 400)); if (String(url).includes("proposals/create")) throw new TypeError("lost"); return answer; }; })()`,
+      `(() => { const real = window.fetch; window.fetch = async (url, init) => { const answer = await real(url, init); if (String(url).includes("proposals/create")) throw new TypeError("lost"); return answer; }; })()`,
     );
-    await retype(field("storm-lamp", "prompt"), "A lamp on a hook");
-    await press("list-create");
-    await browser.evaluate(`${CREATE}.click()`);
+    await browser.evaluate(`${CREATE}.click(); ${CREATE}.click()`);
     await browser.until("document.querySelector('dialog[open]')", "the question");
-    await later(600);
     assert.equal(await browser.evaluate("document.querySelectorAll('dialog[open]').length"), 1);
     await browser.clickAt('dialog[open] button[value="ok"]');
     await browser.until("/may exist already/.test(document.body.textContent)", "what is known");
-    await browser.until("document.querySelectorAll('.list-row a[href*=\"asset=\"]').length === 2", "the created rows");
+    await browser.until(`/^2 assets/.test(${CREATED})`, "the created line");
   });
 
   test("focus goes to the new rows, and to what was created", async () => {
     await dock();
     await openList("document.querySelector('.empty-state')");
     await press("list-propose");
-    await browser.until("document.activeElement?.matches('.list-row [name=\"name\"]')", "focus on the first row");
+    await browser.until("document.activeElement?.matches('.list-row [name=\"tick\"]')", "focus on the first row");
     await tickBoth();
     await press("list-create");
     await browser.until("document.querySelector('dialog[open]')", "the question");
     await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until("document.activeElement?.matches('.list-row a[href*=\"asset=\"]')", "focus on the link");
+    await browser.until("document.activeElement?.matches('.list-created a')", "focus on the link");
     assert.match(
       await browser.evaluate<string>("document.querySelector('.action-reason').textContent"),
       /Every asset in the list is created/,
@@ -414,7 +279,7 @@ describe("the Asset list tab", {
   test("a refusal goes away when its cause does, and an undo that fails says so", async () => {
     const { lamp } = await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
+    await openRows(2);
     await tickBoth();
     const { id } = rowOf("storm-lamp");
     await editReference(store, lamp.id, { state: "draft" });
@@ -426,7 +291,7 @@ describe("the Asset list tab", {
     await editReference(store, lamp.id, { state: "ready" });
     await browser.until(`!${why}`, "the reason to leave");
     await browser.clickAt(`.list-row[data-row="${id}"] [data-action="list-dismiss"]`);
-    await browser.until(`${ROWS} === 1`, "the row to leave");
+    await browser.until(`${ROWS} === 0`, "the row to leave");
     await browser.evaluate(
       `(() => { const real = window.fetch; window.fetch = (url, init) => String(url).includes("proposals/edit") ? Promise.reject(new TypeError("lost")) : real(url, init); })()`,
     );
@@ -434,35 +299,18 @@ describe("the Asset list tab", {
     await browser.until("document.querySelector('.toast.error')", "that the undo failed");
   });
 
-  test("a row keeps its draft ideas when its ideas are changed, and says creating needs them ready", async () => {
-    const { crate, rope, lamp } = await dock();
+  test("a row that names a draft idea says that creating needs it ready", async () => {
+    const { rope } = await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await editProposal(store, GENERIC_PROJECT, rowOf("dock-props").id, { subject: rope.id });
     await editReference(store, rope.id, { state: "draft" });
-    await openList(`${ROWS} === 2`);
-    const row = `.list-row[data-row="${rowOf("dock-props").id}"]`;
-    assert.match(
-      await browser.evaluate<string>(`document.querySelector('${row}').textContent`),
-      /1 of its ideas is a draft: mark it ready before you create the asset/,
-    );
-    await browser.clickAt(`${row} [data-action="list-ideas"]`);
-    await browser.until("document.querySelector('dialog[open].new-asset')", "the ideas to choose from");
-    assert.match(
-      await browser.evaluate<string>("document.querySelector('dialog[open]').textContent"),
-      /Rope \(draft\)/,
-    );
-    await browser.clickAt(`dialog[open] input[value="${lamp.id}"]`);
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until("!document.querySelector('dialog[open]')", "the choice to close");
-    await browser.until(`document.querySelector('${row}').dataset.entries.split(" ").length === 3`, "the three ideas");
-    assert.deepEqual([...rowOf("dock-props").entries].sort(), [crate.id, rope.id, lamp.id].sort());
-    assert.equal(rowOf("dock-props").subject, rope.id);
+    await openRows(2);
+    await says(rowAt("dock-props"), "1 of its ideas is a draft: mark it ready before you create the asset");
   });
 
   test("a refused row says why on the row while the others are created", async () => {
     const { lamp } = await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
+    await openRows(2);
     await tickBoth();
     await removeReference(store, lamp.id);
     await browser.until(
@@ -479,26 +327,15 @@ describe("the Asset list tab", {
     );
   });
 
-  test("dismiss can be undone, and the ideas of a row can be changed", async () => {
-    const { crate, rope, lamp } = await dock();
+  test("dismiss can be undone", async () => {
+    await dock();
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
-    await openList(`${ROWS} === 2`);
-    await browser.clickAt(`.list-row[data-row="${rowOf("storm-lamp").id}"] [data-action="list-dismiss"]`);
+    await openRows(2);
+    await browser.clickAt(`${rowAt("storm-lamp")} [data-action="list-dismiss"]`);
     await browser.until(`${ROWS} === 1`, "the row to leave");
     assert.equal(rowOf("storm-lamp").state, "dismissed");
     await browser.clickAt(".toast button");
     await browser.until(`${ROWS} === 2`, "the row back");
-    await browser.clickAt(`.list-row[data-row="${rowOf("dock-props").id}"] [data-action="list-ideas"]`);
-    await browser.until("document.querySelector('dialog[open].new-asset')", "the ideas to choose from");
-    await browser.evaluate(`document.querySelector('dialog[open] [value="${crate.id}"]').click()`);
-    await browser.evaluate(`document.querySelector('dialog[open] [value="${lamp.id}"]').click()`);
-    await browser.clickAt('dialog[open] button[value="ok"]');
-    await browser.until("!document.querySelector('dialog[open]')", "the dialog to close");
-    await browser.until(
-      `document.querySelector('.list-row[data-row="${rowOf("dock-props").id}"] .list-from a[href*="${lamp.id}"]')`,
-      "the new idea on the row",
-    );
-    assert.deepEqual([...rowOf("dock-props").entries].sort(), [rope.id, lamp.id].sort());
   });
 
   test("a store the pipeline does not own keeps Create off with one sentence and a link", async () => {
@@ -507,7 +344,7 @@ describe("the Asset list tab", {
     const marker = join(store, MARKER);
     renameSync(marker, `${marker}.away`);
     try {
-      await openList(`${ROWS} === 2`);
+      await openRows(2);
       assert.equal(await browser.evaluate(`${CREATE}.disabled`), true);
       const why = await browser.evaluate<string>("document.querySelector('.action-reason').textContent");
       assert.equal(why, "This project's store cannot take new assets yet. See Projects and storage");
@@ -517,13 +354,13 @@ describe("the Asset list tab", {
     }
   });
 
-  test("one coral control, and at phone width each row is a card with nothing scrolling sideways", async () => {
+  test("one coral control, and at phone width a row stacks with nothing scrolling sideways", async () => {
     await dock();
     await proposeDirection(store, { style: "Painted wood.", palette: [], do: [], dont: [] }, by);
     await proposeFromIdeas(store, GENERIC_PROJECT, by);
     for (const name of ["desktop", "phone-390", "phone-360"]) {
       await browser.viewport(sized(name));
-      await openList(`${ROWS} === 2`);
+      await openRows(2);
       assert.equal(await browser.evaluate("document.querySelectorAll('main .btn.approve').length"), 1);
       assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), name);
       assert.equal(
@@ -534,7 +371,7 @@ describe("the Asset list tab", {
         `${name}: the tabs share one line`,
       );
       const stacked = await browser.evaluate<boolean>(
-        `(() => { const [name, prompt] = ["name", "prompt"].map((part) => document.querySelector('.list-row [name="' + part + '"]').getBoundingClientRect()); return prompt.top >= name.bottom; })()`,
+        `(() => { const [name, prompt] = ["name", "prompt"].map((part) => document.querySelector('.list-row .list-' + part).getBoundingClientRect()); return prompt.top >= name.bottom; })()`,
       );
       assert.equal(stacked, name !== "desktop", name);
     }

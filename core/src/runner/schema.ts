@@ -133,6 +133,13 @@ const BatchAsset = Type.Object(
     id: Name,
     kind: Type.String(),
     params: MapOf(FreeForm, { description: "params by stage, laid over the stage's own" }),
+    longest_seconds: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description:
+          "how long the worker may draw each job of this asset before it gives the job up; only the dense worker has such a limit",
+      }),
+    ),
     inputs: Type.Optional(
       MapOf(PinnedInputs, {
         description:
@@ -155,7 +162,11 @@ const BatchAsset = Type.Object(
           width: Type.Optional(Type.Integer({ minimum: 16 })),
           height: Type.Optional(Type.Integer({ minimum: 16 })),
           direction: Type.Optional(
-            Type.Integer({ minimum: 1, description: "the version of the artistic direction its style comes from" }),
+            Type.Integer({
+              minimum: 1,
+              description:
+                "the version of the artistic direction its style comes from; for an image of a final queue list, whose prompt holds its own style, the one in force when it was queued",
+            }),
           ),
           entries: Type.Optional(
             Type.Array(Type.String(), { description: "ids of the reference library entries the asset came from" }),

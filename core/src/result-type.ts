@@ -7,11 +7,13 @@ export type ResultType = (typeof RESULT_TYPES)[number];
 
 export const isResultType = (value: unknown): value is ResultType => RESULT_TYPES.includes(value as ResultType);
 
-const isModel = ({ media }: StepFile) => media === "model";
+type Made = Pick<StepFile, "media">;
+
+const isModel = ({ media }: Made) => media === "model";
 const isImage = ({ media }: StepFile) => media === "image";
 const stagesOf = (asset: AssetSteps) => asset.runs.flatMap((run) => run.steps).filter(({ kind }) => kind === "stage");
 
-export const makesOrJudgesAModel = ({ inputs, outputs }: Pick<Step, "inputs" | "outputs">): boolean =>
+export const makesOrJudgesAModel = ({ inputs, outputs }: { inputs: Made[]; outputs: Made[] }): boolean =>
   outputs.some(isModel) || inputs.some(isModel);
 
 export const typeOfStage = (steps: Step[], stage: string): ResultType =>
@@ -32,17 +34,27 @@ export const isFavouriteRender = (file: string): boolean => FAVOURITE_RENDER.tes
 
 export type AssetModel = { model: string; still?: string; made_from?: string };
 
-export function modelOf(asset: AssetSteps, finishingStages: string[]): AssetModel | undefined {
+function newestModel(asset: AssetSteps, finishingStages: string[]): string | undefined {
   const made = stagesOf(asset).filter(({ outputs }) => outputs.some(isModel));
   const finishing = new Set([...finishingStages, ADDED_MODEL_STAGE]);
   const step = made.findLast(({ stage }) => finishing.has(stage)) ?? made.at(-1);
-  const model = step?.outputs.findLast(isModel);
-  if (!step || !model) return undefined;
+  return step?.outputs.findLast(isModel)?.path;
+}
+
+export function modelOf(
+  asset: AssetSteps,
+  finishingStages: string[],
+  ofCurrentVersion: string | null,
+): AssetModel | undefined {
+  const model = ofCurrentVersion ?? newestModel(asset, finishingStages);
+  if (model === undefined) return undefined;
+  const step = stagesOf(asset).findLast(({ outputs }) => outputs.some(({ path }) => path === model));
+  if (!step) return { model };
   const renders = step.outputs.filter((file) => isImage(file) && RENDER.test(file.name));
   const still = renders.find(({ name }) => isFavouriteRender(name)) ?? renders[0];
   const source = step.inputs.find((file) => isImage(file) && file.path && !RENDER.test(file.name));
   return {
-    model: model.path,
+    model,
     ...(still ? { still: still.path } : {}),
     ...(source ? { made_from: source.path } : {}),
   };

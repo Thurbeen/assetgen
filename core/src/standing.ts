@@ -2,8 +2,10 @@ import { NAME } from "./compat.ts";
 import { PREVIEW_STAGE } from "./designs.ts";
 import type { RentalWait } from "./rental/schema.ts";
 import type { RentalsReport } from "./rentals-report.ts";
+import { typeOfStage } from "./result-type.ts";
 import { batchesOnHold, HELD_FOR_RELEASE } from "./runner/hold.ts";
 import type { AssetSteps, Run, Step } from "./steps.ts";
+import { waitsForAPerson } from "./undecided.ts";
 import type { NodeState } from "./workflow-graph.ts";
 
 export type Standing =
@@ -87,12 +89,6 @@ export const isFailedCheck = (rows: Placed[], row: Placed) =>
 
 export const isFailed = (rows: Placed[], row: Placed) =>
   (row.step.kind === "stage" && row.step.state === "failed") || isFailedCheck(rows, row);
-
-const waitsForADecision = (rows: Placed[], row: Placed) =>
-  row.step.kind === "gate" &&
-  row.step.gate !== "checks" &&
-  (row.step.chip === "waiting-for-you" || row.step.chip === "queued") &&
-  stageRowOf(rows, row)?.step.state === "done";
 
 function decisionOf({ asset, run, step }: Placed): Waiting {
   const { stage } = step;
@@ -257,8 +253,9 @@ function standOf(name: string, run: ReportRun, batch: Placed[], seen: Seen): Sta
   if (failed.length) return failedStand(name, rows, failed, runnerWorks);
   if (waiting.some((each) => each.batch === name)) return { standing: "waiting for you", step: "review" };
   if (batch.some(({ step }) => step.kind === "stage" && step.chip === "queued")) return queued(name, runnerWorks);
-  const blocked = batch.find(({ step }) => step.chip === "blocked" || step.chip === "waiting-for-you");
-  if (blocked)
+  const heldBack = batch.filter(({ step }) => step.chip === "blocked" || step.chip === "waiting-for-you");
+  const [blocked] = heldBack;
+  if (blocked && heldBack.some(({ step }) => !step.notAsked))
     return {
       standing: "on hold",
       reason: blocked.step.detail,
@@ -283,13 +280,21 @@ export const rowsOf = <Report extends StandingReport>(report: Report): PlacedIn<
   report.assets.flatMap((asset) => latestOfEachStep<Report>(asset));
 
 export const decisionsIn = (rows: Placed[]): Waiting[] =>
-  rows.filter((row) => waitsForADecision(rows, row)).map(decisionOf);
+  rows.filter(({ run, step }) => waitsForAPerson(run, step)).map(decisionOf);
 
 export function decisionsInEveryRun(report: StandingReport): Waiting[] {
   const waiting = report.assets.flatMap(({ id, runs }) =>
-    runs.flatMap((run) => decisionsIn(run.steps.map((step) => ({ asset: id, run, step })))),
+    runs.flatMap((run) =>
+      run.steps
+        .filter((step) => waitsForAPerson(run, step))
+        .map((step) => ({ type: typeOfStage(run.steps, step.stage), decision: decisionOf({ asset: id, run, step }) })),
+    ),
   );
-  return [...new Map(waiting.map((each) => [`${each.asset}|${each.round}|${each.stage}`, each])).values()];
+  const eachStepOnce = new Map(
+    waiting.map((each) => [`${each.decision.asset}|${each.decision.round}|${each.decision.stage}`, each]),
+  );
+  const byQuestion = Map.groupBy(eachStepOnce.values(), ({ type, decision }) => `${decision.asset}|${type}`);
+  return [...byQuestion.values()].flatMap(([first]) => (first ? [first.decision] : []));
 }
 
 export const heldIn = (report: object, store: string): Set<string> =>

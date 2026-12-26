@@ -1,6 +1,6 @@
 # Blender worker
 
-Built in `workers/blender/` (Python, run inside Blender) and `core/src/workers/blender/` (TypeScript): the worker the [runner](runner.md) starts for every job that needs Blender. Its operations are `model`, `render`, `unwrap`, `intersections`, [`bake`](bake.md) and [`rig`](rig.md).
+Built in `workers/blender/` (Python, run inside Blender) and `core/src/workers/blender/` (TypeScript): the worker the [runner](runner.md) starts for every job that needs Blender. Its operations are `model`, `render`, `still`, `unwrap`, `intersections`, [`bake`](bake.md) and [`rig`](rig.md).
 
 ```text
 runner ──► _pipeline/jobs/<key>/job.json ──► blender --background … --python workers/blender/worker.py -- job.json
@@ -36,6 +36,13 @@ Runs a character's model code inside Blender, on an empty scene.
 Four orthographic views (front from −Y, back, left from +X, right) and a turntable of one glb, on a transparent background, in 8-bit RGBA PNG. Params: `size` (512), `turntable_frames` (12, 0 for none) and `engine` (`workbench` or `eevee`). A rigged model is shown in its rest pose.
 
 Rendering runs on the CPU: `blenderWorker()` starts Blender through `/usr/bin/env` on Mesa's software driver with `--gpu-backend opengl --debug-gpu-backend-no-fallback`, so a render never overlaps a GPU job on the card. The worker fails the job when the renderer is not a software driver. It needs Mesa installed. EEVEE on the CPU is slow: allow minutes.
+
+### still
+
+One picture of a glb, `still.png`, for the [preview](dashboard.md#preview-of-a-3d-model) on a card: 8-bit RGBA on a transparent ground, `size` (640) pixels square, drawn on the CPU like `render`. The dashboard starts it, not a stage.
+
+- The angle is the "Three-quarter" view of the 3D viewer, for every model. The frame is the model's own bounds seen from there, plus 6%.
+- The lights are those of the viewer (`dashboard/web/turntable.ts`): its sky and ground light and its key light. A gamma of 1.6 then lifts the dark tones. A box of sRGB grey 48 has a mean brightness of 77 of 255, and a white one stays below 255.
 
 ### unwrap
 

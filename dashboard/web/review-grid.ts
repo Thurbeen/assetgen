@@ -1,5 +1,13 @@
-export type Tile = { key: string; asset: string };
-export type TilePicture = { large: string; inGame: string };
+import { MODEL_STILL, type ModelPreview } from "./model-preview.ts";
+
+export type Tile = { key: string; asset: string; when: string };
+export type TilePicture = {
+  sizes: { large: string; inGame: string } | null;
+  shows?: ModelPreview["shows"];
+  says?: string | null;
+};
+
+const MARKS = { model: "", picture: "picture", nothing: "no preview" };
 
 export const IN_GAME_SIZES = [48, 64, 96] as const;
 
@@ -16,8 +24,9 @@ root.append(grid, gridBar);
 
 const tiles = new Map<string, HTMLElement>();
 
-function lazyImage(src: string): HTMLImageElement {
+function lazyImage(src: string, { shows }: TilePicture): HTMLImageElement {
   const image = document.createElement("img");
+  if (shows === "model") image.className = MODEL_STILL;
   image.loading = "lazy";
   image.decoding = "async";
   image.alt = "";
@@ -26,32 +35,47 @@ function lazyImage(src: string): HTMLImageElement {
   return image;
 }
 
-function makeTile({ key, asset }: Tile, picture: TilePicture | undefined): HTMLElement {
+function makeTile({ key, asset, when }: Tile, picture: TilePicture | undefined): HTMLElement {
   const el = document.createElement("button");
   el.type = "button";
   el.className = "rv-tile";
-  el.title = asset;
-  Object.assign(el.dataset, { action: "grid-tile", asset, key });
+  el.title = picture?.says ? `${asset}: ${picture.says}` : asset;
+  Object.assign(el.dataset, { action: "grid-tile", asset, key, picture: JSON.stringify(picture) });
   el.setAttribute("aria-pressed", "false");
   const pictures = document.createElement("span");
   pictures.className = "rv-tile-picture";
-  if (picture) {
+  if (picture?.sizes) {
     const inGame = document.createElement("span");
     inGame.className = "rv-in-game";
-    inGame.append(lazyImage(picture.inGame));
-    pictures.append(lazyImage(picture.large), inGame);
+    inGame.append(lazyImage(picture.sizes.inGame, picture));
+    pictures.append(lazyImage(picture.sizes.large, picture), inGame);
+  }
+  const mark = MARKS[picture?.shows ?? "model"];
+  if (mark) {
+    const says = document.createElement("span");
+    says.className = "rv-tile-says";
+    says.textContent = mark;
+    pictures.append(says);
   }
   const name = document.createElement("span");
   name.className = "rv-tile-name";
   name.textContent = asset;
-  el.append(pictures, name);
+  const date = document.createElement("span");
+  date.className = "rv-tile-date note";
+  date.textContent = when;
+  el.append(pictures, name, date);
   return el;
 }
 
-const canGainPicture = (el: HTMLElement, picture: () => TilePicture | undefined) =>
-  !el.querySelector("img") && picture() !== undefined;
+function hasAnotherPicture(el: HTMLElement, picture: TilePicture | undefined): boolean {
+  return picture !== undefined && el.dataset.picture !== JSON.stringify(picture);
+}
 
-function syncTiles(wanted: Tile[], selected: Set<string>, pictureOf: (key: string) => TilePicture | undefined) {
+function syncTiles(
+  wanted: Tile[],
+  selected: ReadonlyMap<string, unknown>,
+  pictureOf: (key: string) => TilePicture | undefined,
+) {
   const keys = new Set(wanted.map(({ key }) => key));
   for (const [key, el] of tiles) {
     if (keys.has(key)) continue;
@@ -61,7 +85,7 @@ function syncTiles(wanted: Tile[], selected: Set<string>, pictureOf: (key: strin
   let at = grid.firstElementChild;
   for (const tile of wanted) {
     let el = tiles.get(tile.key);
-    if (!el || canGainPicture(el, () => pictureOf(tile.key))) {
+    if (!el || hasAnotherPicture(el, pictureOf(tile.key))) {
       const made = makeTile(tile, pictureOf(tile.key));
       if (el === at) at = at?.nextElementSibling ?? null;
       el?.remove();
@@ -81,13 +105,15 @@ export const focusedInGrid = () =>
 export function dockGrid(
   slot: HTMLElement,
   wanted: Tile[],
-  selected: Set<string>,
+  selected: ReadonlyMap<string, unknown>,
   pictureOf: (key: string) => TilePicture | undefined,
   kept: { focus: HTMLElement | undefined; scroll: number },
 ) {
   syncTiles(wanted, selected, pictureOf);
-  if (root.parentElement === slot) return;
-  slot.replaceChildren(root);
-  scrollTo(scrollX, kept.scroll);
-  kept.focus?.focus({ preventScroll: true });
+  if (root.parentElement !== slot) {
+    slot.replaceChildren(root);
+    scrollTo(scrollX, kept.scroll);
+  } else if (kept.focus?.isConnected) return;
+  const remade = tiles.get(kept.focus?.dataset.key ?? "");
+  (remade ?? kept.focus)?.focus({ preventScroll: true });
 }

@@ -13,6 +13,7 @@ import { holdingBack } from "./holding-back.ts";
 const chromium = findChromium();
 const CARD = "document.querySelector('.idea-card')";
 const SUMMARY = "/api/summary";
+const MONO_FONTS = ["/jetbrains-mono.woff2", "/jetbrains-mono-bold.woff2"];
 const IDEAS_REQUESTS = ["/api/references", "/api/proposals", "/api/direction", "/api/board"];
 
 describe("Ideas draws its board without waiting for the summary", {
@@ -77,14 +78,21 @@ describe("Ideas draws its board without waiting for the summary", {
       for (const path of IDEAS_REQUESTS) assert.ok(asked.indexOf(path) < asked.indexOf(SUMMARY), asked.join(" "));
     });
 
-  test("the summary fills in the menu and the title, moves no card and asks for no idea again", async () => {
-    for (const path of [SUMMARY, "/events"]) held.add(path);
+  test("the summary fills in the menu and the title, asks for no idea again, and moves no card, nor does a late font", async () => {
+    for (const path of [SUMMARY, "/events", ...MONO_FONTS]) held.add(path);
     await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.setInterval = () => 0;" });
-    await browser.open(ideas, CARD);
+    await browser.send("Page.navigate", { url: ideas });
+    await browser.until(CARD, "the cards");
     await wasAsked(SUMMARY);
     await browser.until(
       `${JSON.stringify([...IDEAS_REQUESTS, "/api/capabilities"])}.every((path) => performance.getEntriesByType("resource").some(({ name }) => name.endsWith(path)))`,
       "every answer but the summary",
+    );
+    const isLoaded = (font: string, weight = "") =>
+      `[...document.fonts].some((face) => face.family.includes("${font}") && face.weight.startsWith("${weight}") && face.status === "loaded")`;
+    await browser.until(
+      `document.body.offsetHeight > 0 && ${isLoaded("Inter")} && ${isLoaded("Bricolage Grotesque")}`,
+      "the other fonts",
     );
     const places = `JSON.stringify([...document.querySelectorAll('.idea-card')].map((card) => card.getBoundingClientRect()))`;
     const before = await browser.evaluate<string>(places);
@@ -93,7 +101,11 @@ describe("Ideas draws its board without waiting for the summary", {
     release(SUMMARY);
     await browser.until("document.title.startsWith('(1 waiting for you) Ideas · Demo')", "the count in the title");
     assert.ok(await browser.evaluate("document.querySelector('#side [data-entry=Review] .count')"));
-    assert.equal(await browser.evaluate<string>(places), before);
+    assert.equal(await browser.evaluate<string>(places), before, "the summary moves no card");
+    assert.equal(await browser.evaluate(isLoaded("JetBrains Mono")), false);
+    for (const font of MONO_FONTS) release(font);
+    await browser.until(`document.body.offsetHeight > 0 && ${isLoaded("JetBrains Mono", "400")}`, "the late font");
+    assert.equal(await browser.evaluate<string>(places), before, "the late font moves no card");
     assert.equal(await browser.evaluate(`window.firstCard === ${CARD}`), true);
     await setTimeout(500);
     for (const path of IDEAS_REQUESTS) assert.equal(timesAsked(path), 1, asked.join(" "));

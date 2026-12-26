@@ -12,13 +12,14 @@
 - Each step records its model, place, time and cost by itself, and `thurcast asset steps ASSET [--version N] --text` shows what made an asset, step by step; never write these facts yourself, and report `not recorded` as it is.
 - `thurcast asset versions ASSET --text` lists every version, oldest first: what changed, why, the fault of a failed one, and the path of each result and preview. A `why` that is not recorded stays so: do not offer the fault of the version before as the reason.
 - `thurcast asset list --type 3d --text` lists the assets that have a 3D model, with the path of each model and the names of its animations; `--type 2d` lists those with pictures, `--kind KIND` keeps one kind. `--json` adds the path of the render and of the picture. An asset can be on both sides.
+- The page draws the preview of a 3D model when a card asks for it, also of a model that came with a render, so all look alike. `thurcast asset stills [ASSET...]` makes the one of the model of each asset's current version ahead, one at a time on the processor, and says why a model has none; `--again` retries one that failed. It writes nothing in the store.
 
 ## Add a model made elsewhere
 
 `thurcast asset add-model ASSET MODEL.glb --still RENDER.png [--picture PICTURE] [--kind KIND] [--made-with TEXT] [--licence TEXT]`
 
 - It copies the files, changes nothing in the source and rents nothing. The model becomes a 3D result of ASSET that waits for the person's review, and the answer gives the command that approves it.
-- `--still` is a render of the model, which the lists show. `--picture` is the picture it was made from; without it, the newest picture ASSET has is linked. `--kind` is needed only when ASSET is not in the project yet.
+- `--still` is a render kept with the model; the lists show the preview Thurcast draws. `--picture` is the picture it was made from; without it, the newest picture ASSET has is linked. `--kind` is needed only when ASSET is not in the project yet.
 - `--made-with` and `--licence` record what made the model and its licence. Pass only what the person told you; without them the record says only that it was made outside.
 - The `.glb` must hold its textures and must not be packed with Draco, Meshopt or KTX2.
 - While a run works on the store, the answer says `queued` and gives the `batch run` command to use once that run is over.
@@ -42,7 +43,7 @@ Run your own tool on an asset (reduce a mesh, scale it, fit it, render a compari
 
 Stronger models than this machine can hold make detailed meshes from up to fifty pictures, on a rented machine, so they cost money: read [rent.md](rent.md) first. They are queued with the second command line, from the repository's `core` folder; STORE is the `store` that `thurcast status --json` prints, and PROJECT.json the project's rules file:
 
-- `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. Always pass `--hold`. With `"dense": { "leave_full_mesh": true }` in the project config, the unreduced mesh of several hundred MB is not brought home and is lost with the machine: ask the person before you set it.
+- `node src/cli.ts dense queue --store STORE --project PROJECT.json --list FILE --seeds 1,2 --max-cost USD --hold` queues the batch on hold, which rents nothing. The repository's `docs/dense-shapes.md` has the list format and what comes home. A piece that takes too long is given up and the next one is made; `longest_seconds` in the list, up to 900, gives a picture its own limit. Always pass `--hold`. With `"dense": { "leave_full_mesh": true }` in the project config, the unreduced mesh of several hundred MB is not brought home and is lost with the machine: ask the person before you set it.
 - Two models run for each picture and seed: TRELLIS.2, then Direct3D-V3, which refines the shape and has no texture. Add `--models trellis-2` when the models are reduced afterwards: the second one then adds cost and nothing visible.
 - `thurcast batch run BATCH --dry-run --text` prints the projected cost. Give it to the person: releasing and starting it is their decision, as for final images in [images.md](images.md).
 

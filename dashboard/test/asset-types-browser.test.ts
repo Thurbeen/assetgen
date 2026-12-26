@@ -6,6 +6,7 @@ import { batch, stage } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS, type Viewport } from "./browser.ts";
 import { answer, emptyProject, fileOf } from "./command-support.ts";
 import { startDashboard } from "./dashboard-server.ts";
+import { standInBlender } from "./model-store.ts";
 
 const chromium = findChromium();
 const DESKTOP = VIEWPORTS.find((v) => v.name === "desktop") as Viewport;
@@ -53,7 +54,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
       answer(at, "asset", "add-model", BOTH_WAIT, model, "--still", still);
       answer(at, "asset", "add-model", MODEL_ONLY, model, "--still", still, "--kind", "robot", "--picture", picture);
     };
-    dashboard = await startDashboard(["--config", at.config]);
+    dashboard = await startDashboard(["--config", at.config], { env: { ...at.world.env, ...standInBlender().env } });
     assets = `${dashboard.base}/p/demo/assets`;
     review = `${dashboard.base}/p/demo/review`;
     browser = await Browser.launch(chromium as string, { webgl: true });
@@ -94,8 +95,8 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
       assert.equal(await browser.evaluate("document.getElementById('asset-search').placeholder"), "Search 3 assets");
       const pictures = await browser.evaluate<string[]>(PICTURES);
       assert.ok(
-        pictures.every((path) => path.includes("still.png")),
-        `a 3D tile shows its render: ${pictures}`,
+        pictures.every((path) => path.includes("/model.glb?")),
+        `a 3D tile asks for the preview of its model: ${pictures}`,
       );
       assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"), "no sideways scroll");
     });
@@ -146,7 +147,7 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     await browser.until("location.search.includes('type=3d')", "the address to keep the type");
     await browser.open(`${review}?type=3d&asset=${MODELLED}`, "document.querySelector('.rv-film')");
     assert.deepEqual(await browser.evaluate(FILM), [BOTH_WAIT, MODELLED, MODEL_ONLY]);
-    assert.equal(await browser.evaluate("document.querySelector('.rv-count').textContent"), "2 of 3");
+    assert.equal(await browser.evaluate("document.querySelector('.rv-count').textContent"), "3 of 3");
     await browser.open(`${review}?type=2d&asset=lamp-badge`, "document.querySelector('.rv-film')");
     assert.deepEqual(await browser.evaluate(FILM), ["clay-lantern", "lamp-badge"]);
   });
@@ -171,7 +172,10 @@ describe("Assets and Review keep 2D pictures and 3D models apart", {
     const GATE = "document.querySelector('.inbox-detail [data-stage]')?.dataset.stage";
     await browser.evaluate("localStorage.setItem('review-mode:demo', 'one')");
     await browser.open(`${review}?list=owner%20approval`, `${GATE} === "game"`);
-    assert.equal(await browser.evaluate(shown), BOTH_WAIT);
+    await browser.evaluate(
+      `document.querySelector('.rv-film .inbox-item[data-asset="${BOTH_WAIT}"][data-key$="|game"]').click()`,
+    );
+    await browser.until(`${shown} === "${BOTH_WAIT}"`, "the model of the asset");
     await browser.key("a");
     await browser.until(`${shown} !== "${BOTH_WAIT}"`, "the next model");
     await browser.key("z");

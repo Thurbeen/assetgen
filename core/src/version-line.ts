@@ -1,15 +1,17 @@
-import type { Manifest, Review, StageRecord } from "./documents.ts";
+import type { Manifest, ManifestV1, Review, StageRecord } from "./documents.ts";
 import { RENDER, isFavouriteRender } from "./result-type.ts";
 import { own } from "./runner/files.ts";
 import { checksNotPassed, fileWithinRound } from "./runner/plan.ts";
 import { stepLabel } from "./runner/titles.ts";
 import { mediaOf } from "./steps.ts";
 import { type Changes, changesBetween, clipped, modelReported } from "./version-changes.ts";
+import { isSameStep, type NotAsked, type ReviewAsks, type ReviewItem } from "./review-asks.ts";
 import { type AssetVersion, lastOfEachStage, totalsOf, type VersionStep, versionsOf } from "./versions.ts";
 
 export const NOT_A_VIEW = /^turntable_\d+\.|\.matte\.png$/;
 
-export type VersionState = "queued" | "running" | "failed" | "stopped" | "redo asked" | "checked" | "approved";
+export type VersionState =
+  "queued" | "running" | "failed" | "stopped" | "redo asked" | "checked" | "approved" | NotAsked["why"];
 export type ResultFile = { path: string; preview: string | null };
 export type Try = ResultFile & { name: string | null };
 export type VersionResult = {
@@ -167,14 +169,16 @@ function triesOf(asset: string, runs: Outputs[], kind: VersionResult["kind"], la
   });
 }
 
+const holdsOnlyPictures = ({ images, models }: Outputs) => images.length > 0 && !models.length;
+const rendersOfModels = (made: Outputs[]) => made.filter((each) => holdsOnlyPictures(each) && usesAModel(each.step));
+
 function resultsOf(asset: string, steps: RecordedStep[]): VersionResult[] {
   const made = steps.map(filesOf);
   const modelled = finalModels(made);
-  const holdsOnlyPictures = ({ images, models }: Outputs) => images.length > 0 && !models.length;
   const isDrawn = (each: Outputs) => holdsOnlyPictures(each) && !usesAModel(each.step);
   const pictures = made.filter(modelled.length || made.some(isDrawn) ? isDrawn : holdsOnlyPictures);
   const pictured = pictures.filter(({ step }) => step.stage === pictures.at(-1)?.step.stage);
-  const laterRenders = made.filter((each) => holdsOnlyPictures(each) && usesAModel(each.step));
+  const laterRenders = rendersOfModels(made);
   const resultOf = (kind: VersionResult["kind"], runs: Outputs[], furthest: boolean): VersionResult[] => {
     const last = runs.at(-1)?.step;
     if (!last) return [];
@@ -230,7 +234,13 @@ const lastRedoIn = ({ redo_comments }: StageRecord["params"]): string | undefine
   return typeof last === "string" ? last : undefined;
 };
 
-type Reading = { asset: string; manifest: Manifest; reviews: Review[]; versions: AssetVersion[] };
+type Reading = {
+  asset: string;
+  manifest: Manifest;
+  reviews: Review[];
+  versions: AssetVersion[];
+  asked: ReviewAsks;
+};
 
 function whyOf({ asset, manifest, reviews, versions }: Reading, steps: VersionStep[]): Why | null {
   const versionOfRound = (round: string, stage: string) =>
@@ -278,6 +288,13 @@ function madeWith(own: VersionStep[]): MadeWith | null {
   };
 }
 
+function stateShown({ asked }: Reading, own: VersionStep[]): VersionState {
+  const state = stateOf(own);
+  const isOwn = (step: ReviewItem) => own.some(isSameStep(step));
+  const notAsked = asked.asks.some(isOwn) ? undefined : asked.asksNothing.find(isOwn);
+  return state === "checked" && notAsked ? notAsked.why : state;
+}
+
 function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "current"> {
   const own = version.steps.filter(({ kept }) => !kept);
   const results = resultsOf(reading.asset, own);
@@ -285,7 +302,7 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
   return {
     version: version.number,
     at: version.at,
-    state: stateOf(own),
+    state: stateShown(reading, own),
     results,
     preview: previewOf(results),
     kept: version.steps
@@ -302,11 +319,39 @@ function entryOf(reading: Reading, version: AssetVersion): Omit<LineEntry, "curr
   };
 }
 
-export const currentVersion = (entries: Pick<LineEntry, "version" | "results">[]): number | null =>
-  entries.findLast(({ results }) => results.length > 0)?.version ?? null;
+const ENDED_WITHOUT_ITS_RESULT = new Set<VersionState>(["failed", "stopped"]);
+const WITHOUT_ITS_END = new Set<VersionState>([...ENDED_WITHOUT_ITS_RESULT, "running"]);
 
-export function versionLine(manifest: Manifest, reviews: Review[]): VersionLine {
-  const reading = { asset: manifest.id, manifest, reviews, versions: versionsOf(manifest) };
+export function currentVersion(entries: Pick<LineEntry, "version" | "state" | "results">[]): number | null {
+  const withResult = entries.filter(({ results }) => results.length > 0);
+  const current = withResult.findLast(({ state }) => !WITHOUT_ITS_END.has(state)) ?? withResult.at(-1);
+  return current?.version ?? null;
+}
+
+export function currentModel(manifest: Manifest, recorded = versionsOf(manifest)): string | null {
+  const versions = recorded.map(({ number, steps }) => {
+    const own = steps.filter(({ kept }) => !kept);
+    return {
+      version: number,
+      state: stateOf(own),
+      results: resultsOf(manifest.id, own).filter(({ kind }) => kind === "model"),
+      models: own.flatMap((step) => filesOf(step).models),
+    };
+  });
+  const current = currentVersion(versions);
+  const model = versions.find(({ version }) => version === current)?.models.at(-1);
+  return model === undefined ? null : `${manifest.id}/${model}`;
+}
+
+export const hasItsResult = (asset: string, step: VersionStep): boolean =>
+  !ENDED_WITHOUT_ITS_RESULT.has(stateOf([step])) && resultsOf(asset, [step]).length > 0;
+
+export function versionLine(
+  manifest: Manifest,
+  reviews: Review[],
+  asked: ReviewAsks = { asks: [], asksNothing: [] },
+): VersionLine {
+  const reading = { asset: manifest.id, manifest, reviews, versions: versionsOf(manifest), asked };
   const entries = reading.versions.map((version) => entryOf(reading, version));
   const current = currentVersion(entries);
   return {
@@ -319,6 +364,74 @@ export function versionLine(manifest: Manifest, reviews: Review[]): VersionLine 
 export function previewOf(results: VersionResult[]): string | null {
   const furthestFirst = results.toReversed().flatMap(({ tries }) => tries);
   return furthestFirst.find(({ preview }) => preview !== null)?.preview ?? null;
+}
+
+export type RecordedModel = { sha256: string; source: string | null; lighter: string | null };
+export type PinnedInputs = Record<string, Record<string, { file: string; sha256: string }>>;
+
+const LIGHTER_MODEL = "coarse.glb";
+
+function sourcesOf(made: Outputs[], pinned: PinnedInputs[]): (model: Outputs) => string | undefined {
+  const imageOf = new Map(made.flatMap(({ step, images }) => images.map((path) => [step.record.outputs[path], path])));
+  const isPicture = (path: string) => mediaOf(path) === "image" && !isRender(path);
+  const pictureNamed = (stage: string, [name, sha256]: [string, string]): string[] => {
+    const pin = pinned.map((stages) => own(own(stages, stage) ?? {}, name)).find((each) => each?.sha256 === sha256);
+    const path = imageOf.get(sha256) ?? pin?.file;
+    return path !== undefined && isPicture(path) && !RENDER.test(name) ? [path] : [];
+  };
+  const sourceOf = ({ step }: Outputs, seen: Set<Outputs>): string | undefined => {
+    const inputs = Object.entries(step.record.inputs);
+    const pictures = inputs.flatMap((input) => pictureNamed(step.stage, input));
+    if (pictures.length) return frontOf(pictures);
+    const taken = new Set(inputs.map(([, sha256]) => sha256));
+    const before = made.findLast(
+      (each) => !seen.has(each) && each.models.some((path) => taken.has(each.step.record.outputs[path] ?? "")),
+    );
+    return before && sourceOf(before, seen.add(before));
+  };
+  return (model) => sourceOf(model, new Set([model]));
+}
+
+export function modelsIn(
+  manifest: Manifest,
+  pinned: PinnedInputs[] = [],
+  recorded = versionsOf(manifest),
+): Map<string, RecordedModel> {
+  const made = recorded.flatMap(({ steps }) => steps.filter(({ kept }) => !kept).map(filesOf));
+  const sourceOf = sourcesOf(made, pinned);
+  const inStore = (path: string | undefined) => (path === undefined ? null : `${manifest.id}/${path}`);
+  return new Map(
+    made.flatMap((each) => {
+      const source = inStore(sourceOf(each));
+      const lighter = inStore(each.models.find((path) => fileWithinRound(path) === LIGHTER_MODEL));
+      return each.models.map((file): [string, RecordedModel] => {
+        return [`${manifest.id}/${file}`, { sha256: each.step.record.outputs[file] ?? "", source, lighter }];
+      });
+    }),
+  );
+}
+
+export function modelsInLiveRecord({ id, rounds }: ManifestV1): Map<string, RecordedModel> {
+  const inStore = (path: string | undefined) => (path === undefined ? null : `${id}/${path}`);
+  return new Map(
+    Object.values(rounds).flatMap(({ stages }) => {
+      const made = Object.values(stages).map(({ files }) => {
+        const named = (media: string) => Object.keys(files).filter((path) => mediaOf(path) === media);
+        return { files, models: named("model"), images: named("image") };
+      });
+      const pictures = made.flatMap(({ models, images }) =>
+        models.length ? [] : images.filter((path) => !isRender(path)),
+      );
+      return made.flatMap(({ files, models }) => {
+        const lighter = inStore(models.find((path) => fileWithinRound(path) === LIGHTER_MODEL));
+        const recorded = { source: inStore(frontOf(pictures)), lighter };
+        return models.map((path): [string, RecordedModel] => [
+          `${id}/${path}`,
+          { sha256: files[path] ?? "", ...recorded },
+        ]);
+      });
+    }),
+  );
 }
 
 export const previewOfVersion = (asset: string, { steps }: AssetVersion): string | null =>

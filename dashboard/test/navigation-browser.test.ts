@@ -309,7 +309,7 @@ describe("the left menu, its six places and the Review inbox", {
     );
     assert.match(
       await browser.evaluate<string>("document.querySelector('.inbox-missing')?.textContent ?? ''"),
-      /lantern waits on no one/,
+      /lantern waits on no one here: it was decided\./,
     );
   });
 });

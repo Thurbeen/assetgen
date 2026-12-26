@@ -2,7 +2,9 @@ import type { BatchPath, PathBatch, PathStep } from "../../core/src/paths.ts";
 import { assetsAtSteps, countAtSteps } from "../../core/src/paths.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
 import type { Config } from "./config.ts";
-import { Refused } from "./review.ts";
+import { picturesIn } from "./drawn-from.ts";
+import { IMAGE_REVIEW, type inbox, type InboxItem } from "./inbox.ts";
+import { newestPicture, Refused, type reviewState } from "./review.ts";
 import { batchPaths, firstLine } from "./status.ts";
 import { reportOf, workflowGraph } from "./steps.ts";
 
@@ -61,6 +63,31 @@ export function trackOf(config: Config): Track {
     problemBatches: problems.length,
     firstProblems: problems.slice(0, PROBLEMS_SHOWN).map(problemOf),
   };
+}
+
+type Review = ReturnType<typeof reviewState>;
+
+function picturesToDecide(config: Config, { asset, batch, round, stage }: InboxItem, review: Review): string[] {
+  if (stage === IMAGE_REVIEW)
+    return [...review.toReview, ...review.rigPose]
+      .filter((image) => image.asset === asset && image.round === round)
+      .slice(0, 1)
+      .flatMap(({ views }) => Object.values(views).map(({ path }) => path));
+  const outputs = reportOf(config)
+    .assets.filter(({ id }) => id === asset)
+    .flatMap(({ runs }) => runs.filter((run) => run.batch === batch))
+    .flatMap(({ steps }) => steps.filter((step) => step.kind === "stage" && step.stage === stage))
+    .flatMap((step) => step.outputs.map(({ path }) => path));
+  return picturesIn(config.store, outputs);
+}
+
+export function nextDecisionOf(config: Config, { groups }: ReturnType<typeof inbox>, review: Review) {
+  const group = groups.find(({ items }) => items.length);
+  const item = group?.items[0];
+  if (!group || !item) return null;
+  const drawn = picturesToDecide(config, item, review);
+  const newest = drawn.length ? undefined : newestPicture(config, item.asset);
+  return { asset: item.asset, round: item.round, label: group.label, pictures: newest ? [newest] : drawn };
 }
 
 function assetsAtStage(config: Config, id: string) {

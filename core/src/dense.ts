@@ -139,11 +139,12 @@ export function denseBatch(store: string, request: DenseRequest): Batch {
         },
       },
       stages,
-      assets: request.pictures.map(({ id, kind, input, pin }) => ({
+      assets: request.pictures.map(({ id, kind, input, pin, longestSeconds }) => ({
         id,
         kind,
         params: {},
         inputs: Object.fromEntries(stages.map(({ stage }) => [stage, { [input]: pin }])),
+        ...(longestSeconds === undefined ? {} : { longest_seconds: longestSeconds }),
       })),
     },
     "the dense shapes",

@@ -3,6 +3,7 @@ import { choose } from "./ask.ts";
 import { directionInForce, loadDirection } from "./idea-direction.ts";
 import { blockedBy, type Idea, ideaLibrary, ideaOf, ideas, loadIdeas, write } from "./idea-library.ts";
 import { esc } from "./labels.ts";
+import { readShared } from "./requests.ts";
 
 type Drawn = { id: string; kind: string; entries: string[]; subject?: string; pose?: string };
 type Asked = Drawn & { prompt: string };
@@ -60,7 +61,7 @@ function option(idea: Idea, ticked: boolean): string {
   const face = isPicture(idea)
     ? `<img loading="lazy" decoding="async" src="${esc(still)}" alt="">`
     : `<span class="idea-words" aria-hidden="true">${esc(idea.note)}</span>`;
-  return `<label><input type="checkbox" name="entries" value="${esc(id)}"${isPicture(idea) ? " data-picture" : ""}${ticked ? " checked" : ""}>${face}<span>${esc(title)}${idea.state === "draft" ? " (draft)" : ""}</span></label>`;
+  return `<label><input type="checkbox" name="entries" value="${esc(id)}"${isPicture(idea) ? " data-picture" : ""}${ticked ? " checked" : ""}>${face}<span>${esc(title)}</span></label>`;
 }
 
 const picturesIn = (entries: string[]) =>
@@ -94,12 +95,10 @@ function poseField({ id, kind, subject, pose }: Drawn): string {
 
 export const poseName = (pose: string | null | undefined): string => (pose && POSES[pose]) || "";
 
-const READY = "Ready ideas to draw from";
-
-function ideasField(drawn: Drawn, legend = READY, drafts: string[] = []): string {
+function ideasField(drawn: Drawn): string {
   const { entries } = drawn;
-  const offered = ideas().filter(({ id, state }) => state === "ready" || drafts.includes(id));
-  return `<fieldset><legend>${legend}${offered.length ? ` <span class="new-asset-count muted" role="status">${countOf(entries)}</span>` : ""}</legend>${
+  const offered = ideas().filter(({ state }) => state === "ready");
+  return `<fieldset><legend>Ready ideas to draw from${offered.length ? ` <span class="new-asset-count muted" role="status">${countOf(entries)}</span>` : ""}</legend>${
     offered.length
       ? `<div class="new-asset-ideas">${offered.map((idea) => option(idea, entries.includes(idea.id))).join("")}</div>`
       : `<p class="muted">No idea is ready. The asset is drawn from its description and the style text alone.</p>`
@@ -119,18 +118,6 @@ function form(asked: Asked, why: string, leftOut: number): string {
     ${leftOut ? `<p class="muted">${leftOut} ${leftOut === 1 ? "draft is" : "drafts are"} left out: a draft is never used.</p>` : ""}
     <p class="muted">Direction: ${direction ? `v${direction.version}, confirmed` : "none confirmed: the project's own style text is used"}.</p>
     ${reasonField(why)}`;
-}
-
-export async function pickIdeas(drawn: Drawn): Promise<Omit<Drawn, "id" | "kind"> | undefined> {
-  const why = tooMany(drawn.entries);
-  const answered = await choose(
-    `<h3 id="${HEADING}">Ideas ${esc(drawn.id)} comes from</h3>${ideasField(drawn, "Ready ideas, and the drafts it already names", drawn.entries)}${reasonField(why)}`,
-    "Use these",
-    { className: "new-asset", labelledBy: HEADING, confirmDisabled: why !== "" },
-  );
-  if (!answered) return undefined;
-  const { entries, subject, pose } = read(new FormData(answered));
-  return { entries, ...(subject ? { subject } : {}), ...(pose ? { pose } : {}) };
 }
 
 function read(data: FormData): Asked {
@@ -175,8 +162,7 @@ function followTicks(target: HTMLInputElement) {
   const fields = dialog?.querySelector("form");
   if (!dialog || !fields) return;
   const { entries, subject } = read(new FormData(fields));
-  const isCreating = fields.elements.namedItem("id") !== null;
-  const why = (isCreating && cannotCreate()) || tooMany(entries);
+  const why = cannotCreate() || tooMany(entries);
   const [count, reason, create] = [".new-asset-count", ".new-asset-why", 'button[value="ok"]'].map((part) =>
     dialog.querySelector(part),
   );
@@ -260,7 +246,7 @@ async function askAndCreate(start: () => Start) {
 }
 
 export async function loadOrigin(asset: string) {
-  const res = await fetch(`${base}/api/asset/origin?id=${encodeURIComponent(asset)}`);
+  const res = await readShared(`${base}/api/asset/origin?id=${encodeURIComponent(asset)}`);
   if (!res.ok) return;
   const answer = { asset, found: ((await res.json()) as { origin: Origin | null }).origin };
   if (inspected() !== asset || JSON.stringify(answer) === JSON.stringify(origin)) return;
@@ -272,13 +258,9 @@ function howItWasDrawn({ drawn, direction, entries }: Origin): string {
   const linked = entries.some(({ linked_by }) => linked_by !== undefined);
   const copied = entries.some(({ linked_by }) => linked_by === undefined);
   return [
-    ...(drawn
-      ? [
-          `Drawn with ${direction === null ? "the project's own style text: no direction was confirmed" : `direction v${direction}`}.`,
-        ]
-      : []),
+    ...(drawn ? [direction === null ? "On record: no direction." : `On record: direction v${direction}.`] : []),
     ...(copied ? ["The pictures were copied into the asset, so a later change on the board does not alter it."] : []),
-    ...(linked ? ["A linked idea was recorded afterwards; the images were not drawn from it."] : []),
+    ...(linked ? ["A linked idea says where the asset comes from; the link itself changes no image."] : []),
   ].join(" ");
 }
 

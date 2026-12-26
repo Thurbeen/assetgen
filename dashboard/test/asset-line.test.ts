@@ -99,7 +99,7 @@ describe("the versions of an asset on one line, in the command and the route", (
 
   test("--text says what section 7 of the design says, with no stored round or batch name", () => {
     const said = lines(at, "asset", "versions", "lantern");
-    assert.match(said, /^lantern · 3 versions · current: Version 2 \(the newest with a result\)$/m);
+    assert.match(said, /^lantern · 3 versions · current: Version 2 \(the newest whose steps ended well\)$/m);
     assert.match(said, /^ {2}1 {2}\d{1,2} [A-Z][a-z]{2} +redo asked {2}first version$/m);
     assert.match(said, /^ {2}2 .* checked {2}why: "the handle is too thick" \(redo comment on Version 1\)$/m);
     assert.match(said, /changed: .*seed 1 → 2/);

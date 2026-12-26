@@ -41,13 +41,14 @@ async function rentedPictures(
     bytes = SMALL,
     params = {},
     rental = {},
-  }: { limitMs?: number; bytes?: number; params?: object; rental?: object } = {},
+    assets = ["anvil", "barrel"],
+  }: { limitMs?: number; bytes?: number; params?: object; rental?: object; assets?: string[] } = {},
 ) {
   const world = rentalWorld();
   world.env["THURCAST_REQUEST_TIMEOUT_MS"] = String(limitMs);
   const provider = await startProvider(t, behaviour);
   writeSettings(world, enabled(provider));
-  const batch = rentedBatch("b1", ["anvil", "barrel"], { ...params }, { workers: { gpu: rentedWorker(rental) } });
+  const batch = rentedBatch("b1", assets, { ...params }, { workers: { gpu: rentedWorker(rental) } });
   for (const asset of batch.assets) asset.inputs = { shape: { "picture.png": pinnedPicture(world, asset.id, bytes) } };
   addBatch(world, batch);
   return { world, provider };
@@ -232,7 +233,7 @@ test("a job that fails before its machine works on it does not show the log of a
   const { world, provider } = await rentedPictures(
     t,
     { running: { phase: "compute", quiet_seconds: 0, log: "the first try" }, never_finish: true },
-    { limitMs: 3000, rental: { max_job_seconds: 0.5 } },
+    { limitMs: 3000, rental: { max_job_seconds: 0.5 }, assets: ["anvil"] },
   );
   assert.match(run(world).report.failed[0]?.error ?? "", /did not end within 0\.5 s/);
   const [log = ""] = readdirSync(join(world.store, "_pipeline", "logs"));

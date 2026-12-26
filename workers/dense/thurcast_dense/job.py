@@ -13,7 +13,7 @@ from thurcast_klein.contract_check import Contract
 from thurcast_klein.gpu import Sampler
 
 from .activity import Activity
-from .comfy import Comfy, ComfyFailed, Command, Folders, OutOfGpuMemory, OutOfMemory, Ran, started
+from .comfy import Comfy, ComfyFailed, Command, Folders, OutOfGpuMemory, OutOfMemory, Ran, TookTooLong, started
 from .contract.dense_params import DenseJobParams
 from .contract.job import Job
 from .contract.job_result import JobResult
@@ -123,7 +123,9 @@ def measurement_of(planned: Planned, ran: Ran, out: Path, cut_out: bool, peaks: 
     }
 
 
-def draw(planned: Planned, machine: Machine, sampler: Sampler, activity: Activity, stay: Stay) -> JobResult:
+def draw(
+    planned: Planned, machine: Machine, sampler: Sampler, activity: Activity, stay: Stay, limit_seconds: float
+) -> JobResult:
     job, params = planned.job, planned.params
     key = job["job_key"]
     began = time.monotonic()
@@ -141,7 +143,7 @@ def draw(planned: Planned, machine: Machine, sampler: Sampler, activity: Activit
     with started(machine.command(), folders) as comfy:
         loaded = time.monotonic()
         sampler.at(key, "compute")
-        ran = run_or_say_why(comfy, flow, params, activity)
+        ran = run_or_say_why(comfy, flow, params, activity, limit_seconds)
     sampler.at(key, "io")
     activity.show("")
     out = planned.folder / job["output_dir"]
@@ -174,9 +176,9 @@ def draw(planned: Planned, machine: Machine, sampler: Sampler, activity: Activit
     }
 
 
-def run_or_say_why(comfy: Comfy, flow: Any, params: DenseJobParams, activity: Activity) -> Ran:
+def run_or_say_why(comfy: Comfy, flow: Any, params: DenseJobParams, activity: Activity, limit_seconds: float) -> Ran:
     try:
-        return comfy.run(flow, activity)
+        return comfy.run(flow, activity, limit_seconds)
     except OutOfGpuMemory as full:
         raise OutOfMemory(
             f"the GPU ran out of memory at resolution {params['resolution']} in the step {full}; "
@@ -198,10 +200,17 @@ def failed(job: Job, error: str) -> JobResult:
 
 
 def run_job(
-    job: Job, folder: Path, contract: Contract, machine: Machine, sampler: Sampler, activity: Activity, stay: Stay
+    job: Job,
+    folder: Path,
+    contract: Contract,
+    machine: Machine,
+    sampler: Sampler,
+    activity: Activity,
+    stay: Stay,
+    limit_seconds: float,
 ) -> JobResult:
     try:
-        result = draw(plan(job, folder, contract), machine, sampler, activity, stay)
+        result = draw(plan(job, folder, contract), machine, sampler, activity, stay, limit_seconds)
         stay.seconds = float(result["metrics"]["seconds"]) - float(result["metrics"]["model_load_seconds"])
         stay.is_complete = True
         return result
@@ -211,6 +220,8 @@ def run_job(
         if stay.was_shared:
             raise
         return failed(job, str(full))
+    except TookTooLong as slow:
+        return {**failed(job, str(slow)), "overdue": True}
     except FAULTS as fault:
         return failed(job, str(fault) if isinstance(fault, ComfyFailed) else f"{type(fault).__name__}: {fault}")
     finally:

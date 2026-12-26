@@ -94,16 +94,37 @@ Whether a result is 2D or 3D is read from its files (`core/src/result-type.ts`),
 
 | Where | What `type=2d` or `type=3d` in the address does |
 | --- | --- |
-| Assets | Picks the tab. Without it, 2D is shown, or 3D when the opened asset has only a model. A 3D card shows the render its stage made, never the drawing. |
+| Assets | Picks the tab. Without it, 2D is shown, or 3D when the opened asset has only a model. A 3D card shows the [preview of its model](#preview-of-a-3d-model). |
 | Review | Keeps only those results. Without it everything that waits is shown, so no decision is hidden. The switch appears when both types wait. |
 
 `kind=` narrows both tabs. `thurcast asset list --type 3d --kind KIND` gives the same list with absolute paths and the names of each model's animations, and `thurcast status` counts both sides.
 
 `thurcast asset add-model ASSET MODEL.glb --still RENDER.png` adds a model made elsewhere. It copies the files into the asset's `references/` folder and queues a batch of one `game` stage that runs in-process, which gives the result a round, a place on the board and a review. The `.glb` must hold its textures and buffers. A model packed with Draco, Meshopt or KTX2 is refused, because the viewer has no decoder for it.
 
+### Preview of a 3D model
+
+```text
+still in the cache of this computer ──► shown
+        │ none
+picture the model was made from, "The picture, not the model yet" ──► the model joins the line
+        │ none
+placeholder that says why
+```
+
+`dashboard/src/model-previews.ts` decides it, for the cards of Assets, Review and Ideas and for `small` in `GET /api/asset-versions`. Each answer carries the address and the words, so a card asks only for its image, as it scrolls into view.
+
+- The card shows the model of the asset's current version: the newest version that has a model and no step that failed, stopped or is running. The version line marks the current version by the same rule, for any result. It also counts queued work, so the two can differ while the retry of a failed step is queued.
+- Every still is drawn by the same maker, the [`still` operation](blender-worker.md#still) of the Blender worker, on a transparent ground. The page puts the same ground, `--preview-ground`, behind all of them. A render recorded with a model stays in the store and in the asset's versions, but no card shows it.
+- The line draws one model at a time with the [Blender worker](blender-worker.md#still), at the lowest priority and on the CPU, so it never takes the GPU from a stage. A request never waits for it: it gets the picture, and open pages receive a `still` event on `/events` once the still is made.
+- A still is made once for each model file, by its sha256, and again when the maker changes. The stills of the first maker are removed when the next one is drawn, and deleting the folder is always safe. `mesh.glb` is drawn for its textures. Over 256 MB, the untextured `coarse.glb` beside it is drawn instead.
+- A card that keeps the picture says why: the model file is not on this computer, it is too large, Blender is missing, or Blender's own error. A model Blender could not draw is not tried again until its file changes.
+- `thurcast asset stills [ASSET...]` makes the one of the model of each asset's current version ahead, also for a model that came with a render: one PNG per such model more than before. `--again` retries those that failed.
+
+The files are in `~/.cache/thurcast/model-stills` (under `$XDG_CACHE_HOME` when it is set), outside the store. See [derived files](store-contract.md#derived-files).
+
 ### An opened asset
 
-On Assets, an asset opens over the whole window: its picture, or its finished model (a `.glb` of the pipeline's last stage, else the newest one, read through `GET /file/PATH`) in the [3D viewer](#3d-viewer). `?asset=NAME` opens the same view directly.
+On Assets, an asset opens over the whole window: its picture, or the model of its newest version, else the one its card shows (read through `GET /file/PATH`) in the [3D viewer](#3d-viewer). `?asset=NAME` opens the same view directly.
 
 | Control | Key | What it does |
 | --- | --- | --- |
@@ -156,7 +177,7 @@ A list beside or under the model gives its triangles, vertices, meshes, material
 
 `CAPABILITIES` in `core/src/capabilities.ts` lists each capability once. `test/capabilities.test.ts` reads the routes from `src/server.ts` and its sub-routers, and the verbs from both command lines. It fails when a route or a verb has no entry, or when an entry names something that does not exist. A route that only the page uses goes in `PAGE_PLUMBING`, and every POST route needs its body in `POST_BODIES`. `test/docs.test.ts` fails when a doc names a route that is not in the registry, or links to a missing file or heading.
 
-An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run (`assetChip` in `core/src/workflow-graph.ts`). Each state's colours are four tokens in `:root` of `web/app.css`, and `test/state-tokens.test.ts` fails on a state rule that has a colour of its own.
+An asset's state is the first of failed, waiting for you, running, queued, blocked and done among the steps of its latest run; it is waiting for you before any other state when [Review asks](pipeline.md#what-review-asks-for) for one of its versions (`assetChip` in `core/src/workflow-graph.ts`). Each state's colours are four tokens in `:root` of `web/app.css`, and `test/state-tokens.test.ts` fails on a state rule that has a colour of its own.
 
 ### Pipeline page
 
@@ -187,6 +208,12 @@ Three facts are not on this page. A command shows each:
 - The summary carries `track`: the lines with the counts and reasons of each step, and the first failures. It also carries the next decision, so a live update moves them without a request. The page reads `GET api/paths`, the report `thurcast board show` prints, again only when an update says something else than what it shows.
 - `GET api/steps` takes `stage`, `batch` and `state`, each more than once. It answers the assets that have a step of that name and state in that batch, each as the whole report gives it. `state` is one of the six states of a job. The page does not read it.
 - `dashboard/test/pipeline-load-browser.test.ts` holds the page to this on a store of 564 assets: the reports, their bytes, and the settled page.
+
+### Requests of an open page
+
+- An open page has one request in flight for each address: whoever needs the same address shares its answer. A read made after a write is answered, or after a live update that changed the summary, is a new request.
+- A hidden tab closes its event stream and its timers ask nothing. Decisions that wait to be sent are still written. When the tab is shown again, the page connects once and reads what it shows again. The Pipeline page does so only when the update says something else than what it shows, and the settings pages do not, to keep what was typed in them.
+- `dashboard/test/one-request-browser.test.ts` counts the requests.
 
 ## Agents and spend
 
@@ -248,6 +275,10 @@ Each account's key is its own keychain entry; the older single key lives under `
 
 Review has one tab per gate. The line under the title names the shown gate and counts its images in the store, for instance "Final images: 8 decided, 19 waiting for you, 1 failed". The progress bar uses the same numbers. They are the same after a reload and in another browser, and move when a decision is written, not during its 6 seconds of Undo. The Review badge in the menu counts only what waits for you.
 
+Review asks only for the newest version of an asset that has a result: the newest picture, and the newest model. An older version that still waits is neither approved nor rejected: it reads `replaced by Version N`, and no count of what waits includes it. A new picture replaces no model, and a new model no picture. A newer version replaces an older result once it asks for a result of its own, or has made that step or a later one; until then, and when it failed or its batch was stopped or refused before a decision, the older one still asks. The rule is in [what Review asks for](pipeline.md#what-review-asks-for). One line says how many replaced versions are left out, and its link (`/review?show=replaced`) lists them, each with its date and an Open link to decide it all the same.
+
+The newest round comes first; the images of one round keep the order of their batch. A new result joins an open page by itself: a newer version takes the place of the older one in the list, any other goes to the end until you open Review again. The image you look at and the note you type stay, also when a newer version replaces that image: the page then says so, and a decision counts for the image shown. A hidden tab asks for nothing and catches up when you come back to it.
+
 Each gate has three lists, each with its count:
 
 | List | What it shows |
@@ -279,7 +310,7 @@ To compare in place, click the thumbnail of the subject or of the earlier round:
 
 On a phone, Approve and Ask for a redo stay fixed above the menu. The first tap on Ask for a redo opens the note, the next one sends it.
 
-The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll.
+The grid shows every waiting image of the list. Each tile shows the image large and, in its corner on a dark ground, at the size it has in the game: 48, 64 or 96 px, 64 at first, remembered in the browser. The pictures are thumbnails and load as you scroll. A tile of a 3D model that does not show the model is marked "picture" or "no preview", and its tooltip says why.
 
 | To do this | Do that |
 | --- | --- |
@@ -308,7 +339,7 @@ stateDiagram-v2
 
 Closing, reloading or hiding the page during the 6 seconds writes the decision; it does not drop it. When a write fails, only the images that were not recorded come back, and an error that stays until you close it says how many. When the dashboard does not answer at all, the error says that the page could not check, and the next visit does. When the page closed before the dashboard answered, the next visit checks the list and shows the same error for the images that still wait. A browser sends at most 64 KiB from a page that closes, so a decision larger than 60,000 bytes is refused before anything is held.
 
-The page sends every decision of a selection in one request, `POST /api/stage-reviews/bulk`, and gets back the images that were refused, each with its reason. `POST /api/stage-reviews/bulk/estimate` takes the same body and records nothing. Only the page may send many decisions at once: an agent gets 403 and sends them one at a time, so the rental cap applies to each. `GET /api/inbox?settled=1` answers once the decisions being written are recorded. `GET /api/inbox` gives each item the `width` and `height` in pixels of its largest PNG sides, or `null` when they are unknown. An item can also have `earlier` (`round`, `note` and `pictures`: the round a redo was asked on, what it asked and its picture paths) and `subject` (`{ "picture": PATH }` or `{ "text": TEXT }`: what the image was drawn from); each is absent when the store records none. Each of its groups also has `decided` (`asset`, `round`, `stage`, `picture`, `decision`, `by`, `at`, `note`, and `waitsForARun` on a redo that has not run) and `failed` (`asset`, `batch`, `round`, `stage`, `reason`, and `check` when an automatic check did not pass). A group can have no waiting item; `total` counts only the waiting ones.
+The page sends every decision of a selection in one request, `POST /api/stage-reviews/bulk`, and gets back the images that were refused, each with its reason. `POST /api/stage-reviews/bulk/estimate` takes the same body and records nothing. A decision counts only for what was on screen. The page sends `seen`, the first 12 characters of the sha256 of each file it showed: a list in `POST /api/stage-reviews`, `POST /api/decisions` and `POST /api/designs/pick`, and a list by asset in each group of a bulk decision. The dashboard answers 409 and records nothing for an image that was drawn again since. A request without `seen` is not checked: the `thurcast` command sends none, nor does the page when it restores an earlier pick, which shows no picture, or asks a redo of a decided image whose round is no longer in the report. Only the page may send many decisions at once: an agent gets 403 and sends them one at a time, so the rental cap applies to each. `GET /api/inbox?settled=1` answers once the decisions being written are recorded. `GET /api/inbox` gives each item the `width` and `height` in pixels of its largest PNG sides, or `null` when they are unknown. An item can also have `earlier` (`round`, `note` and `pictures`: the round a redo was asked on, what it asked and its picture paths) and `subject` (`{ "picture": PATH }` or `{ "text": TEXT }`: what the image was drawn from); each is absent when the store records none. Each of its groups also has `decided` (`asset`, `round`, `stage`, `picture`, `decision`, `by`, `at`, `note`, and `waitsForARun` on a redo that has not run) and `failed` (`asset`, `batch`, `round`, `stage`, `reason`, and `check` when an automatic check did not pass). A group can have no waiting item; `total` counts only the waiting ones.
 
 ## Review decisions
 

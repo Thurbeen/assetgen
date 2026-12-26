@@ -72,6 +72,7 @@ import {
   decidedRow,
   type FailedImage,
   failedRow,
+  leftOutLine,
   listRows,
   listSwitch,
   nothingIn,
@@ -81,6 +82,10 @@ import {
   type ReviewCounts,
   type ReviewList,
   redoNote,
+  type ReplacedImage,
+  replacedNote,
+  replacedRow,
+  replacedText,
 } from "./review-lists.ts";
 import { directionInSettings, loadDirection } from "./idea-direction.ts";
 import { saveOpenField } from "./idea-panel.ts";
@@ -97,6 +102,8 @@ import { cameFrom, initNewAsset, loadOrigin } from "./new-asset.ts";
 import { redraw } from "./idea-library.ts";
 import { handleIdeasAction, ideasPage, initIdeas, loadIdeasPage, refreshIdeasPage, showSentence } from "./ideas.ts";
 import { ICONS, type IconKey, stageIcon } from "./icons.ts";
+import { type Modelled, type ModelPreview, modelPicture, previewSays } from "./model-preview.ts";
+import { showStill } from "./idea-assets.ts";
 import { NEXT_IN_RECIPE, shownStages } from "./labels.ts";
 import { stagePanel } from "./stage-panel.ts";
 import { dockGrid, focusedInGrid, gridBar, IN_GAME_SIZES, type TilePicture } from "./review-grid.ts";
@@ -104,6 +111,7 @@ import { isTyping } from "./typing.ts";
 import { dockTurntable, heldInTurntable, turntableSlotOnPage } from "./turntable.ts";
 import {
   awaitsReview,
+  canBeReviewed,
   CHIP_LABEL,
   CHIP_ORDER,
   cannotRun,
@@ -113,6 +121,7 @@ import {
   stepPercent,
   withPercent,
 } from "./states.ts";
+import { forgetReads, readShared, post } from "./requests.ts";
 
 type Counts = {
   review: number;
@@ -139,6 +148,7 @@ type Summary = {
   counts: Counts;
   assets: number;
   neverRun: number;
+  reviewDigest?: string;
   track: Track & { pipelineVersion: number };
   next: NextDecision | null;
 };
@@ -313,7 +323,7 @@ type ReviewItem = {
   role?: "rig-pose";
   kind?: string;
   round: string;
-  views: Record<string, { round: string; path: string; new?: boolean; approved?: boolean }>;
+  views: Record<string, { round: string; path: string; sha: string; new?: boolean; approved?: boolean }>;
   newest: number;
   last?: Decision;
   history: Decision[];
@@ -339,7 +349,7 @@ type Review = {
   waitingQa: ReviewItem[];
   error?: string;
 };
-type InboxItem = {
+type InboxItem = Partial<Pick<ReplacedImage, "version" | "why">> & {
   asset: string;
   kind: string;
   type: ResultType;
@@ -347,11 +357,12 @@ type InboxItem = {
   round: string;
   stage: string;
   gate: string;
+  at: string | null;
   width: number | null;
   height: number | null;
   earlier?: { round: string; note: string; pictures: string[] };
   subject?: { picture: string } | { text: string };
-};
+} & Modelled;
 type InboxGroup = {
   stage: string;
   label: string;
@@ -362,6 +373,7 @@ type InboxGroup = {
 };
 type Inbox = {
   total: number;
+  replaced: (InboxItem & ReplacedImage)[];
   groups: InboxGroup[];
   labels: Record<string, string>;
 };
@@ -378,7 +390,7 @@ type AssetBoard = {
     next?: string;
     types: ResultType[];
     picture?: string;
-    model?: { model: string; still?: string; made_from?: string; animations: string[] };
+    model?: { model: string; preview: ModelPreview; made_from?: string; animations: string[] };
   }[];
 };
 type ModelVersion = { round: string; stage: string; name: string; path: string };
@@ -420,6 +432,7 @@ type Step = {
   chip: ChipState;
   ahead?: number;
   startsIn?: number;
+  notAsked?: { why: string };
   detail: string;
   round?: string;
   worker?: string;
@@ -571,6 +584,7 @@ type HeldImage = {
   decision: "approved" | "redo" | "qa-passed";
   seed?: number;
   try?: number;
+  seen?: string[];
 };
 type Held = {
   note?: string;
@@ -657,6 +671,7 @@ const state = {
   reviewKey: undefined as string | undefined,
   drafts: {} as Record<string, { text: string }>,
   reviewView: "front",
+  inboxAt: undefined as string | undefined,
   inboxView: 0,
   inboxStill: false,
   compared: undefined as { item: string; source: Source } | undefined,
@@ -664,7 +679,7 @@ const state = {
   held: undefined as Held | undefined,
   writing: new Set<Held>(),
   asking: false,
-  gridSelected: new Set<string>(),
+  gridSelected: new Map<string, string[]>(),
   gridAnchor: undefined as string | undefined,
   gridNote: undefined as string | undefined,
   redoOf: undefined as string | undefined,
@@ -699,6 +714,9 @@ const smallIn = (base: string, path: string, width: 160 | 320 | 640) =>
 const small = (path: string, width: 160 | 320 | 640) => smallIn(BASE, path, width);
 const fileUrl = (path: string) => `${BASE}/file/${path.split("/").map(encodeURIComponent).join("/")}`;
 const img = (path: string) => `${BASE}/img/${path.split("/").map(encodeURIComponent).join("/")}`;
+const seenSha = (sha: string) => sha.slice(0, 12);
+const withVersion = (url: string, version: string) => `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
+const versioned = (url: string, sha: string) => withVersion(url, seenSha(sha));
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const ago = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -890,7 +908,7 @@ function coverList() {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(BASE + path);
+  const res = await readShared(BASE + path);
   if (!res.ok) {
     const { error } = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(error || `${path}: ${res.status}`);
@@ -901,18 +919,29 @@ async function getJson<T>(path: string): Promise<T> {
 let inboxAsked = 0;
 let inboxShown = 0;
 
+let reviewPlaces: string[] = [];
+
+function keepingPlaces(inbox: Inbox): Inbox {
+  const items = inbox.groups.flatMap((group) => group.items.map(decisionOf));
+  reviewPlaces = [...new Set([...reviewPlaces.filter((key) => items.includes(key)), ...items])];
+  const places = new Map(reviewPlaces.map((key, index) => [key, index]));
+  const placeOfItem = (item: InboxItem) => places.get(decisionOf(item)) ?? 0;
+  for (const group of inbox.groups) group.items.sort((a, b) => placeOfItem(a) - placeOfItem(b));
+  return inbox;
+}
+
 async function loadInbox() {
   const asked = ++inboxAsked;
   const inbox = await getJson<Inbox>("/api/inbox");
   if (asked < inboxShown) return;
   inboxShown = asked;
-  state.inbox = inbox;
+  state.inbox = keepingPlaces(inbox);
 }
 
 async function loadTimeline(force: boolean) {
   const wanted = galleryAsset();
   if (wanted === null || (!force && state.timelineOf === wanted && state.timeline !== "failed")) return;
-  const timeline = await fetch(`${BASE}/api/asset?id=${encodeURIComponent(wanted)}`).then(
+  const timeline = await readShared(`${BASE}/api/asset?id=${encodeURIComponent(wanted)}`).then(
     async (res) => (res.ok ? ((await res.json()) as Timeline) : res.status === 404 ? "missing" : "failed"),
     () => "failed" as const,
   );
@@ -1110,8 +1139,10 @@ function onRoute() {
     history.replaceState(null, "", `${ROUTE_PATH.machine}${location.hash}`);
   if (route() === "settings") openSettingsPage();
   if (route() !== shownRoute) {
-    closeDoors();
+    if (shownRoute) closeDoors();
     defaultModes.clear();
+    state.inboxAt = undefined;
+    reviewPlaces = [];
     state.findingsShown = FINDINGS_PAGE;
     state.runAssetsShown = RUN_ASSETS_PAGE;
     state.runAssetsOpen.clear();
@@ -1557,6 +1588,7 @@ function render() {
   }
   if (r === "ideas") showSentence();
   showHash();
+  rememberWhatIsShown();
   refreshAgo();
   if (reviewing()) updateTagHints();
   document.title = `${titleCounts()}${[routeLabel(r), project?.name ?? "", (state.summary ?? state.names)?.title ?? "thurcast"].filter(Boolean).join(" · ")}`;
@@ -1739,6 +1771,7 @@ function hrefHere(changes: Record<string, string | null>): string {
 }
 
 function pointAt(params: URLSearchParams, { asset, batch }: InboxItem) {
+  params.delete("stage");
   params.set("asset", asset);
   params.set("batch", batch);
 }
@@ -1747,6 +1780,7 @@ const itemOf = (key: string | undefined) => waitingItems().find(({ item }) => ti
 
 function pickInInbox(item: InboxItem | undefined) {
   if (!item) return;
+  state.inboxAt = tileKey(item);
   state.compared = undefined;
   state.inboxStill = false;
   state.inboxView = 0;
@@ -1760,7 +1794,7 @@ function setFilter(key: string, value: string | undefined) {
   const params = withPresetStatus(filters());
   if (value === undefined || value === "" || params.get(key) === value) params.delete(key);
   else params.set(key, value);
-  if (key === "type") for (const opened of ["asset", "batch", "model"]) params.delete(opened);
+  if (key === "type") for (const opened of ["asset", "batch", "stage", "model"]) params.delete(opened);
   history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   state.findingsShown = FINDINGS_PAGE;
   assetsShown = ASSET_PAGE;
@@ -1952,6 +1986,7 @@ function showAsset(asset: string, round: string) {
     const params = filters();
     params.set("asset", asset);
     params.delete("batch");
+    params.delete("stage");
     state.inboxView = 0;
     history.replaceState(null, "", `${location.pathname}?${params}`);
   }
@@ -2108,14 +2143,14 @@ function reviewView(): string {
   const settled = rigPose ? item.last?.decision === "approved" : asset?.status === "approved";
   const conceptFirst = rigPose && !(state.review?.approved ?? []).some((i) => i.asset === item.asset);
   lightboxGroups.review = views.map((v) => ({
-    src: img(item.views[v].path),
+    src: versioned(img(item.views[v].path), item.views[v].sha),
     label: `${item.asset} · ${v} · ${item.views[v].round}`,
   }));
   return `${header}${banner}
   <div class="review">
     <div>
       <div class="stage" data-swipe>
-        <img src="${img(shown.path)}" alt="${esc(item.asset)} ${esc(state.reviewView)}" data-lightbox="review" data-index="${views.indexOf(state.reviewView)}">
+        <img src="${versioned(img(shown.path), shown.sha)}" alt="${esc(item.asset)} ${esc(state.reviewView)}" data-lightbox="review" data-index="${views.indexOf(state.reviewView)}">
         <span class="where">${esc(state.reviewView)} · ${views.indexOf(state.reviewView) + 1}/${views.length}</span>
         <button class="nav-btn prev" data-action="prev-view" aria-label="Previous view">${icon("prev")}</button>
         <button class="nav-btn next" data-action="next-view" aria-label="Next view">${icon("next")}</button>
@@ -2124,7 +2159,7 @@ function reviewView(): string {
       <div class="views" role="group" aria-label="Views">${views
         .map(
           (v, n) =>
-            `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${img(item.views[v].path)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`,
+            `<button class="view" aria-pressed="${v === state.reviewView}" data-view="${v}"><span class="thumb"><img loading="lazy" src="${versioned(img(item.views[v].path), item.views[v].sha)}" alt=""></span>${esc(v)}${item.views[v].new ? ` <span class="chip new">new</span>` : item.views[v].approved ? ` <span class="chip ok">${icon("approve", "sm")}<span class="sr-only">approved</span></span>` : ""} <kbd>${n + 1}</kbd></button>`,
         )
         .join("")}</div>
     </div>
@@ -2292,8 +2327,14 @@ let assetsShown = ASSET_PAGE;
 function assetTile(t: Tile): string {
   const row = boardRow(t.asset);
   const type = shownType();
-  const path = type === "3d" ? row?.model?.still : (t.image ?? row?.picture);
-  const blank = type === "3d" ? icon("prop") : esc(t.asset.charAt(0).toUpperCase());
+  const preview = type === "3d" ? row?.model?.preview : undefined;
+  const path = t.image ?? row?.picture;
+  const picture =
+    type === "3d"
+      ? modelPicture(preview, icon("prop"))
+      : path
+        ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">`
+        : `<span class="pic-blank" aria-hidden="true">${esc(t.asset.charAt(0).toUpperCase())}</span>`;
   const open = galleryAsset() === t.asset;
   const clips = type === "3d" ? (row?.model?.animations.length ?? 0) : 0;
   const other = otherType(type);
@@ -2302,8 +2343,8 @@ function assetTile(t: Tile): string {
     : "";
   const tick = row ? tickBox(t.asset) : "";
   return `<div class="asset-cell"><a class="gallery-tile asset-tile" data-nav data-asset="${esc(t.asset)}" href="${esc(assetHref(t.asset, "gallery"))}"${open ? ` aria-current="true"` : ""}>
-      <span class="pic">${path ? `<img loading="lazy" decoding="async" width="160" height="160" src="${esc(thumbnailOf(path))}" alt="">` : `<span class="pic-blank" aria-hidden="true">${blank}</span>`}</span>
-      <span class="asset-name">${esc(t.asset)}</span>
+      <span class="pic">${picture}</span>
+      <span class="asset-name">${esc(t.asset)}</span>${previewSays(preview)}
       <span class="asset-chips">${row ? stateChip(row.state) : t.status ? statusChip(t.status) : ""}${clips ? `<span class="chip">${clips} ${clips === 1 ? "animation" : "animations"}</span>` : ""}</span>
       ${stageStrip(t.asset)}</a>${tick}${otherSide}</div>`;
 }
@@ -2848,7 +2889,7 @@ function toast(message: string, tone = "", action?: ToastAction, lastsMs = actio
 async function commit(pending: Pending) {
   let recorded = false;
   try {
-    const res = await fetch(`${BASE}/api/decisions`, {
+    const res = await post(`${BASE}/api/decisions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pending.body),
@@ -2881,13 +2922,44 @@ function flushPending() {
   void commit(pending);
 }
 
+let onScreen: { decides?: string; seen: Map<string, string[]> } = { seen: new Map() };
+
+function rememberWhatIsShown() {
+  const seen = new Map<string, string[]>();
+  onScreen = { seen };
+  if (route() === "inbox") {
+    const listed = listedInInbox();
+    onScreen.decides = listed && tileKey(listed.item);
+    for (const item of undecidedIn(state.inbox)) seen.set(tileKey(item), shasToDecide(item));
+    for (const { decided } of state.inbox?.groups ?? [])
+      for (const image of decided) seen.set(tileKey(image), shasOfRound(image));
+  } else if (reviewing()) {
+    const item = currentItem();
+    if (!item) return;
+    onScreen.decides = reviewKey(item);
+    seen.set(reviewKey(item), shasOfViews(item));
+  }
+}
+
+function refuseWhatIsNotShown() {
+  const shown = onScreen.decides?.split("|")[0] ?? "this image";
+  toast(`Not recorded: the page had moved on from ${shown}. Look again, then decide.`, "error");
+  render();
+}
+
 function decide(kind: "approve" | "comment") {
   const item = currentItem();
+  if (onScreen.decides !== (item && reviewKey(item))) return refuseWhatIsNotShown();
   if (!item) return;
   const settled = (state.review?.approved ?? []).some((i) => i.asset === item.asset && i.round === item.round);
   if (kind === "approve" && (settled || (state.pending?.asset === item.asset && state.pending.round === item.round)))
     return;
-  const body: Record<string, unknown> = { asset: item.asset, round: item.round, decision: kind };
+  const body: Record<string, unknown> = {
+    asset: item.asset,
+    round: item.round,
+    decision: kind,
+    seen: onScreen.seen.get(reviewKey(item)),
+  };
   if (kind === "comment") {
     const text = draft().text.trim();
     const unknown = viewTags(text).filter((t) => !Object.keys(item.views).includes(t));
@@ -2975,7 +3047,9 @@ function stepInboxItem(delta: number) {
   const listed = listedInInbox();
   if (!listed) return;
   const queue = gateQueue(listed);
-  const next = queue[Math.min(Math.max(queue.indexOf(listed.item) + delta, 0), queue.length - 1)];
+  const shown = queue.indexOf(listed.item);
+  const at = shown < 0 ? placeOfNewer(queue, listed.item) - (delta > 0 ? 1 : 0) : shown;
+  const next = queue[Math.min(Math.max(at + delta, 0), queue.length - 1)];
   if (next && next !== listed.item) pickInInbox(next);
 }
 
@@ -2992,10 +3066,13 @@ async function pickInReview(holder: HTMLElement, clicked?: HTMLElement) {
   }
 }
 
+const placeOfNewer = (queue: InboxItem[], item: InboxItem) =>
+  queue.findIndex((each) => decisionOf(each) === decisionOf(item));
+
 function neighbourOf(listed: Listed): InboxItem | undefined {
   const queue = gateQueue(listed);
   const at = queue.indexOf(listed.item);
-  return queue[at + 1] ?? queue[at - 1];
+  return at < 0 ? (queue[placeOfNewer(queue, listed.item)] ?? queue[0]) : (queue[at + 1] ?? queue[at - 1]);
 }
 
 function forgetEmptyLists() {
@@ -3005,16 +3082,18 @@ function forgetEmptyLists() {
 
 const imageCount = (n: number) => `${n} ${n === 1 ? "image" : "images"}`;
 
+const namedImage = (item: InboxItem) => (isReplacedImage(item) ? `${item.asset}: ${replacedText(item)}` : item.asset);
+
 function heldText(images: HeldImage[]): string {
   const [first] = images;
-  const what = images.length === 1 ? first.item.asset : imageCount(images.length);
+  const what = images.length === 1 ? namedImage(first.item) : imageCount(images.length);
   if (first.decision === "redo") return `Redo asked for ${what}`;
   return images.every(({ decision }) => decision === "qa-passed") ? `QA passed for ${what}` : `Approved ${what}`;
 }
 
 function bulkBody(images: HeldImage[], comment: string): string {
-  const groups = new Map<string, object & { assets: string[] }>();
-  for (const { item, decision, seed, try: picked } of images) {
+  const groups = new Map<string, object & { assets: string[]; seen: Record<string, string[] | undefined> }>();
+  for (const { item, decision, seed, try: picked, seen } of images) {
     const shared = {
       decision,
       round: item.round,
@@ -3023,8 +3102,9 @@ function bulkBody(images: HeldImage[], comment: string): string {
       ...(picked === undefined ? {} : { try: picked }),
     };
     const key = JSON.stringify(shared);
-    const group = groups.get(key) ?? { ...shared, assets: [] };
+    const group = groups.get(key) ?? { ...shared, assets: [], seen: {} };
     group.assets.push(item.asset);
+    group.seen[item.asset] = seen;
     groups.set(key, group);
   }
   return JSON.stringify({ groups: [...groups.values()], comment });
@@ -3038,7 +3118,11 @@ function survivesLeaving(): boolean {
   return sending.reduce((sum, bytes) => sum + bytes, 0) <= MOST_BYTES_SENT_ON_LEAVING;
 }
 
-function hold(images: HeldImage[], comment: string, from: Held["from"], search: string): boolean {
+function hold(decided: HeldImage[], comment: string, from: Held["from"], search: string): boolean {
+  const images = decided.map((image) => ({
+    ...image,
+    seen: image.seen ?? onScreen.seen.get(tileKey(image.item)) ?? [],
+  }));
   if (bytesOf(images, comment) > MOST_BYTES_SENT_ON_LEAVING) {
     toast("This decision is too large to send at once: select fewer images or shorten the note.", "error");
     return false;
@@ -3058,12 +3142,14 @@ function undoHeld() {
   state.held = undefined;
   if (held.from === "grid" && !state.gridNote) selectAgain(held, held.images);
   if (route() === "inbox") history.replaceState(null, "", `${location.pathname}${held.search}`);
+  const [undone] = held.images;
+  if (held.from === "one" && undone) state.inboxAt = tileKey(undone.item);
   announcer.textContent = "Undone.";
   render();
 }
 
 function selectAgain(held: Held, images: HeldImage[]) {
-  state.gridSelected = new Set(images.map(({ item }) => tileKey(item)));
+  state.gridSelected = new Map(images.map(({ item, seen = [] }) => [tileKey(item), seen]));
   state.gridNote = held.note;
   document.getElementById("grid-note")?.blur();
 }
@@ -3080,13 +3166,18 @@ function rememberUnconfirmed(images: HeldImage[]): string {
   return key;
 }
 
+const undecidedIn = (inbox: Inbox | undefined): InboxItem[] => [
+  ...(inbox?.groups ?? []).flatMap(({ items }) => items),
+  ...(inbox?.replaced ?? []),
+];
+
 async function reportUnconfirmed() {
   const kept = Object.keys(localStorage).filter((key) => key.startsWith(UNCONFIRMED_KEY));
   if (!kept.length) return;
   const sent = kept.flatMap((key) => JSON.parse(localStorage.getItem(key) ?? "[]") as string[]);
-  const { groups } = await getJson<Inbox>("/api/inbox?settled=1");
+  const inbox = await getJson<Inbox>("/api/inbox?settled=1");
   for (const key of kept) localStorage.removeItem(key);
-  const waiting = new Set(groups.flatMap(({ items }) => items.map(tileKey)));
+  const waiting = new Set(undecidedIn(inbox).map(tileKey));
   const lost = sent.filter((key) => waiting.has(key)).length;
   if (lost) toastNotRecorded(lost, sent.length, "the page closed before the dashboard answered");
 }
@@ -3110,7 +3201,7 @@ async function sendHeld({ images, comment }: Held): Promise<NotRecorded[]> {
   const allFailed = (error: string): NotRecorded[] =>
     images.map(({ item: { asset, round, stage } }) => ({ asset, round, stage, error }));
   try {
-    const res = await fetch(`${BASE}/api/stage-reviews/bulk`, {
+    const res = await post(`${BASE}/api/stage-reviews/bulk`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: bulkBody(images, comment),
@@ -3146,7 +3237,7 @@ async function writeHeld() {
   const unknown = unanswered && !refreshed;
   if (!unknown) localStorage.removeItem(unconfirmed);
   forgetEmptyLists();
-  const waiting = new Set((state.inbox?.groups ?? []).flatMap(({ items }) => items.map(tileKey)));
+  const waiting = new Set(undecidedIn(state.inbox).map(tileKey));
   const failed = answered.filter((image) => !image.unanswered || waiting.has(tileKey(image)));
   if (failed.length) {
     const lost = new Set(failed.map(tileKey));
@@ -3165,6 +3256,7 @@ async function writeHeld() {
 function leaveInbox(items: InboxItem[]) {
   const gone = new Set(items.map(tileKey));
   for (const group of state.inbox?.groups ?? []) group.items = group.items.filter((item) => !gone.has(tileKey(item)));
+  if (state.inbox) state.inbox.replaced = state.inbox.replaced.filter((item) => !gone.has(tileKey(item)));
 }
 
 async function refreshReview() {
@@ -3190,8 +3282,10 @@ function decideShown(image: Omit<HeldImage, "label">, comment = "") {
 
 async function decideStep(holder: HTMLElement, action: string) {
   const listed = listedInInbox();
-  if (!listed || state.asking || holder.dataset.asset !== listed.item.asset) return;
+  if (state.asking) return;
+  if (!listed || holder.dataset.asset !== listed.item.asset) return refuseWhatIsNotShown();
   const key = holder.dataset.step ?? "";
+  const seen = onScreen.seen.get(tileKey(listed.item));
   const item = { ...listed.item, round: holder.dataset.round ?? "", stage: holder.dataset.stage ?? "" };
   const comment = (state.stepNotes[key] ?? "").trim();
   if (action !== "step-redo") {
@@ -3210,7 +3304,7 @@ async function decideStep(holder: HTMLElement, action: string) {
     ),
   );
   if (!confirmed) return;
-  if (listedInInbox()?.item.asset === item.asset) return decideShown({ item, decision: "redo" }, comment);
+  if (listedInInbox()?.item.asset === item.asset) return decideShown({ item, decision: "redo", seen }, comment);
   toast(`Not recorded: ${item.asset} no longer waits here.`, "error");
 }
 
@@ -3231,11 +3325,17 @@ function selectedInGrid(): Listed[] {
   return waitingItems().filter(({ item, label }) => label === listed?.label && state.gridSelected.has(tileKey(item)));
 }
 
-function decideSelected(decision: "approved" | "redo", comment = "") {
-  const images = selectedInGrid().map(
+function decideSelected(
+  decision: "approved" | "redo",
+  comment = "",
+  selected = selectedInGrid(),
+  seen = state.gridSelected,
+) {
+  const images = selected.map(
     ({ item, label }): HeldImage => ({
       item,
       label,
+      seen: seen.get(tileKey(item)),
       decision: decision === "approved" && item.gate === "qa" ? "qa-passed" : decision,
     }),
   );
@@ -3256,7 +3356,15 @@ async function redoSelected() {
     render();
     return document.getElementById("grid-note")?.focus();
   }
-  if (await askOnce(() => confirmRedo(selectedInGrid(), comment))) decideSelected("redo", comment);
+  const seen = new Map(state.gridSelected);
+  const selected = selectedInGrid();
+  if (!(await askOnce(() => confirmRedo(selected, comment)))) return;
+  const waiting = new Set(waitingItems().map(({ item }) => tileKey(item)));
+  const stillWaits = ({ item }: Listed) => waiting.has(tileKey(item));
+  const gone = selected.filter((image) => !stillWaits(image)).map(({ item }) => item.asset);
+  if (gone.length)
+    toast(`Not recorded: ${gone.join(", ")} no longer ${gone.length === 1 ? "waits" : "wait"} here.`, "error");
+  decideSelected("redo", comment, selected.filter(stillWaits), seen);
 }
 
 async function confirmRedo(images: Listed[], comment: string): Promise<boolean> {
@@ -3274,13 +3382,14 @@ async function confirmRedo(images: Listed[], comment: string): Promise<boolean> 
   return Boolean(await choose(question, "Ask for a redo"));
 }
 
+const selectShown = (key: string) => state.gridSelected.set(key, onScreen.seen.get(key) ?? []);
+
 function toggleTile(key: string, extend: boolean) {
   const keys = waitingInList().map(tileKey);
   const from = keys.indexOf(state.gridAnchor ?? "");
   const to = keys.indexOf(key);
-  if (extend && from >= 0)
-    for (const each of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) state.gridSelected.add(each);
-  else if (!state.gridSelected.delete(key)) state.gridSelected.add(key);
+  if (extend && from >= 0) for (const each of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) selectShown(each);
+  else if (!state.gridSelected.delete(key)) selectShown(key);
   state.gridAnchor = key;
   render();
 }
@@ -3292,6 +3401,7 @@ function clearSelection() {
 }
 
 function showList(label: string | undefined, list: ReviewList = "waiting") {
+  state.inboxAt = undefined;
   const params = new URLSearchParams(label ? { list: label } : {});
   const isEmpty = !waitingItems().some((listed) => listed.label === label);
   if (label && (list !== "waiting" || isEmpty)) params.set("show", list);
@@ -3306,6 +3416,8 @@ async function redoDecided(key: string) {
     .find((each) => tileKey(each) === key);
   if (!image || state.asking) return;
   const { asset, round, stage } = image;
+  const shown = onScreen.seen.get(key);
+  const seen = shown?.length ? shown : undefined;
   const comment = (state.stepNotes[key] ?? "").trim();
   if (state.redoOf !== key || !comment) {
     state.redoOf = key;
@@ -3317,10 +3429,10 @@ async function redoDecided(key: string) {
   void writeHeld();
   state.asking = true;
   try {
-    const res = await fetch(`${BASE}/api/stage-reviews`, {
+    const res = await post(`${BASE}/api/stage-reviews`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ asset, round, stage, decision: "redo", comment }),
+      body: JSON.stringify({ asset, round, stage, decision: "redo", comment, seen }),
     });
     const answer = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(answer.error ?? `${res.status}`);
@@ -3344,12 +3456,16 @@ function chooseMode(mode: ReviewMode) {
 
 function moveOnFrom(decided: InboxItem, next: InboxItem | undefined) {
   if (route() !== "inbox") return render();
+  state.inboxAt = undefined;
   const params = filters();
-  const stillWaits = waitingItems().some(({ item }) => decisionOf(item) === decisionOf(decided));
+  const stillWaits =
+    decided.why === undefined && waitingItems().some(({ item }) => decisionOf(item) === decisionOf(decided));
   if (!stillWaits) {
-    params.delete("asset");
-    params.delete("batch");
-    if (next) pointAt(params, next);
+    for (const opened of ["asset", "batch", "stage"]) params.delete(opened);
+    if (next) {
+      state.inboxAt = tileKey(next);
+      pointAt(params, next);
+    }
     history.replaceState(null, "", `${location.pathname}${params.size ? `?${params}` : ""}`);
   }
   state.inboxView = 0;
@@ -3442,12 +3558,6 @@ document.addEventListener(
   (event) => {
     if (event.target instanceof HTMLDetailsElement && event.target.classList.contains("provenance"))
       state.provenanceOpen = event.target.open;
-    if (
-      event.target instanceof HTMLDetailsElement &&
-      event.target.classList.contains("switcher") &&
-      event.target.open !== state.switcherOpen
-    )
-      toggleSwitcher(event.target.open);
   },
   true,
 );
@@ -3527,6 +3637,7 @@ document.addEventListener("click", (event) => {
     case "inbox-approve-images":
     case "inbox-redo-images": {
       const listed = listedInInbox();
+      if (onScreen.decides !== (listed && tileKey(listed.item))) return refuseWhatIsNotShown();
       const item = listed && imageItem(listed);
       if (!item) return toast("These views are not in the review list yet. Reload the page.", "error");
       if (action === "inbox-approve-images")
@@ -3607,7 +3718,7 @@ document.addEventListener("click", (event) => {
     case "grid-tile":
       return toggleTile(target.closest<HTMLElement>("[data-key]")?.dataset.key ?? "", event.shiftKey);
     case "grid-all":
-      for (const item of waitingInList()) state.gridSelected.add(tileKey(item));
+      for (const item of waitingInList()) selectShown(tileKey(item));
       return render();
     case "grid-clear":
       return clearSelection();
@@ -3954,6 +4065,7 @@ function rememberFold(fold: HTMLDetailsElement, isOpen: boolean) {
   if (name === "fullAnswer") state.fullAnswersOpen[isOpen ? "add" : "delete"](batch);
   if (name === "styleEditOpen") state.styleEditOpen = isOpen;
   if (keepOpen) state.openFolds[isOpen ? "add" : "delete"](keepOpen);
+  if (fold.matches(".switcher") && isOpen !== state.switcherOpen) toggleSwitcher(isOpen);
 }
 
 document.addEventListener(
@@ -3990,18 +4102,37 @@ window.addEventListener("pagehide", flushPending);
 window.addEventListener("pagehide", () => void writeHeld());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void writeHeld();
+  if (!document.hidden && isAway && !liveSource) connect();
+  if (document.hidden && liveSource) leave();
 });
 
+const whatIsCounted = ({ counts, reviewDigest }: Summary) => JSON.stringify([counts, reviewDigest]);
+
 let liveSource: EventSource | undefined;
-window.addEventListener("pagehide", () => liveSource?.close());
+let isAway = false;
+window.addEventListener("pagehide", leave);
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
-  connect();
+  if (!liveSource) connect();
   render();
 });
 
-function connect() {
+function disconnect() {
   liveSource?.close();
+  liveSource = undefined;
+}
+
+function leave() {
+  disconnect();
+  isAway = true;
+}
+
+function connect() {
+  disconnect();
+  if (document.hidden) {
+    isAway = true;
+    return;
+  }
   const source = new EventSource(`${BASE}/events`);
   liveSource = source;
   source.addEventListener("update", (event) => {
@@ -4015,20 +4146,24 @@ function connect() {
       state.monitor !== undefined && JSON.stringify(state.monitor.latest) !== JSON.stringify(monitor.latest);
     newestPipeline = pipelineVersion;
     state.device = device;
-    const before = state.summary?.counts;
+    const before = state.summary && whatIsCounted(state.summary);
+    if (JSON.stringify(state.summary) !== JSON.stringify(summary)) forgetReads();
     state.summary = summary;
     state.monitor = monitor;
     state.live = true;
     state.lastUpdate = Date.now();
-    const changed = before
-      ? JSON.stringify(before) !== JSON.stringify(summary.counts)
-      : !pageLoaded && loadsInFlight === 0;
+    const composing = document.activeElement instanceof HTMLTextAreaElement;
+    const cameBack = isAway && !composing;
+    isAway &&= composing;
+    const changed = cameBack || (before ? before !== whatIsCounted(summary) : !pageLoaded && loadsInFlight === 0);
     if (changed && route() !== "workflow") {
       const r = route();
-      const composing = document.activeElement instanceof HTMLTextAreaElement;
-      if (r === "qa") state.findings = undefined;
-      if (r === "review" && !composing) state.review = undefined;
-      load((r === "all" && !composing) || (ASSET_ROUTES.includes(r) && r !== "all")).catch(() => undefined);
+      if (r === "qa" && !cameBack) state.findings = undefined;
+      if (r === "review" && !composing && !cameBack) state.review = undefined;
+      const readsAgain = cameBack ? !inSettings(r) : ASSET_ROUTES.includes(r) && !(r === "all" && composing);
+      load(readsAgain).catch(() => {
+        isAway ||= cameBack;
+      });
     }
     void refreshWorkflow();
     if (state.switcherOpen && changed) toggleSwitcher(true);
@@ -4056,6 +4191,14 @@ function connect() {
         .catch(() => undefined);
     }
     if (!typing) render();
+  });
+  source.addEventListener("still", (event) => {
+    const { model, preview } = JSON.parse((event as MessageEvent).data) as { model: string; preview: ModelPreview };
+    for (const row of state.board?.assets ?? []) if (row.model?.model === model) row.model.preview = preview;
+    for (const { items, decided, failed } of state.inbox?.groups ?? [])
+      for (const image of [...items, ...decided, ...failed]) if (image.model === model) image.preview = preview;
+    showStill(model, preview);
+    render();
   });
   source.onopen = () => {
     if (!state.live && state.lastUpdate) announcer.textContent = "Live updates are back.";
@@ -4385,7 +4528,7 @@ async function saveProposal() {
   state.saving = true;
   render();
   try {
-    const res = await fetch(`${BASE}/api/palette/proposals`, {
+    const res = await post(`${BASE}/api/palette/proposals`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(sent),
@@ -4784,7 +4927,8 @@ function tryPicker(key: string, asset: string, run: Run, step: Step): string {
   const picked = state.stepTries[key] ?? automatic;
   const choices = tries
     .map((entry) => {
-      const silhouette = winner.outputs.find((file) => file.name === `try-${entry.try}-front.png`)?.url;
+      const front = winner.outputs.find((file) => file.name === `try-${entry.try}-front.png`);
+      const silhouette = front?.url && versioned(front.url, front.sha256);
       return `<label class="seed-choice try-choice"><input type="radio" name="try-${esc(key)}" value="${entry.try}" data-step-try="${esc(key)}" ${picked === entry.try ? "checked" : ""}>${silhouette ? `<img src="${esc(silhouette)}" alt="Front silhouette of try ${entry.try}" width="44" height="44">` : ""} Try ${entry.try} · ${Math.round(entry.score * 100)} % match${entry.try === automatic ? " · automatic" : ""}</label>`;
     })
     .join("");
@@ -4795,7 +4939,7 @@ const PREVIEW_STAGE = "preview";
 const SHAPE_STAGE = "shape";
 const DESIGN_FILE = /^design-(\d+)\.png$/;
 
-type Design = { design: string; url: string };
+type Design = { design: string; url: string; seen: string };
 type PreviewRound = { round: string; designs: StepFile[] };
 type DesignRound = { round: string; designs: Design[] };
 type PastPick = { round: string; design: number; current: boolean; started: string[] };
@@ -4803,7 +4947,7 @@ type PastPick = { round: string; design: number; current: boolean; started: stri
 const designsIn = (files: StepFile[]): Design[] =>
   files.flatMap((file) => {
     const design = DESIGN_FILE.exec(file.name)?.[1];
-    return design && file.url ? [{ design, url: file.url }] : [];
+    return design && file.url ? [{ design, url: versioned(file.url, file.sha256), seen: seenSha(file.sha256) }] : [];
   });
 
 function designRoundsOf(asset: string, run: Run, step: Step): DesignRound[] {
@@ -4844,8 +4988,8 @@ function designPicks(
   const picks = state.steps?.assets.find((a) => a.id === asset)?.picks ?? [];
   const pick =
     (round: string) =>
-    ({ design, url }: Design) =>
-      `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}, round ${esc(round)}"><button class="btn approve" data-action="step-pick" data-round="${esc(round)}" data-design="${esc(design)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
+    ({ design, url, seen }: Design) =>
+      `<figure class="design"><img loading="lazy" src="${esc(url)}" alt="Design ${esc(design)} of ${esc(asset)}, round ${esc(round)}"><button class="btn approve" data-action="step-pick" data-round="${esc(round)}" data-design="${esc(design)}" data-seen="${esc(seen)}" ${busy ? "disabled" : ""}>${icon("approve", "sm")} Pick design ${esc(design)}</button></figure>`;
   const several = rounds.length > 1;
   const groups = rounds
     .map(
@@ -4874,11 +5018,14 @@ function picksAgain(asset: string, run: Run, step: Step): boolean {
   return isPreviewGate(step) && Boolean(steps?.picks?.length) && newestPreviewRun === run;
 }
 
-const decideInReview = (asset: string, batch: string) =>
-  `<p class="mono note decide-in-review"><a href="${esc(routeHref("inbox", { asset, batch }))}" data-nav>${icon("approve", "sm")} Decide in Review</a></p>`;
+const isFirstToReview = ({ steps }: Run, step: Step) =>
+  steps.find((each) => canBeReviewed(steps, each)) === step && !step.notAsked;
+
+const decideInReview = (asset: string, run: Run, step: Step) =>
+  `<p class="mono note decide-in-review"><a href="${esc(routeHref("inbox", { asset, batch: run.batch, ...(isFirstToReview(run, step) ? {} : { stage: step.stage }) }))}" data-nav>${icon("approve", "sm")} Decide in Review</a></p>`;
 
 const stepDecision = (asset: string, run: Run, step: Step) =>
-  awaitsReview(run.steps, step) ? decideInReview(asset, run.batch) : stepActions(asset, run, step);
+  canBeReviewed(run.steps, step) ? decideInReview(asset, run, step) : stepActions(asset, run, step);
 
 function stepActions(
   asset: string,
@@ -4888,11 +5035,11 @@ function stepActions(
 ): string {
   if (state.steps?.live && step.gate === "owner" && awaitsReview(run.steps, step))
     return `<p class="mono note"><a href="${ROUTE_PATH.review}" data-nav>${icon("approve", "sm")} Approve or comment in the image review</a></p>`;
-  if (!state.steps?.runner || !(awaitsReview(run.steps, step) || picksAgain(asset, run, step))) return "";
+  if (!state.steps?.runner || !(canBeReviewed(run.steps, step) || picksAgain(asset, run, step))) return "";
   const key = `${asset}|${step.round}|${step.stage}`;
   const busy = state.stepSending === key;
   const rounds = step.stage === PREVIEW_STAGE && step.gate === "owner" ? designRoundsOf(asset, run, step) : [];
-  if (rounds.length) return designPicks(asset, rounds, step, key, busy, awaitsReview(run.steps, step));
+  if (rounds.length) return designPicks(asset, rounds, step, key, busy, canBeReviewed(run.steps, step));
   const seeds = seedsToKeep(run, step);
   const waitsForSeed = seeds.length > 0 && state.stepSeeds[key] === undefined;
   return `<div class="step-actions" data-step="${esc(key)}" data-asset="${esc(asset)}" data-round="${esc(step.round ?? "")}" data-stage="${esc(step.stage)}">
@@ -4993,7 +5140,7 @@ function stepItem(asset: string, run: Run, step: Step, index: number): string {
       ? `<p class="mono note">${icon(step.rental ? "rental" : "gpu", "sm")} ${esc(step.placement ?? "")}${step.rental ? ` · ${esc(step.rental.gpu_type)} pod ${esc(step.rental.id ?? step.rental.name)}, ${esc(step.rental.state)}, ${money(step.rental.cost)}${step.rental.forgotten ? " · forgotten" : ""}${withTransfers(step.rental.transfers)}` : ""}</p>`
       : "";
   return `<li class="step s-${step.state} kind-${step.kind}">
-    <div class="step-head">${stateChip(step.chip, { percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
+    <div class="step-head">${stateChip(step.chip, { ...(step.notAsked ? { said: step.notAsked.why } : {}), percent: stepPercent(step), ahead: step.ahead, startsIn: step.startsIn })}<b>${esc(step.kind === "gate" ? `${step.stage}: ${step.label}` : step.label)}</b>${step.round ? `<span class="mono note">${esc(step.round)}</span>` : ""}</div>
     <p class="mono note">${esc(step.detail)}${when ? ` · ${esc(when)}` : ""}</p>
     ${where}${progressBlock(step, group)}
     ${step.error ? `<p class="alert">${icon("alert", "sm")} ${esc(step.error)}</p>` : ""}${nextForFailed(asset, run, step)}
@@ -5572,7 +5719,9 @@ function inBatch(listed: { item: InboxItem; label: string }, batch: string | und
     batch === undefined
       ? undefined
       : state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === batch);
-  const gate = run?.steps.find((s) => awaitsReview(run.steps, s));
+  if (item.batch === batch && run?.steps.some((s) => s.stage === item.stage && canBeReviewed(run.steps, s)))
+    return listed;
+  const gate = run?.steps.find((s) => canBeReviewed(run.steps, s));
   if (!run || !gate || (gate.stage === item.stage && run.batch === item.batch)) return listed;
   return {
     item: { ...item, batch: run.batch, stage: gate.stage, round: gate.round ?? run.round },
@@ -5589,7 +5738,7 @@ function inboxDetail(item: InboxItem, label: string): string {
   if (item.stage === IMAGE_REVIEW_STAGE)
     return `${top}${sources}<p>Its drawn views wait for your approval or a comment.</p><div class="rv-dock"><div class="rv-decide"><button type="button" class="btn approve" data-action="inbox-approve-images">${icon("approve", "sm")} Approve</button><button type="button" class="btn reject" data-action="inbox-redo-images">${icon("comment", "sm")} Ask for a redo</button></div></div>`;
   const run = state.steps?.assets.find((a) => a.id === item.asset)?.runs.find((r) => r.batch === item.batch);
-  const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && awaitsReview(run.steps, s));
+  const step = run?.steps.find((s) => s.kind === "gate" && s.stage === item.stage && canBeReviewed(run.steps, s));
   if (!run || !step)
     return `${top}${sources}${state.steps?.runner === false ? approveWithoutRunner : waitingFor("review", "Loading…")}`;
   const next = run.steps.find((s) => s.kind === "stage" && s.stage !== item.stage && s.state !== "done");
@@ -5621,7 +5770,7 @@ const caughtUp = (sentence = "Nothing waits for you: a decision lands here when 
 
 const IMAGE_REVIEW_STAGE = "image review";
 
-type Picture = { view: string; url: string; path: string };
+type Picture = { view: string; url: string; path: string; sha: string };
 type Source = "earlier" | "subject";
 type Listed = { item: InboxItem; label: string };
 
@@ -5630,6 +5779,26 @@ function outputsToDecide(item: InboxItem): StepFile[] {
   return run?.steps.find((s) => s.kind === "stage" && s.stage === item.stage)?.outputs ?? [];
 }
 
+const shasOfViews = ({ views }: ReviewItem) => Object.values(views).map(({ sha }) => seenSha(sha));
+
+function shasToDecide(item: InboxItem): string[] {
+  if (item.stage !== IMAGE_REVIEW_STAGE) return outputsToDecide(item).map(({ sha256 }) => seenSha(sha256));
+  const drawn = viewsToDecide(item);
+  return drawn ? shasOfViews(drawn) : [];
+}
+
+const shasOfRound = ({ asset, round, stage }: DecidedImage) =>
+  (state.steps?.assets.find(({ id }) => id === asset)?.runs ?? [])
+    .flatMap(({ steps }) => steps)
+    .filter((step) => step.kind === "stage" && step.stage === stage && step.round === round)
+    .slice(-1)
+    .flatMap(({ outputs }) => outputs.map(({ sha256 }) => seenSha(sha256)));
+
+const viewsToDecide = (item: InboxItem) =>
+  [...(state.review?.toReview ?? []), ...(state.review?.rigPose ?? [])].find(
+    (i) => i.asset === item.asset && i.round === item.round,
+  );
+
 const modelToDecide = (item: InboxItem) => outputsToDecide(item).findLast(isShownModel);
 
 const turntableSlot = (url: string, asset: string, className: string) =>
@@ -5637,14 +5806,21 @@ const turntableSlot = (url: string, asset: string, className: string) =>
 
 function inboxPictures(item: InboxItem): Picture[] {
   if (item.stage === IMAGE_REVIEW_STAGE) {
-    const drawn = [...(state.review?.toReview ?? []), ...(state.review?.rigPose ?? [])].find(
-      (i) => i.asset === item.asset && i.round === item.round,
-    );
-    return Object.entries(drawn?.views ?? {}).map(([view, file]) => ({ view, url: img(file.path), path: file.path }));
+    return Object.entries(viewsToDecide(item)?.views ?? {}).map(([view, { path, sha }]) => ({
+      view,
+      url: versioned(img(path), sha),
+      path,
+      sha,
+    }));
   }
   return outputsToDecide(item)
     .filter((file) => file.media === "image" && file.url)
-    .map((file) => ({ view: file.name.replace(/\.[^.]+$/, ""), url: file.url, path: file.path }));
+    .map((file) => ({
+      view: file.name.replace(/\.[^.]+$/, ""),
+      url: versioned(file.url, file.sha256),
+      path: file.path,
+      sha: file.sha256,
+    }));
 }
 
 function reviewType(): ResultType | undefined {
@@ -5678,7 +5854,7 @@ const decisionOf = ({ asset, type }: Pick<InboxItem, "asset" | "type">) => `${as
 function waitingItems(): Listed[] {
   const decided = new Set(
     [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
-      images.map(({ item }) => decisionOf(item)),
+      images.filter(({ item }) => item.why === undefined).map(({ item }) => decisionOf(item)),
     ),
   );
   const waits = ({ asset, type, round }: InboxItem) =>
@@ -5686,12 +5862,50 @@ function waitingItems(): Listed[] {
   return inboxGroups().flatMap((g) => g.items.filter(waits).map((item) => ({ item, label: g.label })));
 }
 
+function replacedItems(): (InboxItem & ReplacedImage)[] {
+  const deciding = new Set(
+    [...state.writing, ...(state.held ? [state.held] : [])].flatMap(({ images }) =>
+      images.map(({ item }) => tileKey(item)),
+    ),
+  );
+  const type = reviewType();
+  return (state.inbox?.replaced ?? []).filter((item) => !deciding.has(tileKey(item)) && (!type || item.type === type));
+}
+
+const listedReplaced = (item: InboxItem): Listed => ({
+  item,
+  label: state.inbox?.labels[item.stage] ?? item.stage,
+});
+
+function stillShown(items: Listed[]): Listed | undefined {
+  const params = filters();
+  const [asset, batch, stage, list] = ["asset", "batch", "stage", "list"].map((key) => params.get(key));
+  return [...items, ...replacedItems().map(listedReplaced)].find(
+    ({ item, label }) =>
+      tileKey(item) === state.inboxAt &&
+      (asset === null || asset === item.asset) &&
+      (batch === null || batch === item.batch) &&
+      (stage === null || stage === item.stage) &&
+      (asset !== null || list === null || list === label),
+  );
+}
+
 function listedInInbox(): Listed | undefined {
   const items = waitingItems();
+  const shown = stillShown(items);
+  if (shown) return shown;
   const asked = filters().get("asset");
   if (asked !== null) {
     const own = items.filter(({ item }) => item.asset === asked);
-    return own.find(({ item }) => item.batch === filters().get("batch")) ?? own[0];
+    const batch = filters().get("batch");
+    const stage = filters().get("stage");
+    const replaced = replacedItems().find(
+      (item) => item.asset === asked && item.batch === batch && (stage === null || item.stage === stage),
+    );
+    const named = own.find(({ item }) => item.batch === batch && item.stage === stage);
+    if (named) return named;
+    if (stage !== null && replaced) return listedReplaced(replaced);
+    return own.find(({ item }) => item.batch === batch) ?? (replaced ? listedReplaced(replaced) : own[0]);
   }
   return items.find(({ label }) => label === filters().get("list")) ?? items[0];
 }
@@ -5785,14 +5999,24 @@ const sizeSwitch = () =>
 
 const GRID_KEYS = `<p class="rv-keys note">Click to select · <kbd>Shift</kbd> click for a range · <kbd>Enter</kbd> opens one · <kbd>A</kbd> approve · <kbd>R</kbd> ask for a redo · <kbd>Z</kbd> undo · <kbd>Esc</kbd> clear · <kbd>G</kbd> one by one</p>`;
 
+function previewToDecide(item: InboxItem): ModelPreview | undefined {
+  const { preview } = item;
+  if (!preview?.address) return preview;
+  return { ...preview, address: withVersion(preview.address, shasToDecide(item).join(".")) };
+}
+
 function tilePicture(item: InboxItem): TilePicture | undefined {
+  const preview = previewToDecide(item);
+  if (preview) {
+    const { address, shows, says } = preview;
+    const sizes = address ? { large: address.replace("w=160", "w=320"), inGame: address } : null;
+    return { sizes, shows, says };
+  }
   const picture = inboxPictures(item)[0];
   if (!picture) return undefined;
   const hasThumbnail = picture.path.endsWith(".png");
-  return {
-    large: hasThumbnail ? small(picture.path, 320) : picture.url,
-    inGame: hasThumbnail ? small(picture.path, 160) : picture.url,
-  };
+  const at = (width: 160 | 320) => (hasThumbnail ? versioned(small(picture.path, width), picture.sha) : picture.url);
+  return { sizes: { large: at(320), inGame: at(160) } };
 }
 
 function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
@@ -5800,11 +6024,14 @@ function showGrid(kept: { focus: HTMLElement | undefined; scroll: number }) {
   if (!slot) return;
   const queue = waitingInList();
   const items = new Map(queue.map((item) => [tileKey(item), item]));
-  for (const key of state.gridSelected) if (!items.has(key)) state.gridSelected.delete(key);
+  for (const [key, seen] of state.gridSelected) {
+    const item = items.get(key);
+    if (!item || seen.join() !== shasToDecide(item).join()) state.gridSelected.delete(key);
+  }
   const pictureOf = (key: string) => tilePicture(items.get(key) as InboxItem);
   dockGrid(
     slot,
-    queue.map((item) => ({ key: tileKey(item), asset: item.asset })),
+    queue.map((item) => ({ key: tileKey(item), asset: item.asset, when: clock(item.at ?? undefined) })),
     state.gridSelected,
     pictureOf,
     kept,
@@ -5846,10 +6073,12 @@ function reviewHead(label: string, list: ReviewList, tools = ""): string {
   return `${head(`${countsLine(label, counts)}${gateTabs(label)}${tools}${progressBar(counts)}`)}<div class="rv-switches">${reviewTypes()}${listSwitch(list, counts)}</div>`;
 }
 
-const rowPicture = (path: string | null) =>
-  path
-    ? `<img loading="lazy" src="${esc(path.endsWith(".png") ? small(path, 160) : img(path))}" alt="">`
-    : icon("review");
+const rowPicture = (path: string | null, preview?: ModelPreview) =>
+  preview
+    ? modelPicture(preview, icon("prop"))
+    : path
+      ? `<img loading="lazy" src="${esc(path.endsWith(".png") ? small(path, 160) : img(path))}" alt="">`
+      : icon("review");
 
 function decidedActions(image: DecidedImage, key: string): string {
   if (image.decision === "redo") return "";
@@ -5865,7 +6094,7 @@ function decidedList(images: DecidedImage[]): string[] {
     const key = tileKey(image);
     const asks = state.redoOf === key && image.decision !== "redo";
     return decidedRow(image, {
-      picture: rowPicture(image.picture),
+      picture: rowPicture(image.picture, image.preview),
       when: clock(image.at),
       actions: decidedActions(image, key),
       note: asks ? redoNote(key, image, state.stepNotes[key] ?? "") : "",
@@ -5898,7 +6127,7 @@ function failedList(images: FailedImage[]): string[] {
     const run = state.steps?.assets.find(({ id }) => id === image.asset)?.runs.find((r) => r.batch === image.batch);
     const made = run?.steps.find((step) => step.kind === "stage" && step.stage === image.stage);
     const picture = made?.outputs.find(({ media }) => media === "image")?.path ?? null;
-    return failedRow(image, { picture: rowPicture(picture), ...failedNext(image) });
+    return failedRow(image, { picture: rowPicture(picture, image.preview), ...failedNext(image) });
   });
 }
 
@@ -5963,7 +6192,7 @@ function stagePicture(item: InboxItem, pictures: Picture[]): string {
   if (!shown && !other) return icon("review");
   const label = other
     ? `${source === "earlier" ? `Earlier round ${item.earlier?.round}` : "Subject"}, not the image to decide`
-    : `${shown?.view} · round ${item.round}`;
+    : [shown?.view, `round ${item.round}`, ...(item.at ? [clock(item.at)] : [])].join(" · ");
   lightboxGroups.inbox = other
     ? [{ src: fileUrl(other), label: `${item.asset} · ${label}` }]
     : pictures.map(({ url, view }) => ({ src: url, label: `${item.asset} · round ${item.round} · ${view}` }));
@@ -5990,7 +6219,7 @@ function inboxStage(item: InboxItem, pictures: Picture[]): string {
       ? `<button type="button" class="btn rv-model" data-action="inbox-model">${icon("prop", "sm")} Turn the 3D model</button>`
       : "";
   if (model)
-    return `<div class="rv-stage rv-turns">${turntableSlot(model.url, item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div></div>
+    return `<div class="rv-stage rv-turns">${turntableSlot(versioned(model.url, model.sha256), item.asset, "rv-turntable")}<div class="rv-shown">${comparedWith(item) ? stagePicture(item, pictures) : ""}</div></div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
   return `<div class="rv-stage" data-swipe="inbox"><div class="rv-shown">${stagePicture(item, pictures)}</div>${modelButton}</div>
     ${others ? `<div class="rv-others">${others}</div>` : ""}${dots}`;
@@ -6025,7 +6254,14 @@ function inboxFilm(listed: Listed, queue: InboxItem[]): string {
   return `<div class="rv-film" data-keep-scroll="film" data-gate-stage="${esc(listed.item.stage)}">${queue
     .map((item) => {
       const [picture] = inboxPictures(item);
-      return `<button type="button" class="inbox-item" data-keep="film:${esc(tileKey(item))}" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(item.asset)}">${picture ? `<img loading="lazy" src="${esc(thumbnailOf(picture.path))}" alt="">` : icon("review")}</button>`;
+      const preview = previewToDecide(item);
+      const says = preview?.says ? `: ${preview.says}` : "";
+      const inside = preview
+        ? `${modelPicture(preview, icon("prop"))}${preview.shows === "picture" ? `<span class="film-says" aria-hidden="true">picture</span>` : ""}`
+        : picture
+          ? `<img loading="lazy" src="${esc(versioned(thumbnailOf(picture.path), picture.sha))}" alt="">`
+          : icon("review");
+      return `<button type="button" class="inbox-item" data-keep="film:${esc(tileKey(item))}" data-action="inbox-pick" data-asset="${esc(item.asset)}" data-key="${esc(tileKey(item))}" aria-pressed="${item === listed.item}" aria-label="${esc(`${item.asset}${says}`)}">${inside}</button>`;
     })
     .join("")}</div>${ONE_BY_ONE_KEYS}`;
 }
@@ -6043,38 +6279,69 @@ function keepCurrentInFilm() {
 const sizeText = ({ type, width, height }: InboxItem) =>
   type === "2d" && width && height ? ` · ${width} × ${height} px` : "";
 
+const REPLACED_LIST = "replaced";
+const typeAsked = (): { type?: ResultType } => {
+  const type = reviewType();
+  return type ? { type } : {};
+};
+const leftOut = () => leftOutLine(replacedItems().length, routeHref("inbox", { show: REPLACED_LIST, ...typeAsked() }));
+
+function replacedList(): string {
+  const rows = replacedItems().map((item) =>
+    replacedRow(item, {
+      picture: rowPicture(inboxPictures(item)[0]?.path ?? null, item.preview),
+      when: clock(item.at ?? undefined),
+      open: routeHref("inbox", { asset: item.asset, batch: item.batch, stage: item.stage }),
+    }),
+  );
+  const back = `<a class="btn ghost" data-nav href="${esc(routeHref("inbox", typeAsked()))}">${icon("back")} Back to the queue</a>`;
+  const count = `<p class="rv-counts">${rows.length} replaced ${rows.length === 1 ? "version" : "versions"}, newest first. None is approved or rejected.</p>`;
+  return `${head(count)}<div class="rv-switches">${reviewTypes()}${back}</div>${rows.length ? listRows("Replaced versions", rows) : ""}`;
+}
+
 function inboxView(): string {
   if (!state.inbox) return `${head()}${waitingFor("review", "Loading the inbox…")}`;
   const label = shownLabel();
   const list = shownList();
-  if (!label) return `${head()}${caughtUp()}`;
+  if (filters().get("show") === REPLACED_LIST) return replacedList();
+  if (!label) return `${head()}${leftOut()}${caughtUp()}`;
   if (list !== "waiting") return `${reviewHead(label, list)}${settledList(label, list)}`;
   const type = reviewType();
-  if (!waitingItems().length && !filters().has("show"))
-    return `${reviewHead(label, list)}${type ? nothingIn(list, TYPE_LABEL[type]) : caughtUp()}`;
+  if (!listedInInbox() && !waitingItems().length && !filters().has("show"))
+    return `${reviewHead(label, list)}${leftOut()}${type ? nothingIn(list, TYPE_LABEL[type]) : caughtUp()}`;
   if (filters().has("show") && !waitingItems().some((each) => each.label === label))
-    return `${reviewHead(label, list)}${nothingIn(list, label)}`;
+    return `${reviewHead(label, list)}${leftOut()}${nothingIn(list, label)}`;
   const asked = filters().get("asset");
   const listed = listedInInbox();
   const picked = listed && inBatch(listed, filters().get("batch") ?? undefined);
   if (!listed || !picked)
-    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided, or an agent decides its gate.</p>${settledLinks(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
+    return `${head()}<section class="inbox-missing panel" aria-label="Decision"><p>${esc(asked ?? "")} waits on no one here: it was decided.</p>${settledLinks(asked)}<a class="btn" data-nav href="${ROUTE_PATH.inbox}">Show what waits</a></section>`;
+  state.inboxAt = tileKey(listed.item);
   const queue = gateQueue(listed);
   const offersGrid = canShowGrid(queue);
   const mode = offersGrid ? reviewMode(listed, queue) : "one";
-  const top = reviewHead(label, list, offersGrid ? modeSwitch(mode) : "");
-  const agentNote = `<p class="inbox-agent-note note">Gates an agent decides never show here. Who decides is a setting of each gate stage on the <a data-nav href="${ROUTE_PATH.workflow}">Pipeline</a> page.</p>`;
+  const top = `${reviewHead(label, list, offersGrid ? modeSwitch(mode) : "")}${leftOut()}`;
+  if (mode === "grid" && isReplacedImage(listed.item)) {
+    state.inboxAt = undefined;
+    return inboxView();
+  }
   if (mode === "grid")
     return state.steps
-      ? `${top}<div class="rv-grid-tools">${sizeSwitch()}${GRID_KEYS}</div><div data-grid style="--in-game: ${inGameSize()}px"></div>${agentNote}`
+      ? `${top}<div class="rv-grid-tools">${sizeSwitch()}${GRID_KEYS}</div><div data-grid style="--in-game: ${inGameSize()}px"></div>`
       : `${top}${waitingFor("review", "Loading the images…")}`;
   const pictures = inboxPictures(picked.item);
   return `${top}<div class="rv">
     ${inboxStage(picked.item, pictures)}
-    <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}"><p class="note rv-count">${queue.indexOf(listed.item) + 1} of ${queue.length}${sizeText(picked.item)}</p>${inboxDetail(picked.item, picked.label)}</section>
-  </div>${inboxFilm(listed, queue)}
-  ${agentNote}`;
+    <section class="inbox-detail" aria-label="Decision" data-batch="${esc(picked.item.batch)}">${placeInQueue(listed.item, queue)}${inboxDetail(picked.item, picked.label)}</section>
+  </div>${inboxFilm(listed, queue)}`;
 }
+
+function placeInQueue(item: InboxItem, queue: InboxItem[]): string {
+  if (isReplacedImage(item)) return replacedNote(item);
+  return `<p class="note rv-count">${queue.indexOf(item) + 1} of ${queue.length}${sizeText(item)}</p>`;
+}
+
+const isReplacedImage = (item: InboxItem): item is InboxItem & ReplacedImage => item.why !== undefined;
 
 function whatIsShown({ paths }: Track, assets: number): string {
   const lengths = paths.flatMap(({ steps }) => steps.length || []);
@@ -6108,7 +6375,7 @@ async function askWithEstimate(
   ok: string,
   more = "",
 ): Promise<HTMLFormElement | undefined> {
-  const res = await fetch(`${BASE}/api/estimate?${new URLSearchParams(query)}`);
+  const res = await readShared(`${BASE}/api/estimate?${new URLSearchParams(query)}`);
   const found = (await res.json().catch(() => ({}))) as RunEstimate | null | { error?: string };
   if (!res.ok) {
     toast(`No estimate, nothing sent: ${(found as { error?: string } | null)?.error ?? res.status}`, "error");
@@ -6162,7 +6429,7 @@ async function rerunFromHere(button: HTMLElement) {
   const asset = button.dataset.asset ?? "";
   const stage = button.dataset.stage ?? "";
   const query = new URLSearchParams({ asset, stage, round: button.dataset.round ?? "" });
-  const res = await fetch(`${BASE}/api/stages/rerun?${query}`);
+  const res = await readShared(`${BASE}/api/stages/rerun?${query}`);
   const source = (await res.json().catch(() => ({}))) as {
     round?: string;
     params?: Record<string, unknown>;
@@ -6199,7 +6466,7 @@ async function readTrackAgain() {
 
 async function sendRunAction(path: string, body: object, done: string) {
   try {
-    const res = await fetch(`${BASE}/api/${path}`, {
+    const res = await post(`${BASE}/api/${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -6263,13 +6530,14 @@ async function pickDesign(holder: HTMLElement, clicked?: HTMLElement) {
   state.stepSending = key;
   render();
   try {
-    const res = await fetch(`${BASE}/api/designs/pick`, {
+    const res = await post(`${BASE}/api/designs/pick`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         asset,
         round,
         design,
+        seen: clicked?.dataset.seen ? [clicked.dataset.seen] : undefined,
         replace: Boolean(holder.querySelector("[data-pick-warning]")),
         restore: Boolean(clicked?.closest("[data-pick-history]")),
       }),

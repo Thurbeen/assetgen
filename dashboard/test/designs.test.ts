@@ -82,6 +82,16 @@ describe("gate 1 with no rental to run batch A", () => {
 
   after(() => server?.kill());
 
+  test("a pick of a design drawn again since it was shown is refused", async () => {
+    const answer = await fetch(`${base}/p/demo/api/designs/pick`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: base },
+      body: JSON.stringify({ asset: "kettle", round: "r1", design: 2, seen: ["0123456789ab"] }),
+    });
+    assert.equal(answer.status, 409);
+    assert.match(((await answer.json()) as { error: string }).error, /was drawn again since it was shown/);
+  });
+
   test("a pick is recorded on its own, nothing is queued, and batch A shows as waiting for a rental", async () => {
     const queuedBefore = readQueue(world.store).map((entry) => entry.batch.name);
     const picked = await pickAt(base, "kettle", 2);

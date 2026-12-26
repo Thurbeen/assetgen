@@ -28,6 +28,7 @@ const DRAW_ON_THE_CPU = [
 export const STAGE_OF_OPERATION = {
   model: "model",
   render: "review",
+  still: "still",
   unwrap: "uvs",
   intersections: "intersections",
   bake: "bake",

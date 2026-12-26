@@ -122,3 +122,9 @@ test("an image the thumbnailer cannot shrink is served as it is", () => {
   const truncated = png(16, 16, 3, 0, () => [1, 2, 3]).subarray(0, 60);
   assert.equal(thumbnail(truncated, 4), truncated);
 });
+
+test("the colour of a transparent pixel does not darken the edge of what is beside it", () => {
+  const half = png(8, 4, 4, SUB_FILTER, (x) => (x % 4 === 1 ? [200, 100, 40, 255] : [0, 0, 0, 0]));
+  const small = decodePng(thumbnail(half, 2));
+  assert.deepEqual([...(small?.pixels ?? [])], [200, 100, 40, 64, 200, 100, 40, 64]);
+});

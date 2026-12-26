@@ -457,7 +457,7 @@ export function whatMadeIt(step: StepFacts, cost: CostBasis): string {
   return `<h3>${esc(step.label)} · what made it</h3><dl class="made-it">${rows.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>`;
 }
 
-export const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+export const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const dayOf = ({ at }: VersionHeading) => dayFormat.format(new Date(at));
 
 const versionName = (heading: VersionHeading) =>

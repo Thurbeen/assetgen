@@ -1,4 +1,5 @@
 import type { AssetSteps, Run, Step, StepsReport } from "./steps.ts";
+import { waitsForAPerson } from "./undecided.ts";
 import { positionsOf, stageAfterPreviews, type WorkflowSpec } from "./workflow.ts";
 
 export type NodeKind = "stage" | "user gate" | "rented batch";
@@ -65,6 +66,7 @@ function gateState(run: Run, step: Step): NodeState {
   if (step.state === "failed") return "failed";
   if (step.state === "stopped") return "blocked";
   if (stageStep(run, step.stage)?.state !== "done") return "blocked";
+  if (step.notAsked) return "blocked";
   return step.gate === "owner" ? "waiting-for-you" : "queued";
 }
 
@@ -85,6 +87,7 @@ export const noStates = (): NodeCounts => ({
 });
 
 export function assetChip(asset: AssetSteps): NodeState | undefined {
+  if (asset.runs.some((run) => run.steps.some((step) => waitsForAPerson(run, step)))) return "waiting-for-you";
   const run =
     asset.runs.find((candidate) => candidate.steps.some((step) => step.state === "running")) ?? asset.runs.at(-1);
   const chips = run ? run.steps.map((step) => stepChip(run, step)) : [];
@@ -121,7 +124,7 @@ function placed(assets: AssetSteps[], stages: string[], pick: (run: Run, stage: 
       stages.flatMap((stage) => {
         const run = latestRun(asset, stage);
         const step = run && pick(run, stage);
-        return run && step ? [{ asset, run, step }] : [];
+        return run && step && !step.notAsked ? [{ asset, run, step }] : [];
       }),
     )
     .map(({ asset, run, step }) => ({

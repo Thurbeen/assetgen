@@ -63,6 +63,7 @@ describe(`Approving one image after another with ${WAITING} waiting and live upd
     const file = join(world.store, "_pipeline", "reviews.json");
     return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { entries: { asset: string }[] }).entries : [];
   };
+  const decidedHere = assets.slice(0, WAITING);
   const elsewhere = assets.slice(WAITING);
   const stillWaiting = async () => {
     const inbox = (await (await fetch(`${dashboard.base}/p/demo/api/inbox`)).json()) as {
@@ -78,6 +79,12 @@ describe(`Approving one image after another with ${WAITING} waiting and live upd
       body: JSON.stringify({ asset, round: "r1", stage: "final", decision: "approved" }),
     });
     assert.equal(answer.status, 200, await answer.text());
+  };
+  const waitingForThisPage = async () => {
+    const waiting = await browser.evaluate<string[]>(
+      "[...document.querySelectorAll('.inbox-item')].map((item) => item.dataset.asset)",
+    );
+    return waiting.filter((asset) => decidedHere.includes(asset));
   };
   const motion = () => browser.evaluate<Motion>("window.motionSeen");
   const watchFrom = async (view: string, ready: string) => {
@@ -148,7 +155,7 @@ describe(`Approving one image after another with ${WAITING} waiting and live upd
   test("a double click on Approve decides one image", async () => {
     await watchFrom("one", "document.querySelector('.rv-stage img')?.complete");
     const shown = await browser.evaluate<string>(SHOWN);
-    const before = await browser.evaluate<number>("document.querySelectorAll('.inbox-item').length");
+    const before = await waitingForThisPage();
     const point = await browser.evaluate<{ x: number; y: number }>(
       "(() => { const r = document.querySelector('[data-action=step-approve]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()",
     );
@@ -156,7 +163,11 @@ describe(`Approving one image after another with ${WAITING} waiting and live upd
       for (const type of ["mousePressed", "mouseReleased"])
         await browser.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount });
     await browser.until(`(${SHOWN}) !== ${JSON.stringify(shown)}`, "the next image");
-    assert.equal(await browser.evaluate<number>("document.querySelectorAll('.inbox-item').length"), before - 1);
+    assert.ok(before.includes(shown), `${shown} was waiting`);
+    assert.deepEqual(
+      await waitingForThisPage(),
+      before.filter((asset) => asset !== shown),
+    );
     await browser.key("z");
     await browser.until(`(${SHOWN}) === ${JSON.stringify(shown)}`, "the undo");
   });

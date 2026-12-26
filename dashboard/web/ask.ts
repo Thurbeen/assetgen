@@ -1,3 +1,5 @@
+import { post } from "./requests.ts";
+
 const SECRET_KEY = "thurcast-fleet-secret";
 const LEGACY_SECRET_KEY = "assetsmith-fleet-secret";
 const SECRET_KEYS = [SECRET_KEY, LEGACY_SECRET_KEY];
@@ -96,7 +98,7 @@ function typeOf(body: unknown): string | undefined {
 export async function controlled(url: string, init: { method?: string; body?: unknown } = {}): Promise<Response> {
   for (;;) {
     const given = secret();
-    const res = await fetch(url, {
+    const res = await post(url, {
       method: init.method ?? "POST",
       headers: headers(typeOf(init.body)),
       body: init.body === undefined || init.body instanceof Blob ? init.body : JSON.stringify(init.body),

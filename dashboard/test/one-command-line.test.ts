@@ -481,6 +481,8 @@ describe("final images are queued and reported on the project of the config", ()
     );
     assert.deepEqual(queued, {
       added: "final-1",
+      direction: null,
+      linked: [],
       assets: ["blue-lantern"],
       dry_run: "thurcast batch run final-1 --dry-run",
       release: "thurcast batch resume final-1",

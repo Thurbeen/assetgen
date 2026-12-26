@@ -21,6 +21,7 @@ export type FakeBehaviour = {
   refuse_delete: boolean;
   refuse_deletes: number;
   create_delay_ms: number;
+  hold_creates: boolean;
   delete_delay_ms: number;
   read_delay_ms: number;
   prices: Record<string, { secure: number; community: number }>;
@@ -77,7 +78,14 @@ type FakeJob = {
   stage: string;
   output_dir: string;
   inputs: Record<string, { path: string; sha256: string }>;
-  params: { sleep_ms?: number; samples?: unknown[]; fail?: string; device?: object; draws?: { output: string }[] };
+  params: {
+    sleep_ms?: number;
+    samples?: unknown[];
+    fail?: string;
+    overdue?: boolean;
+    device?: object;
+    draws?: { output: string }[];
+  };
 };
 
 type Pod = FakePodView & {
@@ -125,6 +133,7 @@ const behaviour: FakeBehaviour = {
   refuse_delete: false,
   refuse_deletes: 0,
   create_delay_ms: 0,
+  hold_creates: false,
   delete_delay_ms: 0,
   read_delay_ms: 0,
   prices: {},
@@ -237,7 +246,14 @@ function finishJob(pod: Pod, job: FakeJob): object {
   };
   if (behaviour.tell_secrets)
     return { ...common, status: "failed", outputs: {}, error: `the machine said ${pod.environment?.["HF_TOKEN"]}` };
-  if (job.params.fail) return { ...common, status: "failed", outputs: {}, error: job.params.fail };
+  if (job.params.fail)
+    return {
+      ...common,
+      status: "failed",
+      outputs: {},
+      error: job.params.fail,
+      ...(job.params.overdue ? { overdue: true } : {}),
+    };
   const missing = Object.entries(job.inputs ?? {}).find(
     ([name, input]) => sha256(pod.inputs.get(`${job.job_key}/${name}`) ?? Buffer.alloc(0)) !== input.sha256,
   );
@@ -486,6 +502,7 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
     if (problems.length)
       return problem(response, 422, "Unprocessable Entity", "the body does not match the contract", problems);
     await new Promise((resolve) => setTimeout(resolve, behaviour.create_delay_ms));
+    while (behaviour.hold_creates) await new Promise((resolve) => setTimeout(resolve, 20));
     if (behaviour.sold_out.includes((body["gpu"] as { id: string }).id))
       return problem(response, 400, "Bad Request", "There are no longer any instances available");
     if (behaviour.refuse_types.includes((body["gpu"] as { id: string }).id))

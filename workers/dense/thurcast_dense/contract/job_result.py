@@ -58,5 +58,6 @@ class JobResult(TypedDict):
     model_revision: str | None
     tool_versions: dict[str, str]
     error: NotRequired[str]
+    overdue: NotRequired[bool]
     device: NotRequired[Device]
     gpu_samples: NotRequired[list[GpuSample]]

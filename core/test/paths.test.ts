@@ -197,6 +197,23 @@ describe("a step says whether any of its jobs ran", () => {
   });
 });
 
+describe("a gate that nobody is asked about, because a newer version replaced its picture", () => {
+  test("blocks no step: the job is done, and gives no reason to act", () => {
+    const world = makeWorld();
+    add(world, "mugs", ["mug"], [stage("glaze", { gate: "owner", params: { files: ["a.png"] } })]);
+    cli(world, "run");
+    const report = stepsReport(world.store);
+    const why = "replaced by Version 2" as const;
+    const gate = report.assets[0]?.runs[0]?.steps.find(({ kind }) => kind === "gate");
+    assert.ok(gate);
+    Object.assign(gate, { notAsked: { version: 1, by: 2, why }, detail: why });
+    const { paths, answers } = pathsOf(report);
+    const [glaze] = paths[0]?.steps ?? [];
+    assert.deepEqual([glaze?.counts.done, glaze?.counts.blocked, glaze?.blocked], [1, 0, []]);
+    assert.deepEqual([answers.blocked, answers.waitingForYou], [0, 0]);
+  });
+});
+
 describe("a job that failed in a batch stopped later", () => {
   test("is failed at its step, as in the list of failures, and what waits for it is blocked by the stop", () => {
     const world = makeWorld();

@@ -404,6 +404,11 @@
             },
             "description": "params by stage, laid over the stage's own"
           },
+          "longest_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "how long the worker may draw each job of this asset before it gives the job up; only the dense worker has such a limit"
+          },
           "inputs": {
             "type": "object",
             "additionalProperties": {
@@ -483,7 +488,7 @@
               "direction": {
                 "type": "integer",
                 "minimum": 1,
-                "description": "the version of the artistic direction its style comes from"
+                "description": "the version of the artistic direction its style comes from; for an image of a final queue list, whose prompt holds its own style, the one in force when it was queued"
               },
               "entries": {
                 "type": "array",

@@ -5,11 +5,12 @@ import { test } from "node:test";
 import { GENERIC_PROJECT } from "../../src/project/index.ts";
 import { createAsset, originOf, usesByEntry } from "../../src/references/create.ts";
 import { addReference } from "../../src/references/library.ts";
-import { linkAssets, unlinkAsset } from "../../src/references/links.ts";
-import { createProposed, proposeAssets } from "../../src/references/proposals.ts";
+import { linkAssets, linkToIdeasOfPictures, unlinkAsset } from "../../src/references/links.ts";
+import { createProposed, proposeAssets, proposeFromIdeas } from "../../src/references/proposals.ts";
 import { MAX_PROPOSALS, readProposals, saveProposals } from "../../src/references/proposals-file.ts";
 import { LIMITS, type Proposal } from "../../src/schema/references.ts";
 import { makeWorld } from "../runner/support.ts";
+import { flatPng } from "./pictures.ts";
 
 const PROJECT = GENERIC_PROJECT;
 const PERSON = "owner";
@@ -108,4 +109,32 @@ test("600 links leave room for proposed assets, and the limit of waiting ones st
   const full = Array.from({ length: MAX_PROPOSALS }, (_, n) => ({ ...lantern([]), name: `wanted-${n}` }));
   await assert.rejects(proposeAssets(store, PROJECT, full, AGENT), /at most 500 assets that wait/);
   assert.equal(readProposals(store).length, 601, "nothing of a refused file is kept");
+});
+
+test("a group is not proposed when two links together name exactly its ideas", async () => {
+  const { store } = makeWorld();
+  const ready = { group: "Ropes", state: "ready", by: PERSON } as const;
+  const written = await addReference(store, { ...ready, title: "Rope", note: "Thick rope" });
+  const drawn = await addReference(store, { ...ready, title: "Coil", bytes: await flatPng("#207040") });
+  mkdirSync(join(store, "rope-coil"));
+  writeFileSync(
+    join(store, "rope-coil", "manifest.json"),
+    JSON.stringify({ id: "rope-coil", kind: "prop", rounds: {} }),
+  );
+  await linkAssets(store, [{ asset: "rope-coil", entries: [written.id] }], PERSON);
+  await linkToIdeasOfPictures(store, [{ asset: "rope-coil", sha256s: [drawn.picture?.sha256 ?? ""] }], AGENT);
+  assert.equal(rowsFor(store, "rope-coil").length, 2);
+  assert.deepEqual((await proposeFromIdeas(store, PROJECT, AGENT)).added, []);
+});
+
+test("a group is not proposed when the list and a link together name exactly its ideas", async () => {
+  const { store } = makeWorld();
+  const ready = { group: "Lights", state: "ready", by: PERSON } as const;
+  const written = await addReference(store, { ...ready, title: "Glow", note: "Warm glow" });
+  const drawn = await addReference(store, { ...ready, title: "Glass", bytes: await flatPng("#207040") });
+  const [row] = (await proposeAssets(store, PROJECT, [lantern([written.id])], PERSON)).added;
+  assert.ok(row);
+  await createProposed(store, PROJECT, row);
+  await linkToIdeasOfPictures(store, [{ asset: "lantern", sha256s: [drawn.picture?.sha256 ?? ""] }], AGENT);
+  assert.deepEqual((await proposeFromIdeas(store, PROJECT, AGENT)).added, []);
 });

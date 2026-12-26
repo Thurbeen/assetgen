@@ -204,6 +204,52 @@ describe("the Direction tab", {
     await browser.until("document.querySelector('#direction-style')", "the fields to edit it");
   });
 
+  const asksBeforeLeaving = () =>
+    browser.evaluate<boolean>(`!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))`);
+
+  test("leaving a direction being changed asks only once something is typed", async () => {
+    await lead("Ember", "#c82828");
+    await confirm(RULES);
+    await openTab(`document.querySelector('${button("change")}')`);
+    await browser.evaluate(`(() => {
+      const send = window.fetch;
+      const held = new Promise((done) => { window.answer = done; });
+      let isProposed = false;
+      window.fetch = async (...asked) => {
+        const path = String(asked[0]);
+        if (path.endsWith("/api/direction")) {
+          window.readsAgain = isProposed;
+          await held;
+        }
+        const answer = await send(...asked);
+        if (path.endsWith("/api/direction/propose")) isProposed = true;
+        return answer;
+      };
+    })()`);
+    await browser.clickAt(button("change"));
+    await browser.until("window.readsAgain", "the versions to be read again");
+    assert.equal(await asksBeforeLeaving(), false, "nothing is typed");
+    await browser.evaluate("window.answer()");
+    await browser.until("document.querySelector('#direction-style')", "the fields");
+    assert.equal(await asksBeforeLeaving(), false, "still nothing is typed");
+    await retype("#direction-style", "My own words.");
+    assert.equal(await asksBeforeLeaving(), true, "something is typed");
+    await browser.clickAt(button("edit-stop"));
+    await browser.confirm("dropping them");
+    await browser.until("!document.querySelector('#direction-style')", "the fields to go");
+    assert.equal(await asksBeforeLeaving(), false, "the text is dropped");
+  });
+
+  test("a proposal with loose spaces and lines is not taken for typed text", async () => {
+    await lead("Lagoon", "#19827d");
+    const { style, ...others } = RULES;
+    await proposeDirection(store, { ...others, style: `${style}\n` }, "agent painter");
+    await openTab(`document.querySelector('${button("edit")}')`);
+    await browser.clickAt(button("edit"));
+    await browser.until("document.querySelector('#direction-style')", "the fields");
+    assert.equal(await asksBeforeLeaving(), false);
+  });
+
   test("a proposal that arrives while one is edited never takes the typed text", async () => {
     await lead("Lagoon", "#19827d");
     await proposeDirection(store, RULES, "agent painter");
