@@ -10,6 +10,8 @@ import { REMADE, addRemadeAsset, standInBlender, storeOfModels, type StandInBlen
 import { answer, fileOf, type Side } from "./command-support.ts";
 import { cube, scratchFolder, writeGlb, writePng } from "../../core/test/mesh/shapes.ts";
 import { batch, stage } from "../../core/test/runner/support.ts";
+import { keepVersion } from "../../core/src/current-version.ts";
+import { configFileOf, storeWithReplacedVersions } from "./replaced-store.ts";
 import { GLASS, HANDLE, MANY, RENT_IT, storeOfVersions } from "./version-store.ts";
 
 const chromium = findChromium();
@@ -751,4 +753,56 @@ describe("Assets: what a model and a state that asks nothing show in the row", {
       assert.equal(await browser.evaluate(box), true);
       assert.equal(await browser.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
     });
+});
+
+describe("Assets: the row with a version a person keeps", {
+  skip: chromium ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
+}, () => {
+  let browser: Browser;
+  let dashboard: { server: ChildProcess; base: string };
+  const world = storeWithReplacedVersions();
+  const keep = (version: number) => keepVersion(world.store, "anvil", { version, kept_by: "owner", was: 3 });
+  const MARKED = "document.querySelector('.version-entry.is-current b')?.textContent";
+  const SAYS = "document.querySelector('.version-reading').textContent";
+  const open = async (named: string, version: number) => {
+    const { pathname } = new URL(await browser.evaluate<string>("location.href"));
+    await browser.open(`${dashboard.base}${pathname}?type=2d&asset=anvil${named}`, `${ROW} && ${isShown(version)}`);
+    await browser.until(`${STEPS}.length > 0`, "the steps of the version on show");
+  };
+
+  before(async () => {
+    dashboard = await startDashboard(["--config", configFileOf(world)], { env: world.env });
+    browser = await Browser.launch(chromium as string);
+    await browser.viewport(LAPTOP);
+    await browser.open(dashboard.base, `document.querySelector('.side-nav a[href$="/assets"]')`);
+    await browser.evaluate(`document.querySelector('.side-nav a[href$="/assets"]').click()`);
+    await browser.until("location.pathname.endsWith('/assets')", "the Assets page");
+  });
+
+  after(async () => {
+    await browser?.close();
+    dashboard?.server.kill();
+  });
+
+  test("the page opens the kept version, and the newest one still says it waits for a review", async () => {
+    keep(1);
+    await open("", 1);
+    assert.equal(await browser.evaluate(MARKED), "Version 1");
+    assert.doesNotMatch(await browser.evaluate<string>(SAYS), /waits for your review/);
+    await open("&version=3", 3);
+    assert.match(await browser.evaluate<string>(SAYS), /checked, waits for your review/);
+    assert.equal(
+      await browser.evaluate("document.querySelector('.version-now').textContent"),
+      "Version 3 of 3 · Version 1 is current",
+    );
+  });
+
+  test("a kept version that waits says so, and the newest says it is asked after it", async () => {
+    keep(2);
+    await open("", 2);
+    assert.match(await browser.evaluate<string>(SAYS), /checked, waits for your review/);
+    await open("&version=3", 3);
+    assert.match(await browser.evaluate<string>(SAYS), /asked after Version 2, which you keep/);
+    assert.doesNotMatch(await browser.evaluate<string>(SAYS), /waits for your review/);
+  });
 });

@@ -183,6 +183,7 @@ test("a step of a kept version that waits is shown on the versions that hold it,
       [2, [shape({ kept: { version: 1, round: shape().round } })]],
       [3, [shape({ round: "r3" })]],
     ]),
+    held: [heldStep(1), { ...heldStep(2), kept: true }, heldStep(3, "shape", "r3")],
   };
   const strip = [{ step: "shape", state: "waiting-for-you" as const, round: shape().round }];
   assert.deepEqual(chips(found, 1, strip, undefined), [["shape", "waiting-for-you"]]);

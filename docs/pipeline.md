@@ -157,7 +157,7 @@ The current version of an asset is the newest one that has a result and no step 
 | the picture and the model in the asset lists, `asset list`, `run list`, `run show` and `sheet asset`; the version the asset page and `asset steps` open on; the version that `asset regenerate`, `batch rerun`, `step run --from` and `asset add-model` start from when none is named | a batch that is already queued or running, which keeps the files it was given; `batch only`, which runs a step of such a batch; a gate and the next decision, which show the result that waits for a decision |
 
 - While the retry of a failed step is queued, that step counts as queued, not failed. A version can read `replaced by Version N` and be current: the state says what Review asks about, step by step.
-- With no kept version, the asset page and `asset regenerate` take the newest version, also when it failed.
+- With no kept version, `asset steps` and `asset regenerate` take the newest version, also when it failed. The asset page opens the current one.
 - A kept version stays current when a newer one is made, and also when one of its own steps failed or runs again. A step it does not hold is refused as a start, never taken from a later version.
 - Making a version current approves nothing, changes no recorded review, queues nothing and moves no file. It only puts that version first in [what Review asks for](#what-review-asks-for). An approval never changes the current version. The answer of each gives the other state.
 - It is a person's decision: typed in a terminal, sent by the page with `POST /p/<project>/api/asset-current`, or recorded by an agent with `--session NAME` once the person said so. An agent's call to the route is refused, and so is the command inside a Fleet Task.

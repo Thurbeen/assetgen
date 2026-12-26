@@ -2660,7 +2660,7 @@ function rowOf(asset: string, shownFile: string | undefined): string {
     line,
     shown: entry.version,
     shownFile,
-    waitsForYou: entry.current && boardRow(asset)?.state === "waiting-for-you",
+    waitsForYou: assetStations(asset).some(({ chip }) => chip === "waiting-for-you"),
     compareWithCurrent: isComparable && isOlder ? hrefHere({ compare: pairText(entry.version, current) }) : undefined,
     links: {
       version: (version) => hrefHere({ ...other, version: String(version) }),
