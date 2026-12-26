@@ -30,7 +30,7 @@ function reviewedProject(assets: string[]): Side {
   const file = join(tempDir("decided-batch"), "batch.json");
   writeFileSync(file, JSON.stringify(batch(world, "concepts", assets, [stage("concept", { gate: "owner" })])));
   thurcast(at, {}, "batch", "add", file);
-  thurcast(at, {}, "batch", "run");
+  thurcast(at, {}, "batch", "run", "--all");
   return at;
 }
 

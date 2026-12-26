@@ -68,6 +68,14 @@ A provider is one adapter in `core/src/rental/registry.ts`, implementing the por
 
 With rentals disabled or no ceiling, `queue add` accepts a batch with a rented stage, so you can dry-run it, and `run` refuses it and names the missing setting.
 
+## A rented batch starts by its name
+
+A batch with a rented stage starts only when it is named, one name per run: `thurcast batch run BATCH`, `run --batch NAME`, or its own **Start only this** in the page's Start a run dialog. The expected cost, the hold, the agent cap, the allowance and the ceilings are checked as below.
+
+- Without a name, `batch run` starts nothing. It lists each ready batch with what it would rent and the total, and exits 4 ([the answer](runner.md#which-batches-a-run-starts)).
+- `batch run --all` starts only batches with no rented stage, and names the ready ones that rent with the command for each. No word starts several rented batches.
+- `POST /api/runs/start` without `batch` does what `--all` does.
+
 ## Estimates and the agent cap
 
 Before a run starts, `estimate` in `core/src/estimate.ts` says where it runs (local or rented GPU), how long it takes and what it costs. It reads only the store's history: the duration of a stage is the median of the last 10 runs of the same stage and worker in `_pipeline/events.jsonl`, from `stage.running` to `stage.produced`; the rented cost is the median start-up cost (billed seconds before the worker answered) plus the assets times the median cost per job of the rest, over the last 10 deleted instances of that worker and stage. A stage whose worker is not known yet has no history. With no runs to read, the estimate says "no history yet" and gives no number. A local run costs 0. The dashboard and the CLI share this rule.
@@ -249,8 +257,8 @@ Start the run ─► ask for a machine ─► one is free ─► the batch runs
 - Two answers of RunPod are waited for: no instances are available, and the free machine lacks the resources for the pod. Any other refusal ends the wait, as it ends a run. A price RunPod does not answer for a moment (no connection, 429 or 5xx) is asked again. With two accounts or more, one that refuses for another reason is left out for the rest of the wait.
 - Waiting costs nothing: no machine exists. One that another batch left idle is deleted first, whatever `idleWindowSeconds` says. If it cannot be deleted, the run does not wait. Before each attempt the settings and the price are read again and checked against the ceilings, what is left of the batch limit and, for an agent's run, the agent cap. One that no longer allows the machine ends the wait, and so does a machine whose real price passes a limit.
 - One attempt runs at a time, so a wait ends with one machine at most. The attempts share one instance record and publish one `thurcast.rental.waiting` event.
-- The Activity page has a row for each batch that is not done: what happened last in plain words, with the provider's full answer behind it, and one next step (Release, Start a run, Try again, Stop waiting, or the setting that is missing). A batch on hold can be released from that row, or from the start dialog, also while a run works; it starts with the next run. One whose job was stopped halfway waits until that run ends.
-- **Stop waiting** on the Activity page, or `rentals stop-waiting`, ends it. The batch stays in the queue and the next run asks again. A stop in time also keeps the later batches of that run from waiting. One that arrives after its wait is over does nothing: it does not end the wait of another batch or of a later run. Once a machine is found there is no wait to stop, and the page shows the machine instead.
+- The Activity page has a row for each batch that is not done: what happened last in plain words, with the provider's full answer behind it, and one next step (Release, Start a run, Try again, Stop waiting, or the setting that is missing). A batch on hold can be released from that row, or from the start dialog, also while a run works; start it once that run ends. One whose job was stopped halfway waits until that run ends.
+- **Stop waiting** on the Activity page, or `rentals stop-waiting`, ends it. The batch stays in the queue and the next run asks again. A stop in time also keeps that run from waiting for another machine. One that arrives after its wait is over does nothing: it does not end the wait for another machine or of a later run. Once a machine is found there is no wait to stop, and the page shows the machine instead.
 - The run is a process of its own. A restart of the dashboard leaves it waiting, and one that was killed is shown as ended.
 - The runner works on nothing else in the store while it waits.
 - `_pipeline/rentals/waits/<batch>--<worker>.json` holds what the page shows: since when, how many attempts, and why it ended. The next run clears it.
@@ -273,7 +281,7 @@ Every instance is named `thurcast-<store id>-<batch>-<worker>-<time>`, and its r
 ## The dry run
 
 ```sh
-node src/cli.ts run --dry-run --store ~/assets [--batch NAME]
+node src/cli.ts run --dry-run --store ~/assets [--batch NAME | --all]
 ```
 
 It prints, per batch and worker, the instance it would create, the projected seconds and cost, and what is already spent of the ceiling. It reads prices from `rentals.prices`, else from `price_per_hour` in the worker's `rental` block, and asks the provider nothing, so it works with rentals disabled. A GPU type neither lists is an error.

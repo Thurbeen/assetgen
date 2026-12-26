@@ -7,11 +7,11 @@ import { addBatch, cliStartWith, tempDir } from "../../core/test/runner/support.
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
-const REASONS = `[...document.querySelectorAll('[data-row="batch-b"] .row-reason')].map((r) => r.textContent.trim()).join()`;
-const PLACE = `document.querySelector('[data-row="batch-b"] .row-meta').textContent`;
+const REASONS = `[...document.querySelectorAll('[data-row="shape"] .row-reason')].map((r) => r.textContent.trim()).join()`;
+const PLACE = `document.querySelector('[data-row="shape"] .row-meta').textContent`;
 const SHOWN_WITHIN_MS = 30_000;
 const SAYS_SO = "/No answer from the machine since \\d\\d:\\d\\d( [AP]M)?$/";
-const IS_CUT_SHORT = `[...document.querySelectorAll('[data-row="batch-b"] .row-reason')].some((r) => r.scrollHeight > r.clientHeight || r.scrollWidth > r.clientWidth)`;
+const IS_CUT_SHORT = `[...document.querySelectorAll('[data-row="shape"] .row-reason')].some((r) => r.scrollHeight > r.clientHeight || r.scrollWidth > r.clientWidth)`;
 
 test("the Pipeline page, left open, says since when the machine gives no answer and stops saying so after", {
   skip: findChromium() ? false : "no Chromium found: set CHROME_BIN to run the browser checks",
@@ -27,7 +27,7 @@ test("the Pipeline page, left open, says since when the machine gives no answer 
   const browser = await Browser.launch(findChromium() as string);
   t.after(() => browser.close());
   await browser.viewport(VIEWPORTS[0]);
-  await browser.open(`${base}/p/demo/workflow`, `document.querySelector('[data-row="batch-b"]')`);
+  await browser.open(`${base}/p/demo/workflow`, `document.querySelector('[data-row="shape"]')`);
   assert.equal(await browser.evaluate(REASONS), "");
 
   const runner = cliStartWith(world, { THURCAST_REQUEST_TIMEOUT_MS: "9000" }, "run");

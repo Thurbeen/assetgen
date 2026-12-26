@@ -3,7 +3,7 @@
 ## In a project
 
 - `thurcast batch add FILE --title "Props, second pictures"` checks a batch file and queues it, with `--hold` on hold. Without `--title` a title is made from the steps and assets. Say the title to the person, never the batch name; commands take either; `thurcast batch list --text` shows the queue.
-- `thurcast batch run [BATCH]` runs every job that can start. A job whose result exists is skipped. It exits 1 when a job failed or a batch was refused, and its report says which.
+- `thurcast batch run BATCH` runs every job of that batch that can start; without a name it starts nothing and lists what is ready. A job whose result exists is skipped. It exits 1 when a job failed or a batch was refused, and its report says which.
 - `thurcast batch stop BATCH --reason "why"` stops a batch and keeps its job folders; `thurcast batch resume BATCH` lets the next run start it again.
 - `thurcast batch stop-after BATCH [STAGE]` ends the run once that stage (default `shape`) is done; later stages stay on hold until `thurcast batch resume BATCH`.
 - One stage of one asset alone: `thurcast estimate only ASSET STAGE`, then `thurcast batch only ASSET STAGE`. It is refused, naming the missing input, when an earlier stage is not produced.

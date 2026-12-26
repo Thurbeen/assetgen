@@ -33,10 +33,7 @@ type Library = {
     types: string[];
     pinned: number;
     style_images: number;
-    text: Record<
-      "title" | "note" | "group" | "source" | "style" | "rule" | "rules" | "colours" | "colourName" | "assetName",
-      number
-    >;
+    text: Record<"title" | "note" | "group" | "source" | "assetName", number>;
   };
 };
 export type Answer<Body = Idea> = { body?: Body; status: number; why: string };
@@ -124,8 +121,7 @@ export async function loadIdeas(): Promise<boolean> {
 }
 
 export const changesSoFar = () => changes;
-const isPickingColour = () => document.activeElement?.matches("input[type=color]") === true;
-export const isBusy = () => writes > 0 || composing || isPickingColour();
+export const isBusy = () => writes > 0 || composing;
 
 export async function write<Body>(path: string, body: unknown): Promise<Answer<Body>> {
   changes++;

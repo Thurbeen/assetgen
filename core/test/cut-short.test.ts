@@ -40,7 +40,7 @@ const stateIn = (world: World, name: string, laterMs = 0) =>
   statusReport(world.store, Date.now() + laterMs).batches.find((each) => each.name === name)?.assets[0]?.stages[0];
 
 const standingOf = (world: World, name: string, runnerWorks: boolean, laterMs = 0) =>
-  pathsOf(stepsReport(world.store, Date.now() + laterMs), undefined, { runnerWorks, held: new Set() })
+  pathsOf(stepsReport(world.store, Date.now() + laterMs), { runnerWorks, held: new Set() })
     .paths.flatMap(({ batches }) => batches)
     .find((each) => each.name === name);
 
@@ -116,10 +116,12 @@ test("a live run never reads as stopped, from its first step to its last", async
   writeSettings(world, enabled(provider));
   addBatch(world, batch(world, "a-local", ["anvil", "barrel", "crate"], [stage("concept")]));
   addBatch(world, rentedBatch("b-rented", ["drum", "urn"], { sleep_ms: 200 }));
-  const seen = await statesSeenWhile(world, cliStart(world, "run"));
+  for (const name of ["a-local", "b-rented"]) {
+    const seen = await statesSeenWhile(world, cliStart(world, "run", "--batch", name));
+    assert.ok(seen.has("running"), name);
+    assert.ok(!seen.has("stopped"), `${name}: ${[...seen].join()}`);
+  }
   assert.equal(started(world).length, 3);
-  assert.ok(seen.has("running"));
-  assert.ok(!seen.has("stopped"), [...seen].join());
 });
 
 test("a live run that loses its machine goes from running to failed, never over stopped", async (t) => {

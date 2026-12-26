@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { pathsOf } from "../src/paths.ts";
 import { stepsReport } from "../src/steps.ts";
-import { DEFAULT_WORKFLOW, workflowSpec } from "../src/workflow.ts";
+import { DEFAULT_WORKFLOW } from "../src/workflow.ts";
 import { neverRan, stepChip, workflowGraph } from "../src/workflow-graph.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
@@ -135,7 +135,7 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
   });
 
   test("a stage of the pipeline that no batch ran is a planned node after the stage before it", () => {
-    const full = workflowGraph(stepsReport(world.store), workflowSpec());
+    const full = workflowGraph(stepsReport(world.store), DEFAULT_WORKFLOW);
     const planned = full.nodes.filter((n) => n.planned).map((n) => n.id);
     for (const id of ["views", "winner", "texture", "bake", "train"]) assert.ok(planned.includes(id), id);
     assert.ok(!planned.includes("concept"));
@@ -163,7 +163,7 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
     cli(rented, "run");
     approve(rented, "vase", "preview");
     cli(rented, "run");
-    const concept = workflowGraph(stepsReport(rented.store), workflowSpec()).nodes.find((n) => n.id === "concept");
+    const concept = workflowGraph(stepsReport(rented.store), DEFAULT_WORKFLOW).nodes.find((n) => n.id === "concept");
     assert.equal(concept?.counts.blocked, 1);
     assert.equal(concept?.planned, true);
     assert.deepEqual(
@@ -175,7 +175,7 @@ describe("the workflow graph: the stages a project uses, and how they flow", () 
 
   test("a store with no runs shows every stage and gate of the spec in order, all planned", () => {
     const empty = makeWorld();
-    const drawn = workflowGraph(stepsReport(empty.store), workflowSpec());
+    const drawn = workflowGraph(stepsReport(empty.store), DEFAULT_WORKFLOW);
     assert.deepEqual(
       drawn.nodes.map((n) => n.id),
       [

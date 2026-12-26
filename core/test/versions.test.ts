@@ -3,11 +3,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Manifest } from "../src/documents.ts";
-import { savePipeline } from "../src/pipeline.ts";
 import { queueRerun } from "../src/runner/local.ts";
 import { type AssetVersion, versionsOf } from "../src/versions.ts";
 import { scratchFolder, writePng } from "./mesh/shapes.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
+import { pipelineSavedByAnEarlierRelease } from "./saved-pipeline.ts";
 
 const manifestOf = (world: World, asset = "lantern") => readManifestJson(world, asset) as unknown as Manifest;
 const versions = (world: World, asset?: string) => versionsOf(manifestOf(world, asset));
@@ -53,8 +53,8 @@ test("a picture and the shape made from it are one version, in the order they ra
   const world = ran(twoSteps());
   const expected = [{ number: 1, steps: ["picture r1", "shape r1"] }];
   assert.deepEqual(versions(world).map(shown), expected);
-  const reversed = ["shape", "picture"].map((id) => ({ id, label: `${id} stage`, kind: "run", steps: [id] }));
-  savePipeline(world.store, { stages: reversed }, { base: 0 });
+  const reversed = ["shape", "picture"].map((id) => ({ id, label: `${id} stage`, kind: "run" as const, steps: [id] }));
+  pipelineSavedByAnEarlierRelease(world.store, reversed);
   assert.deepEqual(versions(world).map(shown), expected);
 });
 

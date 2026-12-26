@@ -15,6 +15,14 @@ import { queueBatch, runLocally } from "../../core/src/runner/local.ts";
 import { readQueue, Refusal } from "../../core/src/runner/queue.ts";
 import type { QueueEntry } from "../../core/src/runner/schema.ts";
 import { batchNamed, batchTitles, type TitleOf } from "../../core/src/runner/titles.ts";
+import { ALL_LOCAL } from "../../core/src/runner/which-batches.ts";
+import {
+  EXIT_LISTED,
+  leftOutOfAllLocal,
+  type Listing,
+  listingLines,
+  listInsteadOfStarting,
+} from "../../core/src/ready-batches.ts";
 import { SHAPE_STAGE } from "../../core/src/seeds.ts";
 import { queueLines, queueReport } from "../../core/src/runner/status.ts";
 import { stopBatch } from "../../core/src/runner/stop.ts";
@@ -30,7 +38,15 @@ import { LINK_COMMANDS } from "./link-commands.ts";
 import { PERSON_COMMANDS } from "./person-commands.ts";
 import { type DryRunReport, dryRunLines, dryRunOf } from "./dry-run.ts";
 import { edits, jsonFile } from "./input.ts";
-import { configProblem, projectLines, type RunAnswer, runAnswerLines, settingsLines, withFixes } from "./lines.ts";
+import {
+  configProblem,
+  projectLines,
+  type RunAnswer,
+  runAnswerLines,
+  runCommandsIn,
+  settingsLines,
+  withFixes,
+} from "./lines.ts";
 import { isKnownPerson } from "./access.ts";
 import { Refused } from "./review.ts";
 import { gateLines, gatesWaiting, locatedSteps, locatedTimeline, stepLines, timelineLines } from "./pictures.ts";
@@ -113,7 +129,7 @@ export const OPTIONS = {
 } as const;
 
 const TAKEN_BY: Record<string, string[]> = {
-  all: ["asset create-listed"],
+  all: ["asset create-listed", "batch run"],
   family: ["asset dismiss"],
   "dry-run": ["batch run", "asset regenerate"],
   hold: ["batch add", "final queue"],
@@ -156,6 +172,7 @@ export type Command = {
   run: (call: Call) => unknown;
   line: (result: never, titleOf: TitleOf) => string;
   failed?: (result: never) => boolean;
+  exit?: (result: never) => number | undefined;
 };
 
 const arity = (usage: string) => {
@@ -166,6 +183,11 @@ const arity = (usage: string) => {
   const fewest = words.filter((word) => !word.startsWith("[")).length;
   return [fewest, words.some((word) => /\.\.\.\]?$/.test(word)) ? Infinity : words.length] as const;
 };
+
+function runCommandLines(result: DryRunReport | Listing | RunAnswer, titleOf: TitleOf): string[] {
+  if ("dry_run" in result) return dryRunLines(result, titleOf);
+  return "ready" in result ? listingLines(result) : runAnswerLines(result, titleOf);
+}
 
 const store = (call: Call) => call.scope().config.store;
 
@@ -315,18 +337,25 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch run": {
     usage: "batch run [BATCH]",
-    help: "run every job of the queued batches, or of BATCH, that can start; rentals run only when the store's settings allow them; with --wait-for-gpu the run waits for a GPU type the provider has none of; --dry-run says what would start, what it would rent and cost against each limit, and what would refuse it, and does none of it",
-    run: async (call): Promise<DryRunReport | RunAnswer> => {
-      if (call.values["dry-run"]) return dryRunOf(call.scope(), call.args[0]);
-      const report = await runLocally(store(call), call.args[0], (message) => console.error(`${NAME}: ${message}`), {
+    help: "run every job of BATCH that can start; without BATCH it starts nothing, lists the ready batches with what they would cost and exits 4; --all runs every ready batch that rents nothing and names the ones it leaves out: a batch that rents starts only by its name, when the store's settings allow it; with --wait-for-gpu the run waits for a GPU type the provider has none of; --dry-run says what would start, what it would rent and cost against each limit, and what would refuse it, and does none of it",
+    run: async (call): Promise<DryRunReport | Listing | RunAnswer> => {
+      const [batch] = call.args;
+      const { all } = call.values;
+      if (batch !== undefined && all) throw new Usage("batch run takes a BATCH or --all, not both");
+      const which = batch ?? (all ? ALL_LOCAL : undefined);
+      if (call.values["dry-run"]) return dryRunOf(call.scope(), which);
+      const commands = runCommandsIn(call.scope(), true);
+      if (which === undefined) return listInsteadOfStarting(store(call), commands);
+      const report = await runLocally(store(call), which, (message) => console.error(`${NAME}: ${message}`), {
         waitForGpu: call.values["wait-for-gpu"] ?? false,
         startedBy: starterOf(call),
       });
-      return withFixes(call.scope(), report);
+      const answer = { started: true as const, ...withFixes(call.scope(), report) };
+      return all ? { ...answer, left: leftOutOfAllLocal(store(call), commands) } : answer;
     },
-    line: (result: DryRunReport | RunAnswer, titleOf) =>
-      ("dry_run" in result ? dryRunLines(result, titleOf) : runAnswerLines(result, titleOf)).join("\n"),
-    failed: (result: DryRunReport | RunAnswer) => "ok" in result && !result.ok,
+    line: (result: DryRunReport | Listing | RunAnswer, titleOf) => runCommandLines(result, titleOf).join("\n"),
+    failed: (result: DryRunReport | Listing | RunAnswer) => "ok" in result && !result.ok,
+    exit: (result: DryRunReport | Listing | RunAnswer) => ("ready" in result ? EXIT_LISTED : undefined),
   },
   "batch stop-waiting": {
     usage: "batch stop-waiting",
@@ -349,7 +378,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "batch resume": {
     usage: "batch resume BATCH",
-    help: "clear a stop, or release a batch held after a stage: the next batch run starts its held jobs",
+    help: "clear a stop, or release a batch held after a stage: batch run BATCH then starts its held jobs",
     ...onRoute("POST /api/batches/resume", (operation, { args: [batch], scope }) => operation(scope(), { batch })),
     line: withForecast((result: { resumed: string }, titleOf) => `batch ${titleOf(result.resumed)}: resumed`),
   },
@@ -391,7 +420,7 @@ export const COMMANDS: Record<string, Command> = {
   },
   "board show": {
     usage: "board show",
-    help: "the paths the batches make: a block per path with its steps and their counts, its batches and where each stands, and the step that usually comes next",
+    help: "the paths the batches make: a block per path with its steps and their counts, and its batches and where each stands",
     ...onRoute("GET /api/paths", (operation, { scope }) => operation(scope())),
     line: pathLines,
   },
@@ -892,7 +921,8 @@ ${helpOf(Object.values(COMMANDS))}
 
 exit: 0 done, 1 refused (the app would refuse it too; the error says why) or a batch run or a
       settings check whose report is not ok (the report still prints), 2 wrong usage or a config
-      that cannot be read, 3 the command itself crashed. With --json an error is {"error": "..."} on stderr.`;
+      that cannot be read, 3 the command itself crashed, 4 batch run named no batch, so it listed the
+      ready ones and started nothing. With --json an error is {"error": "..."} on stderr.`;
 
 function scopeOf(values: Values): () => Scope {
   let scope: Scope | undefined;
@@ -994,7 +1024,7 @@ export async function main(argv: string[]): Promise<number> {
       const titles = batchTitles(queueIn(scope));
       console.log(command.line(result as never, (name) => titles.get(name) ?? name));
     }
-    return command.failed?.(result as never) ? EXIT_REFUSED : 0;
+    return command.exit?.(result as never) ?? (command.failed?.(result as never) ? EXIT_REFUSED : 0);
   } catch (error) {
     if (error instanceof Usage) return fail(asJson, error.message, EXIT_USAGE);
     if (error instanceof Refused && error.status === 400) return fail(asJson, error.message, EXIT_USAGE);

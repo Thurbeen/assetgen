@@ -12,7 +12,6 @@ import { startDashboard } from "./dashboard-server.ts";
 const chromium = findChromium();
 const SIZES = VIEWPORTS.filter((v) => v.name === "desktop" || v.name === "phone-390");
 const STATES = ["queued", "running", "waiting-for-you", "blocked", "done", "failed"];
-const STAGE_NAMES = ["Previews", "Gate 1", "Batch A", "Cutout", "Gate 2", "Batch B", "Finish"];
 const PRE_REDESIGN_PAGES = [
   "/home",
   "/overview",
@@ -128,8 +127,10 @@ describe("the shell, its navigation and its states", {
         await browser.open(`${base}/`, "document.querySelector('.welcome-intro')");
         assert.equal(await browser.evaluate<string>("location.pathname"), "/welcome");
         assert.ok(await browser.evaluate<boolean>(shows(".welcome-intro h1", "game-ready 3D models")));
-        for (const name of STAGE_NAMES)
-          assert.ok(await browser.evaluate<boolean>(shows(".welcome-intro", name)), `the intro names ${name}`);
+        assert.doesNotMatch(
+          await browser.evaluate<string>("document.querySelector('.welcome-intro').textContent"),
+          /pipeline|stage|gate/i,
+        );
         assert.ok(await browser.evaluate<boolean>("document.querySelector('#wizard') !== null"), "the wizard follows");
         assert.ok(await fitsTheWidth());
         await snapshot(viewport, "welcome");
@@ -186,7 +187,7 @@ describe("the shell, its navigation and its states", {
       assert.match(empty, /batch add/);
       const fresh = await firstUseText("fresh");
       assert.match(fresh, /nothing has run/);
-      assert.match(fresh, /batch run --project fresh/);
+      assert.match(fresh, /batch run --all --project fresh/);
       await browser.open(`${firstUse.base}/p/between/pipeline`, "document.querySelector('.pipeline-lower')");
       const shown = await browser.evaluate<boolean>("document.querySelector('.first-use') !== null");
       assert.equal(shown, false, "a queued asset that ran before");

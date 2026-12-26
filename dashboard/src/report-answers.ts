@@ -1,4 +1,3 @@
-import { pipelineOf } from "../../core/src/pipeline.ts";
 import { ROUTES, type Scope, startOf } from "./api.ts";
 import type { Config } from "./config.ts";
 import { home } from "./home.ts";
@@ -53,7 +52,6 @@ const FROM_THE_STORE = {
     query.has("pictures") ? pathPictures(scope.config) : ROUTES["GET /api/paths"](scope),
   board: ROUTES["GET /api/board"],
   inbox: ROUTES["GET /api/inbox"],
-  pipeline: ROUTES["GET /api/pipeline"],
   review: ({ config }: Scope) => reviewState(config),
   home: homePage,
 };
@@ -117,8 +115,7 @@ function monitorOfEveryOpenPage(config: Config) {
 
 function liveUpdate(kept: Kept, scope: Scope, device: unknown): string {
   const { config } = scope;
-  const { version: pipelineVersion } = pipelineOf(config.store, config.project);
-  const rest = { monitor: monitorOfEveryOpenPage(config), device, pipelineVersion };
+  const rest = { monitor: monitorOfEveryOpenPage(config), device };
   return `{"summary":${answerFromTheStore(kept, "summary", scope).body},${JSON.stringify(rest).slice(1)}`;
 }
 

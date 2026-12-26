@@ -224,15 +224,21 @@ for (const size of sizes)
     await shot(`dialog-${size.name}`);
     assert.match(await browser.evaluate<string>(textOf(held)), /b2.*1 job.*Release/s);
     await browser.evaluate(`${held}.querySelector("button").click()`);
-    await browser.until(`document.querySelector('dialog[open].start-run') && !${held}`, "the plan with both");
-    assert.match(
-      await browser.evaluate<string>(textOf(`document.querySelector('dialog[open] .start-run-queue')`)),
-      /2 jobs of 2 batches can start now/,
-    );
+    const rented = `document.querySelector('dialog[open] .start-run-rented')`;
+    await browser.until(rented, "both released batches, each with its own start");
+    assert.match(await browser.evaluate<string>(textOf(rented)), /Shape for anvil.*Shape for lantern/s);
+    await shot(`rented-${size.name}`);
     const wider = await browser.evaluate<boolean>(`document.documentElement.scrollWidth > innerWidth`);
     assert.equal(wider, false);
+    await browser.evaluate(`${rented}.querySelector('[data-batch="b1"]').click()`);
+    await browser.until(`document.querySelector('dialog[open] .start-run-estimate')`, "the plan of one batch");
+    assert.match(
+      await browser.evaluate<string>(textOf(`document.querySelector('dialog[open] .start-run-queue')`)),
+      /1 job of 1 batch can start now/,
+    );
     await browser.evaluate(`document.querySelector('dialog[open].start-run button[value="ok"]').click()`);
-    await browser.until(`!${ROW}`, "both batches to end");
+    await browser.until(`!${ROW}`, "the named batch to end");
+    assert.ok(await browser.evaluate(`Boolean(${rowOf("b2")})`), "the other batch still waits");
   });
 
 test("a machine that starts is shown as running, and one that ended before its first job with its cost", {
@@ -267,7 +273,7 @@ test("a batch cut short says why also while another run works", { skip }, async 
   try {
     await browser.until(`${rowOf("other")}?.dataset.standing === "running"`, "the other batch to run");
     const text = await browser.evaluate<string>(textOf(ROW));
-    assert.match(text, /ready to start.*its rented machine is deleted.*It starts with the next run/s);
+    assert.match(text, /ready to start.*its rented machine is deleted.*Start it once the run that works now ends/s);
   } finally {
     writeFileSync(release, "");
     await second.exited;
@@ -296,7 +302,10 @@ test("each row offers only a step that can work", { skip }, async (t) => {
   await browser.until(rowOf("busy"), "the rows");
   assert.match(await browser.evaluate<string>(textOf(rowOf("retopo"))), /check of .* did not pass.*Open /s);
   assert.equal(await browser.evaluate(rowOf("old")), null);
-  assert.match(await browser.evaluate<string>(textOf(rowOf("behind"))), /in this run or in the next one/);
+  assert.match(
+    await browser.evaluate<string>(textOf(rowOf("behind"))),
+    /If that run does not take it, start it once that run ends/,
+  );
   assert.match(
     await browser.evaluate<string>(textOf(rowOf("half"))),
     /You can release it once the run that works now ends/,

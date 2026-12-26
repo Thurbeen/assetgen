@@ -159,19 +159,6 @@ describe("the GPU rental page, in a browser", { skip: chromium ? false : "no Chr
     }
   });
 
-  test("All fields names the account a rented stage would ask", async () => {
-    await browser.open(`${base}/p/orchard/settings/pipeline?tab=fields`, "document.querySelector('.pf-row')");
-    await browser.evaluate(`(() => {
-      const place = document.querySelector('.pf-row [data-pick-field="place"]');
-      place.value = "rented-gpu";
-      place.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
-    await browser.until(
-      `document.querySelector('.pf-row')?.textContent.includes('It would ask the account studio')`,
-      "the asked account in the first row",
-    );
-  });
-
   test("on a phone the page fits the screen", async () => {
     await browser.viewport(VIEWPORTS.find((v) => v.name === "phone-390") as Viewport);
     try {

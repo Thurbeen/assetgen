@@ -94,10 +94,12 @@ function previewBatchFile(at: Side): string {
 type Gate = { id: string; waiting: { asset: string; batch: string; round: string; stage: string }[] };
 
 const whatWaits = (gates: Gate[]) =>
-  gates.map((gate) => ({
-    ...gate,
-    waiting: gate.waiting.map(({ asset, batch, round, stage }) => ({ asset, batch, round, stage })),
-  }));
+  gates
+    .filter(({ waiting }) => waiting.length > 0)
+    .map((gate) => ({
+      ...gate,
+      waiting: gate.waiting.map(({ asset, batch, round, stage }) => ({ asset, batch, round, stage })),
+    }));
 
 describe("the command line does what the app does", () => {
   const cli = side();
@@ -141,13 +143,13 @@ describe("the command line does what the app does", () => {
         title: "Preview for kettle",
         state: "queued",
       });
-      assert.equal((json(at, "batch", "run") as { ok: boolean }).ok, true);
+      assert.equal((json(at, "batch", "run", "--all") as { ok: boolean }).ok, true);
     }
     server?.kill();
     ({ base, server } = await serve(app));
     const gates = json(cli, "gate", "list") as Gate[];
     assert.deepEqual(
-      gates.find((gate) => gate.id === "gate-1")?.waiting.map((w) => w.asset),
+      gates.find((gate) => gate.id === "preview")?.waiting.map((w) => w.asset),
       ["kettle"],
     );
     assert.deepEqual(whatWaits(gates), whatWaits(await gatesOfRoute()));
@@ -609,7 +611,7 @@ describe("run only this stage and stop after shape do on the command line what t
       await post(`${base}/p/demo/api/batches/stop-after`, { batch: "props-1", stage: "shape" }),
     );
     for (const at of [cli, app]) {
-      json(at, "batch", "run");
+      json(at, "batch", "run", "--all");
       assert.deepEqual(startedOn(at).sort(), ["kettle/concept", "kettle/shape", "lantern/concept", "lantern/shape"]);
     }
 
@@ -618,7 +620,7 @@ describe("run only this stage and stop after shape do on the command line what t
       await post(`${base}/p/demo/api/stages/only`, { asset: "lantern", stage: "retopo" }),
     );
     for (const at of [cli, app]) {
-      json(at, "batch", "run");
+      json(at, "batch", "run", "--all");
       assert.deepEqual(startedOn(at).slice(4), ["lantern/retopo"]);
     }
 
@@ -631,7 +633,7 @@ describe("run only this stage and stop after shape do on the command line what t
       await post(`${base}/p/demo/api/batches/resume`, { batch: "props-1" }),
     );
     for (const at of [cli, app]) {
-      json(at, "batch", "run");
+      json(at, "batch", "run", "--all");
       assert.deepEqual(startedOn(at).slice(5).sort(), ["kettle/retopo", "kettle/rig", "lantern/rig"]);
     }
   });

@@ -64,12 +64,12 @@ describe("the retopo step on the dashboard", () => {
     );
   });
 
-  test("the workflow places retopo in the finish stage", async () => {
+  test("the workflow places retopo at its own step", async () => {
     const report = await get<Workflow>("workflow");
-    const cpu = report.lanes.find((lane) => lane.id === "finish");
-    assert.equal(cpu?.built, true);
-    assert.deepEqual(cpu?.assets, ["leaky-orb"]);
+    const own = report.lanes.find((lane) => lane.id === "retopo");
+    assert.equal(own?.built, true);
+    assert.deepEqual(own?.assets, ["leaky-orb"]);
     const leaky = report.assets.find((position) => position.asset === "leaky-orb");
-    assert.deepEqual([leaky?.lane, leaky?.stage], ["finish", "retopo"]);
+    assert.deepEqual([leaky?.lane, leaky?.stage], ["retopo", "retopo"]);
   });
 });

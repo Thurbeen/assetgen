@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { NAME } from "../../core/src/compat.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
 import { capabilityTable } from "../../core/src/capabilities.ts";
-import { board, checkDraft, pipelineState, savePipelineFor } from "./pipeline.ts";
+import { board } from "./board.ts";
 import { bulkEstimate, bulkReview } from "./bulk-review.ts";
 import type { Config, Dashboard } from "./config.ts";
 import { inbox } from "./inbox.ts";
@@ -214,9 +214,6 @@ export const ROUTES = {
   "GET /api/inbox": ({ config }: Scope) => inbox(config),
   "GET /api/status": ({ config, env }: Scope) => status(config, env),
   "GET /api/workflow": ({ config }: Scope) => workflow(config),
-  "GET /api/pipeline": ({ config }: Scope) => pipelineState(config),
-  "POST /api/pipeline": ({ config }: Scope, body: unknown) => savePipelineFor(config, body),
-  "POST /api/pipeline/check": (_scope: Scope, body: unknown) => checkDraft(body),
   "GET /api/board": ({ config }: Scope) => board(config),
   "GET /api/paths": ({ config }: Scope) => paths(config),
   "GET /api/steps": ({ config }: Scope) => stepsAndBatches(config),

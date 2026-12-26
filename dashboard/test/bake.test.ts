@@ -79,10 +79,10 @@ describe("the bake step on the dashboard", () => {
     assert.match(bake?.error ?? "", /no UV set/);
   });
 
-  test("the workflow places the bake in the finish stage", async () => {
+  test("the workflow places the bake at its own step", async () => {
     const report = await get<Workflow>("workflow");
-    assert.deepEqual(report.lanes.find((lane) => lane.id === "finish")?.assets, ["orb"]);
+    assert.deepEqual(report.lanes.find((lane) => lane.id === "bake")?.assets, ["orb"]);
     const orb = report.assets.find((position) => position.asset === "orb");
-    assert.deepEqual([orb?.lane, orb?.stage], ["finish", "bake"]);
+    assert.deepEqual([orb?.lane, orb?.stage], ["bake", "bake"]);
   });
 });

@@ -45,7 +45,7 @@ A file is `unreadable` when it is not a regular file, cannot be opened, or a lin
 | `findings` | `_pipeline/findings.json` | the runner |
 | `settings` | `_pipeline/settings.json`, such as the [rental](rental.md#settings) settings | the owner |
 | `adapters` | `_pipeline/adapters.json`: the [adapter loops](adapters.md) | `thurcast adapters init`, and the core |
-| `pipeline-versions` | `_pipeline/pipeline.json`: the saved [pipelines](pipeline.md#no-pipeline-is-defined-first). Only the pages read it; no run does, and no command writes it | the dashboard's Settings › Pipeline |
+| `pipeline-versions` | `_pipeline/pipeline.json`: the [pipelines](pipeline.md#no-pipeline-is-defined-first) an earlier release saved. Only the carry-over reads it | nothing; an earlier release did |
 | `pipeline-carried-over` | `_pipeline/pipeline-carried-over.json`: the mark that the settings of a saved pipeline were written into the queued batches | the first command or run that opens the queue |
 | `rental-instance`, `rental-batch` | `_pipeline/rentals/instances/<name>.json`, `_pipeline/rentals/batches/<batch>.json` | the runner |
 | `job`, `job-result` | what a worker receives and returns | the runner and the workers |

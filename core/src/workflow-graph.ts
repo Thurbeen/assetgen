@@ -214,7 +214,7 @@ function stagesUsed(report: StepsReport): string[] {
   return [...seen];
 }
 
-function flow(report: StepsReport): GraphEdge[] {
+export function flow(report: StepsReport): GraphEdge[] {
   const edges = new Map<string, GraphEdge>();
   for (const asset of report.assets)
     for (const run of asset.runs)

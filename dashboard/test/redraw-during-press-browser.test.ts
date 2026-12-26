@@ -51,7 +51,7 @@ describe("a redraw in the middle of a click does not undo it", {
   }
 
   test("a button pressed while the page redraws is clicked", async () => {
-    await openSettings("pipeline");
+    await openSettings("style");
     await browser.evaluate(`${FOLD}.querySelector("summary").click()`);
     await browser.until(`${FOLD}.open`, "the panel to open");
     await browser.evaluate(`${DOOR("api")}.scrollIntoView({ block: "center" })`);
@@ -63,7 +63,7 @@ describe("a redraw in the middle of a click does not undo it", {
   });
 
   test("a link pressed while the page redraws is followed", async () => {
-    await openSettings("pipeline");
+    await openSettings("style");
     const release = await press(`document.querySelector('main a[data-nav][href$="/settings/projects"]')`);
     await browser.evaluate(REDRAWS);
     await release();
@@ -71,7 +71,7 @@ describe("a redraw in the middle of a click does not undo it", {
   });
 
   test("a panel heading pressed while the page redraws opens its panel", async () => {
-    await openSettings("pipeline");
+    await openSettings("style");
     await browser.evaluate(`${FOLD}.scrollIntoView({ block: "center" })`);
     const release = await press(`${FOLD}.querySelector("summary")`);
     await browser.evaluate(REDRAWS);
@@ -82,28 +82,25 @@ describe("a redraw in the middle of a click does not undo it", {
 
   for (const ending of ["pointercancel", "dragend", "contextmenu"])
     test(`a press that ends with ${ending} lets the redraw that waited through`, async () => {
-      await openSettings("pipeline");
+      await openSettings("style");
       await press(`document.querySelector('main a[data-nav][href$="/settings/projects"]')`);
       await browser.evaluate(REDRAWS);
       await browser.evaluate(`document.dispatchEvent(new Event("${ending}", { bubbles: true }))`);
       await browser.until(`${DOOR("file")}.getAttribute("aria-pressed") === "true"`, "the redraw that waited");
     });
 
-  test("the Advanced part of a stage keeps what the click did when the page redraws right after it", async () => {
-    const advanced = "document.querySelector('.pl-advanced')";
-    await openSettings("pipeline");
-    await browser.evaluate("document.querySelector('.pl-row[data-stage] button, .pl-row[data-stage] a')?.click()");
-    await browser.until(advanced, "the Advanced part");
+  test("a fold keeps what the click did when the page redraws right after it", async () => {
+    await openSettings("style");
     for (const [door, isOpen] of [
       ["file", true],
       ["cli", false],
     ] as const) {
       const afterTheRedraw = await browser.evaluate<boolean>(
-        `${advanced}.querySelector("summary").click(); ${DOOR(door)}.click(); ${advanced}.open`,
+        `${FOLD}.querySelector("summary").click(); ${DOOR(door)}.click(); ${FOLD}.open`,
       );
       assert.equal(afterTheRedraw, isOpen);
       await sleep(300);
-      assert.equal(await browser.evaluate<boolean>(`${advanced}.open`), isOpen, "it stays so");
+      assert.equal(await browser.evaluate<boolean>(`${FOLD}.open`), isOpen, "it stays so");
     }
   });
 });

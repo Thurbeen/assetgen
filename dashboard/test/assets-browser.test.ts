@@ -123,7 +123,7 @@ describe("Assets: one grid with a strip of steps per asset, and an asset panel",
         only: Boolean(panel.querySelector('[data-action="stage-only"][data-stage="concept"]')),
       };
     })()`);
-    assert.deepEqual(shown.stages, ["concept", "shape", "winner"]);
+    assert.deepEqual(shown.stages, ["concept", "shape"]);
     assert.ok(
       shown.files.some((name) => name.includes("front.png")),
       JSON.stringify(shown.files),

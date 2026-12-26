@@ -40,19 +40,14 @@ export const isFavouriteRender = (file: string): boolean => FAVOURITE_RENDER.tes
 
 export type AssetModel = { model: string; still?: string; made_from?: string };
 
-function newestModel(asset: AssetSteps, finishingStages: string[]): string | undefined {
+function newestModel(asset: AssetSteps): string | undefined {
   const made = stagesOf(asset).filter(({ outputs }) => outputs.some(isModel));
-  const finishing = new Set([...finishingStages, ADDED_MODEL_STAGE]);
-  const step = made.findLast(({ stage }) => finishing.has(stage)) ?? made.at(-1);
+  const step = made.findLast(({ stage }) => stage === ADDED_MODEL_STAGE) ?? made.at(-1);
   return step?.outputs.findLast(isModel)?.path;
 }
 
-export function modelOf(
-  asset: AssetSteps,
-  finishingStages: string[],
-  ofCurrentVersion: string | null,
-): AssetModel | undefined {
-  const model = ofCurrentVersion ?? newestModel(asset, finishingStages);
+export function modelOf(asset: AssetSteps, ofCurrentVersion: string | null): AssetModel | undefined {
+  const model = ofCurrentVersion ?? newestModel(asset);
   if (model === undefined) return undefined;
   const step = stagesOf(asset).findLast(({ outputs }) => outputs.some(({ path }) => path === model));
   if (!step) return { model };

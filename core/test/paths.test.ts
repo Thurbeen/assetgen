@@ -3,23 +3,12 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { pathsOf } from "../src/paths.ts";
-import type { Pipeline } from "../src/pipeline.ts";
 import { HELD_FOR_RELEASE, queueOnHold } from "../src/runner/hold.ts";
 import { type Step, stepsReport } from "../src/steps.ts";
 import { addBatch, batch, cli, makeWorld, readManifestJson, review, stage, type World } from "./runner/support.ts";
 
 const add = (world: World, ...[name, assets, stages, more]: [string, string[], ReturnType<typeof stage>[], object?]) =>
   assert.equal(addBatch(world, batch(world, name, assets, stages, more)).code, 0);
-
-const RECIPE: Pipeline = {
-  stages: [
-    { id: "draw", label: "Draw the pictures", kind: "run", steps: ["draw", "cut"] },
-    { id: "look", label: "Look at them", kind: "gate", steps: ["draw"], decides: "owner" },
-    { id: "model", label: "Make the model", kind: "run", steps: ["mesh"] },
-  ],
-};
-
-const UNRELATED: Pipeline = { stages: [{ id: "other", label: "Something else", kind: "run", steps: ["weave"] }] };
 
 const noJobs = { queued: 0, running: 0, "waiting-for-you": 0, blocked: 0, done: 0, failed: 0 };
 
@@ -51,6 +40,7 @@ describe("batches that share a step name are one path", () => {
     assert.deepEqual(final?.steps, [
       {
         name: "final",
+        makes: "2d",
         needs: [],
         counts: { ...noJobs, "waiting-for-you": 1, queued: 5 },
         gate: "owner",
@@ -370,7 +360,7 @@ describe("a batch that a later one redid or replaced", () => {
   });
 
   test("is not redone while a job of it waits to be made again", () => {
-    const world = mugFailed();
+    const world = mugFailed({ cup: { sculpt: MODEL } });
     make(world, "newer", { mug: { mesh: MODEL }, fan: { mesh: MODEL } });
     assert.deepEqual(redoneIn(world), ["newer"]);
     sendBack(world, "fan", "old", "sculpt");
@@ -538,17 +528,12 @@ describe("the steps of a path follow their needs", () => {
     assert.equal(paths[0]?.batches[0]?.failed, 2);
   });
 
-  test("the recipe that covers a step names the step that comes next, not the line", () => {
-    const only = makeWorld();
-    add(only, "pictures", ["kettle"], [stage("draw")]);
-    const [path] = pathsOf(stepsReport(only.store), RECIPE).paths;
-    assert.equal(path?.label, "draw");
-    assert.deepEqual(path?.next, { step: "cut", label: "Draw the pictures" });
-    add(only, "cutouts", ["crate"], [stage("draw"), stage("cut", { needs: ["draw"] })]);
-    assert.deepEqual(pathsOf(stepsReport(only.store), RECIPE).paths[0]?.next, {
-      step: "mesh",
-      label: "Make the model",
-    });
+  test("what a step made is on it, and the line has the step's own name", () => {
+    const named = makeWorld();
+    add(named, "pictures", ["kettle"], [stage("draw", { label: "Draw the pictures", params: { files: ["a.png"] } })]);
+    cli(named, "run");
+    const [path] = pathsOf(stepsReport(named.store)).paths;
+    assert.deepEqual([path?.label, path?.steps[0]?.makes], ["draw", "2d"]);
   });
 
   test("a line of several steps is named by its first and its last", () => {
@@ -559,17 +544,23 @@ describe("the steps of a path follow their needs", () => {
       ["crate"],
       [stage("fold"), stage("glue", { needs: ["fold"] }), stage("wax", { needs: ["glue"] })],
     );
-    assert.equal(pathsOf(stepsReport(only.store), RECIPE).paths[0]?.label, "fold to wax (3 steps)");
+    assert.equal(pathsOf(stepsReport(only.store)).paths[0]?.label, "fold to wax (3 steps)");
   });
+});
 
-  test("nothing comes next after the last step of the recipe", () => {
-    const [path] = pathsOf(report(), RECIPE).paths;
-    assert.equal(path?.next, undefined);
-  });
-
-  test("a recipe that covers nothing changes nothing", () => {
-    assert.deepEqual(pathsOf(report(), UNRELATED), pathsOf(report()));
-  });
+test("what a step makes is read from its own files", () => {
+  const world = makeWorld();
+  const files = (name: string, file: string, needs: string[] = []) => stage(name, { needs, params: { files: [file] } });
+  add(
+    world,
+    "mixed",
+    ["kettle"],
+    [files("shape", "model.glb"), files("turn", "still.png", ["shape"]), files("learn", "weights.safetensors")],
+  );
+  cli(world, "run");
+  const steps = pathsOf(stepsReport(world.store)).paths.flatMap((path) => path.steps);
+  const makes = new Map(steps.map((step) => [step.name, step.makes]));
+  assert.deepEqual([makes.get("shape"), makes.get("turn"), makes.get("learn")], ["3d", "2d", undefined]);
 });
 
 describe("a path keeps every batch", () => {
@@ -590,8 +581,7 @@ describe("a path keeps every batch", () => {
     const step = report.assets[0]?.runs[0]?.steps[0];
     assert.ok(step);
     step.state = "running";
-    const batchWhen = (runnerWorks: boolean) =>
-      pathsOf(report, undefined, { runnerWorks, held: new Set() }).paths[0]?.batches[0];
+    const batchWhen = (runnerWorks: boolean) => pathsOf(report, { runnerWorks, held: new Set() }).paths[0]?.batches[0];
     assert.equal(batchWhen(true)?.running, 1);
     assert.equal(batchWhen(false)?.running, 0);
     assert.equal(batchWhen(false)?.standing, "ready to start");
@@ -636,7 +626,7 @@ describe("a path keeps every batch", () => {
   test("a batch held for release is on hold", () => {
     const world = makeWorld();
     queueOnHold(world.store, batch(world, "later", ["urn"], [stage("draw")]), "later.json");
-    const { paths, answers } = pathsOf(stepsReport(world.store), undefined, {
+    const { paths, answers } = pathsOf(stepsReport(world.store), {
       runnerWorks: false,
       held: new Set(["later"]),
     });
@@ -690,7 +680,7 @@ describe("a path keeps every batch", () => {
   });
 
   test("an empty store has no path and nothing comes next", () => {
-    const { paths, answers } = pathsOf(stepsReport(makeWorld().store), RECIPE);
+    const { paths, answers } = pathsOf(stepsReport(makeWorld().store));
     assert.deepEqual(paths, []);
     assert.equal(answers.next, null);
   });

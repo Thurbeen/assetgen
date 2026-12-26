@@ -1,4 +1,4 @@
-import { PITCH, stageStrip } from "./labels.ts";
+import { PITCH } from "./labels.ts";
 
 type Step = "harness" | "project" | "done";
 type Progress = { step: Step; skipped: Step[] };
@@ -284,12 +284,4 @@ root.addEventListener("submit", async (event) => {
 
 const intro = document.getElementById("intro") as HTMLElement;
 intro.innerHTML = `<h1>${esc(PITCH.title)}</h1><p class="muted">${esc(PITCH.body)}</p>`;
-fetch("/api/pipeline")
-  .then((res) => (res.ok ? res.json() : undefined))
-  .then(
-    (found: { pipeline: { stages: Parameters<typeof stageStrip>[0] }; places: Record<string, string> } | undefined) => {
-      if (found) intro.insertAdjacentHTML("beforeend", stageStrip(found.pipeline.stages, found.places));
-    },
-  )
-  .catch(() => undefined);
 load();

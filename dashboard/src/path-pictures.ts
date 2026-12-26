@@ -3,7 +3,7 @@ import { modelSteps } from "../../core/src/result-type.ts";
 import type { Config } from "./config.ts";
 import { inbox } from "./inbox.ts";
 import type { ModelPreview } from "./model-previews.ts";
-import { currentModels } from "./pipeline.ts";
+import { currentModels } from "./board.ts";
 import { textsOfProblems } from "./pipeline-track.ts";
 import { batchPaths, withPicture } from "./status.ts";
 import { reportOf } from "./steps.ts";

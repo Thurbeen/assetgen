@@ -1,6 +1,6 @@
 import type { ResultType } from "../../core/src/result-type.ts";
 import type { Config } from "./config.ts";
-import { board } from "./pipeline.ts";
+import { board } from "./board.ts";
 import { newestPicture, reviewState } from "./review.ts";
 
 type BoardRow = ReturnType<typeof board>["assets"][number];

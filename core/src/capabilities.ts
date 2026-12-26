@@ -55,7 +55,7 @@ export const CAPABILITIES: Capability[] = [
     "pipeline",
     "See the paths the batches make: each step with its counts, and each batch with where it stands",
     {
-      pages: ["/pipeline", "/settings/pipeline", "/assets"],
+      pages: ["/pipeline", "/assets"],
       commands: ["board show"],
       routes: ["GET /api/paths", "GET /api/board", "GET /api/workflow/graph"],
     },
@@ -77,13 +77,13 @@ export const CAPABILITIES: Capability[] = [
     commands: ["batch add FILE [--title TEXT] [--hold]", "batch list"],
     core: ["queue add FILE", "queue"],
   }),
-  entry("pipeline.run", "pipeline", "Run every job of the queued batches that can start", {
+  entry("pipeline.run", "pipeline", "Run one batch by its name, or every ready batch that rents nothing", {
     pages: ["/pipeline", "/activity"],
-    commands: ["batch run [BATCH]"],
-    core: ["run [--batch NAME]"],
+    commands: ["batch run [BATCH]", "batch run --all"],
+    core: ["run [--batch NAME]", "run --all"],
     routes: ["POST /api/runs/start"],
     limit:
-      "rentals run only when the store's settings allow them; the route is for a person only and refuses while a runner or a GPU stage runs or past the ceiling",
+      "without a name the command starts nothing: it lists the ready batches with their projected cost and exits 4, and the route starts only the batches that rent nothing; a batch that rents starts only by its name, when the store's settings allow it; the route is for a person only and refuses while a runner or a GPU stage runs or past the ceiling",
   }),
   entry("pipeline.stop-waiting", "pipeline", "End the wait of a run for a rented machine", {
     pages: ["/activity"],
@@ -576,9 +576,6 @@ export const PAGE_PLUMBING: Plumbing[] = [
   { route: "GET /welcome", serves: "the first-run setup page" },
   { route: "POST /api/onboarding/progress", serves: "where the setup page stopped" },
   { route: "GET /api/home", serves: "the Pipeline page's start report" },
-  { route: "GET /api/pipeline", serves: "the columns of the Pipeline page" },
-  { route: "POST /api/pipeline", serves: "the page editor of those columns; no run reads them" },
-  { route: "POST /api/pipeline/check", serves: "the problems that editor shows before a save" },
   { route: "POST /api/stage-reviews/bulk", serves: "the decision a person holds on the Review page" },
   { route: "POST /api/stage-reviews/bulk/estimate", serves: "the cost of a redo of several images on the Review page" },
 ];

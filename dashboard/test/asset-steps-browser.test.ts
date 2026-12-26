@@ -22,17 +22,10 @@ const drawn = (step: string, state: string, words = state): Cell => ({
   next: false,
   says: `${step} ${words}`,
 });
-const recipeNext = (step: string): Cell => ({
-  step,
-  state: null,
-  next: true,
-  says: `${step} next in the recipe`,
-});
-
 const EXPECTED: Record<string, Cell[]> = {
   rug: [drawn("weave", "done")],
   scarf: [drawn("knit", "done"), drawn("felt", "waiting-for-you", "waiting for you")],
-  lantern: [drawn("concept", "done"), drawn("shape", "done"), recipeNext("winner")],
+  lantern: [drawn("concept", "done"), drawn("shape", "done")],
 };
 
 describe("Assets: an asset shows the steps of its own runs", {
@@ -57,7 +50,8 @@ describe("Assets: an asset shows the steps of its own runs", {
     const jug = { id: "jug", kind: "prop", params: { sculpt: { fail: "no clay" } } };
     const vase = { id: "vase", kind: "prop", params: { sculpt: { files: ["vase.glb"] } } };
     assert.equal(addBatch(world, batch(world, "jugs-1", [jug, vase], [stage("sculpt")])).code, 0);
-    cli(world, "run");
+    cli(world, "run", "--all");
+    cli(world, "run", "--batch", "throw-1");
     const config = join(tempDir("dashboard-asset-steps"), "dashboard.json");
     writeFileSync(config, JSON.stringify({ projects: [{ id: "demo", store: world.store }] }));
     let base: string;
@@ -87,7 +81,7 @@ describe("Assets: an asset shows the steps of its own runs", {
   }
 
   for (const viewport of [VIEWPORTS[0], PHONE]) {
-    test(`the tab of a step the pipeline does not name opens its files and its rerun at ${viewport.name}`, async () => {
+    test(`the tab of a step with any name opens its files and its rerun at ${viewport.name}`, async () => {
       await browser.viewport(viewport);
       await browser.open(`${page}?asset=scarf`, "document.querySelector('.asset-stages [data-stage=\"knit\"]')");
       await browser.evaluate(`document.querySelector('.asset-stages [data-stage="knit"]').click()`);
@@ -149,17 +143,6 @@ describe("Assets: an asset shows the steps of its own runs", {
     const remade = await sculpt();
     assert.match(remade, /newer result, in batch jugs-2: there is nothing to run again/);
     assert.doesNotMatch(remade, /thurcast batch run/);
-  });
-
-  test("the next step in the recipe offers nothing to run, since no batch of the asset holds it", async () => {
-    await browser.viewport(VIEWPORTS[0]);
-    await browser.open(`${page}?asset=lantern&stage=winner`, "document.querySelector('.asset-step')");
-    assert.deepEqual(
-      await browser.evaluate(
-        `[document.querySelector('.asset-stages .is-next').matches('a, button'), document.querySelector('.asset-step').dataset.step]`,
-      ),
-      [false, "shape"],
-    );
   });
 
   test("an asset whose batch is refused says why", async () => {

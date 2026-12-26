@@ -154,7 +154,7 @@ describe("the project switcher, and each project's state kept apart", {
       `[...document.querySelectorAll('.settings-nav [data-scope]')].map((g) => [g.querySelector('h2').textContent, [...g.querySelectorAll('a')].map((a) => a.textContent)])`,
     );
     assert.equal(groups[0]?.[0], "This project · Meadow");
-    assert.deepEqual(groups[0]?.[1], ["Pipeline", "Style"]);
+    assert.deepEqual(groups[0]?.[1], ["Style"]);
     assert.equal(groups[1]?.[0], "All projects");
     assert.deepEqual(groups[1]?.[1], ["GPU rental", "Projects and storage", "Access and limits"]);
   });

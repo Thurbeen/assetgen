@@ -17,6 +17,7 @@ import { resumeBatch } from "./stop.ts";
 import { RERUN, type TitleOf } from "./titles.ts";
 import { type RunReport, runQueue } from "./runner.ts";
 import { isRoundOf } from "../versions.ts";
+import type { WhichBatches } from "./which-batches.ts";
 
 const EXIT_FAILED = 1;
 
@@ -45,7 +46,7 @@ function closeRentalsOnASignal(rentals: Rentals) {
 
 export function runLocally(
   store: string,
-  only: string | undefined,
+  only: WhichBatches,
   warn: (message: string) => void,
   { waitForGpu = false, startedBy }: { waitForGpu?: boolean; startedBy?: Starter } = {},
 ): Promise<RunReport> {
@@ -60,8 +61,8 @@ export function runLocally(
     commit: commit(),
     warn,
     waitForGpu,
+    only,
     ...(startedBy ? { startedBy } : {}),
-    ...(only === undefined ? {} : { only }),
   });
 }
 
