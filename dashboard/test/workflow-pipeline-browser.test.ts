@@ -33,7 +33,7 @@ const expected = (stages: Stage[]): Drawn[] =>
   stages
     .filter((stage) => stage.board !== false)
     .map((stage) => ({
-      label: stage.label,
+      label: stage.steps.join(),
       icon: stage.kind === "gate" ? "shield-check" : stage.step_kind ? (ICONS[stage.step_kind] as string) : "workflow",
     }));
 
@@ -70,7 +70,7 @@ describe("every page draws the configured pipeline", {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("a stage added, renamed, re-kinded and a gate moved in Settings name the steps that batches run on the Pipeline page", async () => {
+  test("a stage renamed or added in Settings gives its icon to the steps that batches run, not its name", async () => {
     await browser.open(`${base}/p/orchard/settings/pipeline`, "document.querySelector('.pl-row')");
     const edit = (stage: string, field: string, value: string) =>
       browser.evaluate(`(() => {
@@ -104,20 +104,20 @@ describe("every page draws the configured pipeline", {
     const want = expected(
       saved.pipeline.stages.filter(({ kind, steps }) => kind !== "gate" && /^(preview|polish)$/.test(steps.join())),
     );
-    assert.equal(want[0]?.label, "Quick sketches");
-    assert.ok(want.some((stage) => stage.label === "Texture generator"));
+    const names = saved.pipeline.stages.map(({ label }) => label);
+    assert.ok(names.includes("Quick sketches") && names.includes("Texture generator"), "both were saved");
 
     await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple .station')");
     assert.deepEqual(await browser.evaluate<Drawn[]>(DRAWN), want);
   });
 
-  test("a station names its step and where it runs", async () => {
+  test("a station says where its step runs", async () => {
     await browser.open(`${base}/p/orchard/workflow`, "document.querySelector('.workflow-simple .station')");
     assert.deepEqual(
       await browser.evaluate<string[]>(
         `[...document.querySelectorAll('.station .row-meta')].map((meta) => meta.textContent)`,
       ),
-      ["preview · this machine", "polish · this machine's CPU"],
+      ["this machine", "this machine's CPU"],
     );
   });
 });

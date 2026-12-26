@@ -214,6 +214,39 @@ describe("a gate that nobody is asked about, because a newer version replaced it
   });
 });
 
+describe("a batch that a newer one replaced", () => {
+  const draws = (name: string, more: object = {}) => [stage(name, { params: { files: ["a.png"], ...more } })];
+  const lineIn = (world: World, name: string) =>
+    pathsOf(stepsReport(world.store))
+      .paths.flatMap(({ batches }) => batches)
+      .find((line) => line.name === name);
+
+  test("is one whose failed jobs all have a newer result of the same kind", () => {
+    const world = makeWorld();
+    add(world, "old", ["mug", "jug"], draws("sketch", { fail: "out of ink" }));
+    cli(world, "run");
+    add(world, "newer", ["mug"], draws("paint"), { round: "r2" });
+    cli(world, "run");
+    assert.equal(lineIn(world, "old")?.replaced_by, undefined, "jug has no newer result");
+    add(world, "newest", ["jug"], draws("paint"), { round: "r3" });
+    assert.equal(lineIn(world, "old")?.replaced_by, undefined, "a queued job replaces nothing yet");
+    cli(world, "run");
+    assert.equal(lineIn(world, "old")?.replaced_by, "newer");
+    assert.equal(lineIn(world, "newer")?.replaced_by, undefined);
+  });
+
+  test("is one that a person stopped for a batch that exists", () => {
+    const world = makeWorld();
+    for (const name of ["first", "second"]) add(world, name, [name], draws("sketch", { fail: "out of ink" }));
+    cli(world, "run");
+    const stop = (name: string, reason: string) => cli(world, "stop", "--batch", name, "--reason", reason);
+    stop("first", "Replaced by second: only the cups go now");
+    stop("second", "replaced by nobody-knows");
+    assert.equal(lineIn(world, "first")?.replaced_by, "second");
+    assert.equal(lineIn(world, "second")?.replaced_by, undefined);
+  });
+});
+
 describe("a job that failed in a batch stopped later", () => {
   test("is failed at its step, as in the list of failures, and what waits for it is blocked by the stop", () => {
     const world = makeWorld();
@@ -289,17 +322,28 @@ describe("the steps of a path follow their needs", () => {
     assert.equal(paths[0]?.batches[0]?.failed, 2);
   });
 
-  test("the recipe that covers a step gives the label and the step that comes next", () => {
+  test("the recipe that covers a step names the step that comes next, not the line", () => {
     const only = makeWorld();
     add(only, "pictures", ["kettle"], [stage("draw")]);
     const [path] = pathsOf(stepsReport(only.store), RECIPE).paths;
-    assert.equal(path?.label, "Draw the pictures");
+    assert.equal(path?.label, "draw");
     assert.deepEqual(path?.next, { step: "cut", label: "Draw the pictures" });
     add(only, "cutouts", ["crate"], [stage("draw"), stage("cut", { needs: ["draw"] })]);
     assert.deepEqual(pathsOf(stepsReport(only.store), RECIPE).paths[0]?.next, {
       step: "mesh",
       label: "Make the model",
     });
+  });
+
+  test("a line of several steps is named by its first and its last", () => {
+    const only = makeWorld();
+    add(
+      only,
+      "boxes",
+      ["crate"],
+      [stage("fold"), stage("glue", { needs: ["fold"] }), stage("wax", { needs: ["glue"] })],
+    );
+    assert.equal(pathsOf(stepsReport(only.store), RECIPE).paths[0]?.label, "fold to wax (3 steps)");
   });
 
   test("nothing comes next after the last step of the recipe", () => {

@@ -1,8 +1,12 @@
 import type { BatchPath, PathBatch, PathStep } from "../../core/src/paths.ts";
 import { assetsAtSteps, countAtSteps } from "../../core/src/paths.ts";
 import { pipelineOf } from "../../core/src/pipeline.ts";
+import { ContractError } from "../../core/src/contract.ts";
+import { Refusal } from "../../core/src/runner/queue.ts";
+import type { Scope } from "./api.ts";
 import type { Config } from "./config.ts";
 import { picturesIn } from "./drawn-from.ts";
+import { dryRunOf } from "./dry-run.ts";
 import { IMAGE_REVIEW, type inbox, type InboxItem } from "./inbox.ts";
 import { newestPicture, Refused, type reviewState } from "./review.ts";
 import { batchPaths, firstLine } from "./status.ts";
@@ -22,7 +26,11 @@ export type Track = {
   problemBatches: number;
   firstProblems: Problem[];
 };
-type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure">;
+type Rents = { cost: number | null };
+type Problem = Pick<PathBatch, "name" | "title" | "standing" | "reason" | "failure" | "replaced_by"> & {
+  rents?: Rents;
+};
+export type ProblemText = { reason?: string; error?: string };
 
 const PROBLEMS_SHOWN = 3;
 
@@ -33,17 +41,42 @@ export const countRefused = (batches: Pick<PathBatch, "standing">[]) =>
 
 const isProblem = ({ failure, standing }: PathBatch) => failure !== undefined || standing === "refused";
 
-export const problemOf = ({ name, title, standing, reason, failure }: Problem): Problem => ({
+export const problemOf = ({ name, title, standing, reason, failure, replaced_by, rents }: Problem): Problem => ({
   name,
   title,
   standing,
   ...(reason === undefined ? {} : { reason: firstLine(reason) }),
   ...(failure ? { failure: { ...failure, error: firstLine(failure.error) } } : {}),
+  ...(replaced_by === undefined ? {} : { replaced_by }),
+  ...(rents ? { rents } : {}),
 });
 
-export function trackOf(config: Config): Track {
+function rentsNow(scope: Scope, { name, failure, where, replaced_by }: PathBatch): { rents?: Rents } {
+  if (!failure || replaced_by !== undefined) return {};
+  const unknown = where.includes("rented") ? { rents: { cost: null } } : {};
+  try {
+    const { rentals, unpriced, projected_cost: cost } = dryRunOf(scope, name);
+    if (unpriced.length) return { rents: { cost: null } };
+    return rentals.length ? { rents: { cost } } : unknown;
+  } catch (error) {
+    if (error instanceof Refusal || error instanceof ContractError) return unknown;
+    throw error;
+  }
+}
+
+const problemsIn = (paths: BatchPath[]) => paths.flatMap(({ batches }) => batches).filter(isProblem);
+
+export const textsOfProblems = (paths: BatchPath[]): Record<string, ProblemText> =>
+  Object.fromEntries(
+    problemsIn(paths)
+      .slice(0, PROBLEMS_SHOWN)
+      .map(({ name, reason, failure }) => [name, { reason, error: failure?.error }]),
+  );
+
+export function trackOf(scope: Scope): Track {
+  const { config } = scope;
   const { paths, answers } = batchPaths(config);
-  const problems = paths.flatMap(({ batches }) => batches).filter(isProblem);
+  const problems = problemsIn(paths);
   const { version, pipeline } = pipelineOf(config.store, config.project);
   const report = reportOf(config);
   return {
@@ -61,7 +94,9 @@ export function trackOf(config: Config): Track {
     failed: answers.failed,
     refused: countRefused(problems),
     problemBatches: problems.length,
-    firstProblems: problems.slice(0, PROBLEMS_SHOWN).map(problemOf),
+    firstProblems: problems
+      .slice(0, PROBLEMS_SHOWN)
+      .map((problem) => problemOf({ ...problem, ...rentsNow(scope, problem) })),
   };
 }
 
@@ -85,9 +120,10 @@ export function nextDecisionOf(config: Config, { groups }: ReturnType<typeof inb
   const group = groups.find(({ items }) => items.length);
   const item = group?.items[0];
   if (!group || !item) return null;
+  const { asset, round, model } = item;
   const drawn = picturesToDecide(config, item, review);
-  const newest = drawn.length ? undefined : newestPicture(config, item.asset);
-  return { asset: item.asset, round: item.round, label: group.label, pictures: newest ? [newest] : drawn };
+  const newest = drawn.length || model ? undefined : newestPicture(config, asset);
+  return { asset, round, label: group.label, ...(model ? { model } : {}), pictures: newest ? [newest] : drawn };
 }
 
 function assetsAtStage(config: Config, id: string) {

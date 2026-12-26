@@ -25,3 +25,32 @@ test("a failed job in a stopped batch does not promise a retry", () => {
   );
   assert.doesNotMatch(said, /batch run/);
 });
+
+const torn = { kind: "stage" as const, stage: "shape", state: "failed" };
+
+test("a run that rents says so with its cost, and names the dry run that shows it first", () => {
+  const said = failedStepNext("lamp", { name: "lamps-1", standing: "failed", rents: { cost: 0.354 } }, torn, [torn]);
+  assert.match(said, /The next run of lamps-1 tries it again\. In the chat: .*thurcast batch run lamps-1<\/code>/);
+  assert.match(said, /It rents a machine and costs money, about \$0\.35\./);
+  assert.match(said, /thurcast batch run lamps-1 --dry-run<\/code>/);
+});
+
+test("a cost that is not known is not invented", () => {
+  const said = failedStepNext("lamp", { name: "lamps-1", rents: { cost: null } }, torn, [torn]);
+  assert.match(said, /It rents a machine and costs money; cost: see the dry run\./);
+  assert.doesNotMatch(said, /\$/);
+});
+
+test("a rerun of a check on a rented machine says that it rents", () => {
+  const said = failedStepNext("lamp", { name: "lamps-1", rents: { cost: null } }, check, [made, check]);
+  assert.match(said, /batch rerun lamp shape.*It rents a machine and costs money when the new batch runs\./);
+});
+
+test("a batch that was replaced is not offered at all", () => {
+  for (const step of [torn, check]) {
+    const failed = { name: "lamps-1", standing: "failed", rents: { cost: 1 }, replaced_by: "lamps-2" };
+    const said = failedStepNext("lamp", failed, step, [made, step]);
+    assert.match(said, /Batch lamps-2 replaced it: there is nothing to run again\./);
+    assert.doesNotMatch(said, /<code|rents/);
+  }
+});

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { addBatch, batch, makeWorld, stage as stageOf } from "../../core/test/runner/support.ts";
+import { addBatch, batch, cli, makeWorld, stage as stageOf } from "../../core/test/runner/support.ts";
 import { Browser, findChromium, VIEWPORTS } from "./browser.ts";
 import { startDashboard } from "./dashboard-server.ts";
 
@@ -115,8 +115,14 @@ describe("the Pipeline page's stage panel answers what, where, who and where to"
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "thurcast-stage-panel-"));
     const world = makeWorld();
-    const drafts = batch(world, "drafts", ["pear"], [stageOf("preview", { gate: "owner" })]);
+    const drafts = batch(
+      world,
+      "drafts",
+      ["pear"],
+      [stageOf("preview", { gate: "owner", params: { files: ["a.png"] } })],
+    );
     assert.equal(addBatch(world, drafts).code, 0);
+    assert.equal(cli(world, "run").code, 0);
     const shaped = batch(world, "kiln", ["plum"], [stageOf("shape"), stageOf("texture", { needs: ["shape"] })]);
     assert.equal(addBatch(world, shaped).code, 0);
     const config = join(root, "config", "dashboard.json");

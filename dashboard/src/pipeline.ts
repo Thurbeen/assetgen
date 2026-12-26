@@ -18,6 +18,7 @@ import { assertRunnerStore, Refusal } from "../../core/src/runner/queue.ts";
 import { readingManifestsOnce } from "../../core/src/store.ts";
 import type { Config } from "./config.ts";
 import { newestPicture, Refused } from "./review.ts";
+import type { AssetSteps } from "../../core/src/steps.ts";
 import { reportOf } from "./steps.ts";
 import { modelsInStore } from "./model-previews.ts";
 import { readQueue } from "../../core/src/runner/queue.ts";
@@ -130,6 +131,16 @@ export function checkDraft(body: unknown) {
   }
 }
 
+export function currentModels(config: Config) {
+  const { pipeline } = pipelineOf(config.store, config.project);
+  const finishing = pipeline.stages.at(-1)?.steps ?? [];
+  const { previewOf, currentModelOf } = modelsInStore(config, readQueue(config.store));
+  return (asset: AssetSteps) => {
+    const found = modelOf(asset, finishing, currentModelOf(asset.id));
+    return found && { ...found, preview: previewOf(found.model) };
+  };
+}
+
 export const board = (config: Config) => readingManifestsOnce(() => readBoard(config));
 
 function readBoard(config: Config) {
@@ -137,8 +148,7 @@ function readBoard(config: Config) {
   const made = reportOf(config);
   const report = boardOf(made, pipeline);
   const assets = new Map(made.assets.map((asset) => [asset.id, asset]));
-  const finishing = pipeline.stages.at(-1)?.steps ?? [];
-  const { previewOf, currentModelOf } = modelsInStore(config, readQueue(config.store));
+  const modelNow = currentModels(config);
   const runUrl = (asset: string, batch: string) =>
     `/p/${config.id}/activity?run=${encodeURIComponent(`${asset}|${batch}`)}`;
   return {
@@ -146,7 +156,7 @@ function readBoard(config: Config) {
     ...report,
     assets: report.assets.map((row) => {
       const asset = assets.get(row.asset);
-      const model = asset && modelOf(asset, finishing, currentModelOf(row.asset));
+      const model = asset && modelNow(asset);
       const picture = newestPicture(config, row.asset) ?? model?.made_from;
       return {
         ...row,
@@ -157,7 +167,6 @@ function readBoard(config: Config) {
           ? {
               model: {
                 ...model,
-                preview: previewOf(model.model),
                 animations: clipsOfModel(fileIn(config.store, model.model)),
               },
             }

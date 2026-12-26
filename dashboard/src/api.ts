@@ -116,7 +116,7 @@ function summaryOf(dashboard: Dashboard, config: Config) {
       runs: runCounts(config),
       states: status.states,
     },
-    track: trackOf(config),
+    track: trackOf({ dashboard, config, env: process.env }),
     next: nextDecisionOf(config, queue, review),
     workflowDigest: digestOf(workflow(config)),
     reviewDigest: digestOf([...queue.groups.flatMap(({ items }) => items), ...queue.replaced]),

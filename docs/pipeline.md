@@ -35,7 +35,7 @@ The step kinds and the gate map to their icons in one table, `STAGE_ICONS` in `d
 
 ```console
 $ thurcast board show --text
-weave, dye
+weave to dye (2 steps)
   steps
     weave  1 waiting for you, 2 done, local
     dye  2 queued, 1 blocked, rented
@@ -45,13 +45,13 @@ weave, dye
 
 ## Paths
 
-`pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. The columns of the Pipeline page only give a path its label and the step that usually comes next; they never hide a batch.
+`pathsOf` in `core/src/paths.ts` reads the steps report, and `GET /p/<project>/api/paths` serves its answer. A path is the set of batches that share a step name, directly or through another batch. Its steps come from the batches, in the order of their `needs`. A path is named by its one step, or by its first and its last with their count: `weave to dye (2 steps)`. The columns of the saved pipeline only tell which step usually comes next; they name no step and hide no batch.
 
 A step counts each asset once, at the latest batch that has the step, so a job done again is not counted twice. Its counts follow the states of the graph: a QA gate that waits counts as queued, a job whose runner ended counts as running until the next run, and a job that failed stays failed when its batch is stopped, as in `thurcast status`. The line of the batch says who it really waits for. Review can ask about an older batch than the one a step counts: when the newer one failed or was stopped, the older picture still waits. Then the title line and "Your next decision" count that asset, and its step shows the newer job as failed or blocked. A step after a gate that a newer version replaced stays blocked on that approval, because a person can still approve the older version.
 
 The line of a batch covers its own jobs, also those that a later batch has too, and says how many those are: `1 taken over by a later batch`. So a batch can show a failure there, or be ready to start, when `thurcast status`, which reads the latest job, no longer lists it. A refused batch has no steps, so it is a path of its own with no word on approval.
 
-`shown` of a step names its first three assets, the ones that need attention first, `percent` is how far its running jobs are, `blocked` gives the reasons of its blocked jobs, and `silent_since` is when a rented machine last answered, once that is too long ago. `where` is the place its jobs ran, from the record of each run (the place asked for, when an old record has none), and the place asked for while none ran; `ran` says whether any did. `failure` of a batch names its first failed job, the error and how many others failed.
+`shown` of a step names its first three assets, the ones that need attention first, `percent` is how far its running jobs are, `blocked` gives the reasons of its blocked jobs, and `silent_since` is when a rented machine last answered, once that is too long ago. `where` is the place its jobs ran, from the record of each run (the place asked for, when an old record has none), and the place asked for while none ran; `ran` says whether any did. `failure` of a batch names its first failed job, the error and how many others failed. `replaced_by` names the batch that took its place: the one its stop reason names (`replaced by rugs-2: ...`), or, once each of its failed jobs has a newer result of the same kind (2D or 3D) for the same asset, the batch that made the newest one.
 
 `answers` sums it up: what runs and where, how many assets wait for the person (the Review queue's number), what failed, how many assets are blocked, how many finished (done at every last step they have, one per branch of the path), the first batch that waits, and the spend against the ceiling. The dashboard's answer also has a picture of each asset it names.
 

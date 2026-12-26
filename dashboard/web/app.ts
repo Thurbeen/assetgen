@@ -1,4 +1,4 @@
-import { failedStepNext } from "./failed-next.ts";
+import { failedStepNext, type Rents } from "./failed-next.ts";
 import {
   askedType,
   countTypes,
@@ -153,11 +153,10 @@ type Summary = {
   next: NextDecision | null;
 };
 type PathPlace = "local" | "cpu" | "rented";
-type PathAsset = { asset: string; batch: string; state: ChipState; picture?: string };
+type PathAsset = Modelled & { asset: string; batch: string; state: ChipState; picture?: string };
 type TrackStep = {
   name: string;
   counts: Record<ChipState, number>;
-  gate: "checks" | "qa" | "owner";
   where: PathPlace[];
   ran: boolean;
   blocked: string[];
@@ -172,6 +171,8 @@ type Problem = {
   standing: string;
   reason?: string;
   failure?: { asset: string; step: string; kind: "stage" | "gate"; error: string; others: number };
+  replaced_by?: string;
+  rents?: Rents;
 };
 type Track = {
   paths: TrackPath[];
@@ -187,8 +188,10 @@ type Track = {
 type PathPictures = {
   paths: { steps: { name: string; shown: PathAsset[] }[] }[];
   answers: { finished: { shown: PathAsset[] } };
+  next?: Modelled;
+  texts: Record<string, { reason?: string; error?: string }>;
 };
-type NextDecision = { asset: string; round: string; label: string; pictures: string[] };
+type NextDecision = { asset: string; round: string; label: string; pictures: string[]; model?: string };
 type ProjectNames = Pick<Summary, "title" | "projects">;
 type Device = {
   pending?: boolean;
@@ -2453,7 +2456,8 @@ function stageStepOf(asset: string, stage: string): Step | undefined {
 function nextForFailed(asset: string, run: Run, step: Step): string {
   if (!state.steps?.runner) return "";
   const standing = state.steps.batches?.find(({ name }) => name === run.batch)?.standing;
-  return failedStepNext(asset, { name: run.batch, standing }, step, run.steps);
+  const rents = step.placement === "rented" ? { rents: { cost: null } } : {};
+  return failedStepNext(asset, { name: run.batch, standing, ...rents }, step, run.steps);
 }
 
 function failureNext(asset: string, name: string): string {
@@ -4244,6 +4248,12 @@ function connect() {
     for (const row of state.board?.assets ?? []) if (row.model?.model === model) row.model.preview = preview;
     for (const { items, decided, failed } of state.inbox?.groups ?? [])
       for (const image of [...items, ...decided, ...failed]) if (image.model === model) image.preview = preview;
+    const { paths = [], answers, next } = state.paths ?? {};
+    const drawn = [
+      ...paths.flatMap(({ steps }) => steps.flatMap(({ shown }) => shown)),
+      ...(answers?.finished.shown ?? []),
+    ];
+    for (const each of [...drawn, ...(next ? [next] : [])]) if (each.model === model) each.preview = preview;
     showStill(model, preview);
     render();
   });
@@ -5444,17 +5454,23 @@ function pic(asset: string, path = pictureOf(asset), width: 160 | 320 = 160): st
   return `<span class="pic" title="${esc(asset)}">${
     path
       ? `<img loading="lazy" decoding="async" src="${small(path, width)}" alt="${esc(asset)}">`
-      : `<span class="pic-blank" role="img" aria-label="${esc(asset)}">${esc(asset.charAt(0).toUpperCase())}</span>`
+      : `<span class="pic-blank" role="img" aria-label="${esc(asset)}">${firstLetter(asset)}</span>`
   }</span>`;
 }
+
+const firstLetter = (asset: string) => esc(asset.charAt(0).toUpperCase());
+
+const modelPic = (asset: string, preview: ModelPreview | undefined) =>
+  `<span class="pic" role="img" aria-label="${esc(asset)}" title="${esc(asset)}">${modelPicture(preview, firstLetter(asset))}</span>`;
+
+const picOf = ({ asset, picture, model, preview }: PathAsset) =>
+  model ? modelPic(asset, preview) : pic(asset, picture);
 
 const PICTURES_SHOWN = 3;
 const RESERVED_PICTURE = `<span class="pic" aria-hidden="true"></span>`;
 
 const picturesOrTheirSpace = (assets: PathAsset[] | undefined, count: number) =>
-  assets
-    ? assets.map(({ asset, picture }) => pic(asset, picture)).join("")
-    : RESERVED_PICTURE.repeat(Math.min(count, PICTURES_SHOWN));
+  assets ? assets.map(picOf).join("") : RESERVED_PICTURE.repeat(Math.min(count, PICTURES_SHOWN));
 
 const shelf = (assets: PathAsset[] | undefined, count: number) =>
   `<span class="station-pics">${picturesOrTheirSpace(assets, count)}${count > PICTURES_SHOWN ? `<span class="more">+${count - PICTURES_SHOWN}</span>` : ""}</span>`;
@@ -5478,22 +5494,20 @@ function stageOfStep({ name, where: [place] }: TrackStep, stages: Stage[]): Stag
 
 const jobsAt = ({ counts }: TrackStep) => CHIP_ORDER.reduce((sum, chip) => sum + counts[chip], 0);
 
-function station(step: TrackStep, path: TrackPath, stages: Stage[]): string {
-  const { name, counts, percent, gate, where, shown, blocked, silent_since: silentSince } = step;
+function station(step: TrackStep, stages: Stage[]): string {
+  const { name, counts, percent, where, shown, blocked, silent_since: silentSince } = step;
   const inRecipe = recipeStageOf(name, stages);
   const stage = stageOfStep(step, stages);
-  const covered = path.steps.filter((other) => stage.steps.includes(other.name));
-  const label = covered.length === 1 ? stage.label : name;
-  const meta = [...(label === name ? [] : [name]), placesText(where)].filter(Boolean).join(" · ");
+  const meta = placesText(where);
   const states = CHIP_ORDER.filter((chip) => counts[chip] > 0);
   const tag = inRecipe ? "button" : "div";
   const door = inRecipe
     ? ` type="button" data-action="stage-pick" aria-pressed="${filters().get("stage") === stage.id}"`
     : "";
-  return `<li class="stage-row station${cannotRun(step) ? " greyed" : ""}${gate === "owner" ? " is-gate" : ""}" data-row="${esc(stage.id)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
+  return `<li class="stage-row station${cannotRun(step) ? " greyed" : ""}${counts["waiting-for-you"] > 0 ? " is-gate" : ""}" data-row="${esc(stage.id)}" data-step-name="${esc(name)}" data-assets="${jobsAt(step)}">
     <${tag} class="stage-col"${door}>
     ${shelf(shown, jobsAt(step))}<span class="station-node" aria-hidden="true"></span>
-    <b class="row-label">${stageIcon(stage)} ${esc(label)}</b>
+    <b class="row-label">${stageIcon(stage)} ${esc(name)}</b>
     <span class="note row-meta" title="${esc(meta)}">${esc(meta)}</span>
     <span class="row-counts">${states.map((chip) => `<span class="station-count s-${chip}" data-state="${chip}">${esc(withPercent(`${counts[chip]} ${CHIP_LABEL[chip]}`, chip === "running" ? percent : undefined))}</span>`).join("")}</span>
     </${tag}>
@@ -5511,7 +5525,7 @@ function pathLines({ paths }: Track, stages: Stage[]): string {
     .map((path) => {
       const quiet = path.approval === "none asked" ? `<span class="note">no approval asked</span>` : "";
       const heading = lines.length > 1 ? `<h3>${esc(path.label)}</h3>` : "";
-      return `<section class="path-line" data-path="${esc(path.id)}" aria-label="${esc(path.label)}">${heading || quiet ? `<header>${heading}${quiet}</header>` : ""}<ol class="workflow-simple track" aria-label="Steps" style="--stages: ${columns}">${path.steps.map((step) => station(step, path, stages)).join("")}</ol></section>`;
+      return `<section class="path-line" data-path="${esc(path.id)}" aria-label="${esc(path.label)}">${heading || quiet ? `<header>${heading}${quiet}</header>` : ""}<ol class="workflow-simple track" aria-label="Steps" style="--stages: ${columns}">${path.steps.map((step) => station(step, stages)).join("")}</ol></section>`;
     })
     .join("");
 }
@@ -5551,8 +5565,8 @@ function hereNow(steps: TrackStep[], { id }: Stage, count: number): string {
   const pictures = steps.some(({ shown }) => shown)
     ? firstHere(steps)
         .map(
-          ({ asset, batch, picture }) =>
-            `<a data-nav href="${esc(routeHref("runs", { run: `${asset}|${batch}` }))}" aria-label="${esc(asset)}: its run">${pic(asset, picture)}</a>`,
+          (each) =>
+            `<a data-nav href="${esc(routeHref("runs", { run: `${each.asset}|${each.batch}` }))}" aria-label="${esc(each.asset)}: its run">${picOf(each)}</a>`,
         )
         .join("")
     : picturesOrTheirSpace(undefined, count);
@@ -5589,27 +5603,46 @@ function nextDecision(): string {
   const title = `<h3>Your next decision</h3>`;
   if (!next)
     return `<section class="next-decision panel is-quiet" aria-label="Your next decision">${title}<p class="note">${state.summary ? "Nothing waits for you. An asset comes here when it reaches a gate." : "Loading…"}</p></section>`;
-  const { asset, round, label, pictures } = next;
+  const { asset, round, label, pictures, model } = next;
+  const waiting = state.paths?.next;
+  const picture = !model
+    ? pic(asset, pictures[0], 320)
+    : waiting?.model === model
+      ? modelPic(asset, waiting.preview)
+      : RESERVED_PICTURE;
   const minis = pictures
     .slice(0, MINIS_SHOWN)
     .map((path, at) => pic(`${asset} ${at + 1}`, path))
     .join("");
-  return `<section class="next-decision panel" aria-label="Your next decision">${pic(asset, pictures[0], 320)}
+  return `<section class="next-decision panel" aria-label="Your next decision">${picture}
     <div class="next-body">${title}<h2>${esc(asset)}</h2><p class="note">${esc(label)} · round ${esc(round)}</p>
     ${minis ? `<div class="next-minis">${minis}</div>` : ""}
     <a class="btn approve big" data-nav href="${esc(routeHref("inbox", { asset }))}">Review ${waitingForYou()} ${icon("approve", "sm")}</a></div></section>`;
 }
 
-function problemOf({ name, title, standing, reason, failure }: Problem): string {
+const FITS_ON_ONE_LINE = 40;
+
+function cutToOneLine(line: string, whole: string, key: string): string {
+  if (whole.length <= FITS_ON_ONE_LINE && !whole.includes("\n")) return `<span class="cut-whole">${esc(whole)}</span>`;
+  return `<details class="cut" data-keep-open="${esc(key)}"${state.openFolds.has(key) ? " open" : ""}><summary><span class="cut-line">${esc(line)}</span><span class="note cut-more">show all</span><span class="note cut-less">show less</span></summary><span class="cut-whole">${esc(whole)}</span></details>`;
+}
+
+function problemOf(problem: Problem): string {
+  const { name, title, standing, reason, failure } = problem;
+  const texts = state.paths?.texts[name];
   const refusal =
     standing === "refused"
-      ? `<p class="problem">${title ? esc(title) : commandName(name)} was refused${reason ? `: ${esc(reason)}` : ""}</p>`
+      ? `<div class="problem">${title ? esc(title) : commandName(name)} was refused${reason ? `: ${cutToOneLine(reason, texts?.reason ?? reason, `refusal:${name}`)}` : ""}</div>`
       : "";
-  if (!failure) return refusal;
+  const boxed = (said: string) => `<div data-problem="${esc(name)}">${said}</div>`;
+  if (!failure) return boxed(refusal);
   const { asset, step, kind, error, others } = failure;
   const made = { kind: "stage" as const, stage: step, state: "done" };
-  const next = failedStepNext(asset, { name, standing }, { kind, stage: step, state: "failed" }, [made]);
-  return `<p class="problem">${commandName(asset)} ${commandName(step)}<br>${esc(error)}</p>${next}${others ? `<p class="note">${counted(others, "other failure", "other failures")} in this batch.</p>` : ""}${refusal}`;
+  const next = failedStepNext(asset, problem, { kind, stage: step, state: "failed" }, [made]);
+  const said = cutToOneLine(error, texts?.error ?? error, `error:${name}`);
+  return boxed(
+    `<div class="problem">${commandName(asset)} ${commandName(step)}<br>${said}</div>${next}${others ? `<p class="note">${counted(others, "other failure", "other failures")} in this batch.</p>` : ""}${refusal}`,
+  );
 }
 
 function failedPanel({ failed, refused, problemBatches, firstProblems }: Track): string {
