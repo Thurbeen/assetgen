@@ -132,9 +132,7 @@ function costText({ rents, projected_cost, problem }: ReadyBatch): string {
 const isRefused = ({ jobs }: ReadyBatch) => jobs === 0;
 
 const readyText = (row: ReadyBatch): string =>
-  isRefused(row)
-    ? `${row.title}: ${row.problem}`
-    : `${row.title}: ${[jobsText(row.jobs), ...row.where].join(", ")}${costText(row)}`;
+  `${row.title} (${row.batch}): ${isRefused(row) ? row.problem : `${[jobsText(row.jobs), ...row.where].join(", ")}${costText(row)}`}`;
 
 export const leftOutLines = (left: ReadyBatch[]): string[] =>
   left.map((row) => `not started, it rents: ${readyText(row)}\n         start it by its name: ${row.command}`);

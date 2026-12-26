@@ -124,6 +124,7 @@ for (const { name, run, named, commandFor } of COMMAND_LINES) {
     const text = run(at, ...(name.startsWith("thurcast") ? ["--text"] : []));
     assert.equal(text.code, LISTED);
     assert.match(text.stdout, /The oil-lamp.*1 job/);
+    for (const { batch: listedName } of listed.ready) assert.ok(text.stdout.includes(`(${listedName}): `), text.stdout);
     assert.match(text.stdout, /about \$0\.1780 in all/);
     assert.match(text.stdout, /nothing was started/);
     assert.match(text.stdout, /--all/);
@@ -210,7 +211,7 @@ for (const { name, run } of COMMAND_LINES) {
       [null, null],
     );
     const { stdout } = run(at, ...(name.startsWith("thurcast") ? ["--text"] : []));
-    assert.match(stdout, /Shape for barrel: .*cost is not known: rentals\.prices has no price/);
+    assert.match(stdout, /Shape for barrel \(barrel-1\): .*cost is not known: rentals\.prices has no price/);
     assert.match(stdout, /in all, without 2 whose cost is not known/);
     assert.doesNotMatch(stdout, /would refuse/);
   });
@@ -234,7 +235,7 @@ for (const { name, run } of COMMAND_LINES) {
     mkdirSync(join(at.world.store, "anvil"), { recursive: true });
     writeFileSync(join(at.world.store, "anvil", "manifest.json"), JSON.stringify({ version: 1 }));
     const { stdout } = run(at, ...(name.startsWith("thurcast") ? ["--text"] : []));
-    assert.match(stdout, /^refused {2}The anvil: /m);
+    assert.match(stdout, /^refused {2}The anvil \(anvil-1\): /m);
     assert.match(stdout, /4 ready, 2 of them/);
   });
 }
